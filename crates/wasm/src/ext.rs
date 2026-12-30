@@ -47,3 +47,48 @@ impl WasmBundle {
         to_js(&json!({"valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}))
     }
 }
+
+fn aixf_of(b: &WasmBundle) -> rusalka_aixf::identity::AixfBundle {
+    let files = b.files.iter().map(|(p, t)| match t {
+        Some(t) => rusalka_okf::InputFile::text(p.clone(), t.clone()),
+        None => rusalka_okf::InputFile::asset(p.clone()),
+    });
+    rusalka_aixf::identity::AixfBundle::from_files(b.inner.root.clone(), files)
+}
+
+/// AI-XF conformance level of a bundle: `{level, unmet}`.
+#[wasm_bindgen(js_name = aixfLevel)]
+pub fn aixf_level(b: &WasmBundle) -> Result<JsValue, JsError> {
+    to_js(&rusalka_aixf::conformance::conformance_level(&aixf_of(b)))
+}
+
+/// Canonical serialisation (AI-XF Appendix D) of a concept document.
+#[wasm_bindgen(js_name = aixfCanonicalize)]
+pub fn aixf_canonicalize(text: &str) -> Result<String, JsError> {
+    rusalka_aixf::canonical::canonicalize_text(text).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Content hash (`sha256:…`) of a concept document's canonical form.
+#[wasm_bindgen(js_name = aixfContentHash)]
+pub fn aixf_content_hash(text: &str) -> Result<String, JsError> {
+    rusalka_aixf::canonical::content_hash_text(text).map_err(|e| JsError::new(&e.to_string()))
+}
+
+#[wasm_bindgen(js_class = Bundle)]
+impl WasmBundle {
+    /// AI-XF findings (`aixf/...` rules) merged with OKF findings.
+    #[wasm_bindgen(js_name = aixfValidate)]
+    pub fn aixf_validate(&self, now_millis: Option<f64>) -> Result<JsValue, JsError> {
+        let opts = rusalka_okf::validate::Options::at(crate::now_from(now_millis));
+        let mut r = rusalka_okf::validate::validate(&self.inner, opts);
+        r.extend(rusalka_aixf::validate::validate(&aixf_of(self), opts));
+        r.sort();
+        to_js(&json!({"valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}))
+    }
+
+    /// AI-XF typed edges.
+    #[wasm_bindgen(js_name = typedGraph)]
+    pub fn typed_graph(&self) -> Result<JsValue, JsError> {
+        to_js(&rusalka_aixf::links::typed_graph(&aixf_of(self)))
+    }
+}

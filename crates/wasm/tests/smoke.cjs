@@ -31,3 +31,8 @@ assert.strictEqual(fmv.class, 'AttestedComputation');
 assert.ok(fmv.issues.some(i => i.slot === 'runtime'));
 assert.ok(okf.linkmlGenerate('shacl').includes('sh:NodeShape'));
 console.log('wasm linkml: ok');
+assert.strictEqual(okf.aixfLevel(b).level, 0);
+const h = okf.aixfContentHash('---\ntype: Note\n---\nbody\n');
+assert.match(h, /^sha256:[0-9a-f]{64}$/);
+assert.strictEqual(okf.aixfCanonicalize('---\ntitle: x\ntype: Note\n---\nbody'), '---\ntype: Note\ntitle: x\n---\n\nbody\n');
+console.log('wasm aixf: ok');

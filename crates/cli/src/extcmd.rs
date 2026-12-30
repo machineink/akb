@@ -14,6 +14,21 @@ fn todo(what: &str) -> CmdResult {
 
 pub fn register_extension_rules() {
     rusalka_linkml::register_rules();
+    rusalka_aixf::validate::register_rules();
+}
+
+/// AI-XF view of an already-loaded OKF bundle.
+pub fn aixf_bundle(b: &Bundle) -> rusalka_aixf::identity::AixfBundle {
+    let manifest = std::fs::read_to_string(std::path::Path::new(&b.root).join(rusalka_aixf::MANIFEST_FILE)).ok();
+    rusalka_aixf::identity::AixfBundle::new(b.clone(), manifest.as_deref())
+}
+
+fn load_aixf(path: &str) -> Result<rusalka_aixf::identity::AixfBundle, OkfError> {
+    rusalka_aixf::identity::AixfBundle::load(path).map_err(|e| OkfError::io(format!("load bundle {path}: {e}")))
+}
+
+fn find_concept<'a>(ab: &'a rusalka_aixf::identity::AixfBundle, r: &str) -> Result<&'a rusalka_okf::Concept, OkfError> {
+    ab.concept_by_ref(r).map(|h| h.concept).or_else(|| ab.okf.get(r)).ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))
 }
 
 /// Load a LinkML view from `okf`, `aixf` or a file path.
@@ -35,18 +50,109 @@ pub fn extra_checks(b: &Bundle, c: &CheckArgs, opts: validate::Options, r: &mut 
         let view = linkml_view(spec)?;
         r.extend(rusalka_linkml::validate_bundle(&view, b, v));
     }
-    if c.aixf || c.shacl.is_some() {
-        return Err(OkfError::internal("--aixf/--shacl checks are not available in this build yet"));
+    if c.aixf {
+        r.extend(rusalka_aixf::validate::validate(&aixf_bundle(b), opts));
+    }
+    if c.shacl.is_some() {
+        return Err(OkfError::internal("--shacl checks are not available in this build yet"));
     }
     let _ = opts;
     Ok(())
 }
 
-pub fn typed_edges(_b: &Bundle) -> Result<Vec<Value>, OkfError> {
-    Ok(vec![])
+pub fn typed_edges(b: &Bundle) -> Result<Vec<Value>, OkfError> {
+    let ab = aixf_bundle(b);
+    let g = rusalka_aixf::links::typed_graph(&ab);
+    // Map AI-XF identities back to concept IDs for graph output.
+    let to_cid = |ident: &str| ab.concept_by_ref(ident).map(|h| h.concept.id.clone()).unwrap_or_else(|| ident.to_string());
+    Ok(g.edges
+        .iter()
+        .map(|e| {
+            let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
+            v["from"] = Value::String(to_cid(&e.from));
+            if let rusalka_aixf::links::EdgeEnd::Local { id } = &e.to {
+                v["to"] = Value::String(to_cid(id));
+            } else if let rusalka_aixf::links::EdgeEnd::Remote { namespace, id } = &e.to {
+                v["to"] = Value::String(format!("{namespace}/{id}"));
+            }
+            v["rel"] = serde_json::to_value(&e.rel).unwrap_or(Value::Null);
+            v
+        })
+        .collect())
 }
 
-pub fn aixf(_c: AixfCmd, _now: Instant) -> CmdResult { todo("aixf") }
+pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
+    use rusalka_aixf::{canonical, conformance, contradictions, federation::Federation, stats};
+    use serde_json::json;
+    let out = crate::out::json;
+    match c {
+        AixfCmd::Level { bundle } => {
+            let ab = load_aixf(&bundle)?;
+            out(&json!({"command": "aixf level", "bundle": ab.okf.root, "namespace": ab.namespace, "report": conformance::conformance_level(&ab)}))
+        }
+        AixfCmd::Validate { bundle, promote, exit_zero } => {
+            register_extension_rules();
+            let promoted = crate::core::check_promote(&promote, "aixf validate")?;
+            let ab = load_aixf(&bundle)?;
+            let opts = validate::Options::at(now);
+            let mut r = validate::validate(&ab.okf, opts);
+            r.extend(rusalka_aixf::validate::validate(&ab, opts));
+            r.sort();
+            crate::core::report_out("aixf validate", &ab.okf.root, r, true, exit_zero, &promoted, crate::cli::ReportFormat::Json)
+        }
+        AixfCmd::Canon { bundle, concept, write } => {
+            let ab = load_aixf(&bundle)?;
+            let cpt = find_concept(&ab, &concept)?;
+            let text = canonical::canonicalize(&cpt.frontmatter.raw, &cpt.body);
+            let hash = canonical::content_hash(&cpt.frontmatter.raw, &cpt.body);
+            let path = std::path::Path::new(&ab.okf.root).join(&cpt.path);
+            let current = std::fs::read_to_string(&path).unwrap_or_default();
+            let changed = current != text;
+            if write && changed {
+                std::fs::write(&path, &text).map_err(|e| OkfError::io(e.to_string()))?;
+            }
+            out(&json!({"command": "aixf canon", "concept_id": cpt.id, "hash": hash, "canonical": !changed, "written": write && changed, "text": text}))
+        }
+        AixfCmd::Hash { bundle, concept } => {
+            let ab = load_aixf(&bundle)?;
+            let items: Vec<Value> = match concept {
+                Some(r) => vec![find_concept(&ab, &r)?],
+                None => ab.okf.concepts.iter().collect(),
+            }
+            .into_iter()
+            .map(|c| json!({"concept_id": c.id, "id": rusalka_aixf::identity::identity(c), "hash": canonical::concept_hash(c)}))
+            .collect();
+            out(&json!({"command": "aixf hash", "hashes": items, "count": items.len()}))
+        }
+        AixfCmd::Resolve { federation, from, reference } => {
+            let p = std::path::Path::new(&federation);
+            let fed = if p.is_dir() { Federation::discover(p) } else { Federation::load(p) }.map_err(|e| OkfError::io(e.to_string()))?;
+            let r = fed.resolve(&from, "", &reference);
+            let explain = fed.explain(&from, "", &reference);
+            out(&json!({"command": "aixf resolve", "order": fed.federation_order(Some(&from)), "resolution": r, "explain": explain}))
+        }
+        AixfCmd::Federation { manifest } => {
+            let fed = Federation::load(&manifest).map_err(|e| OkfError::io(e.to_string()))?;
+            let mut bundles = vec![];
+            for ns in fed.federation_order(None) {
+                bundles.push(json!({"namespace": ns, "level": rusalka_aixf::conformance::conformance_level_federated(&fed, ns)}));
+            }
+            out(&json!({"command": "aixf federation", "manifest": manifest, "order": fed.federation_order(None), "bundles": bundles}))
+        }
+        AixfCmd::Contradictions { bundle, open, human_only } => {
+            let ab = load_aixf(&bundle)?;
+            let mut list = contradictions::contradictions(&ab, contradictions::ContradictionOptions { machine_resolution_is_open: human_only });
+            if open {
+                list.retain(|c| serde_json::to_value(&c.state).ok().and_then(|v| v.as_str().map(|s| s == "open")).unwrap_or(false));
+            }
+            out(&json!({"command": "aixf contradictions", "contradictions": list, "count": list.len()}))
+        }
+        AixfCmd::Stats { bundle } => {
+            let ab = load_aixf(&bundle)?;
+            out(&json!({"command": "aixf stats", "stats": stats::stats(&ab, now)}))
+        }
+    }
+}
 pub fn linkml(c: LinkmlCmd) -> CmdResult {
     use serde_json::json;
     match c {

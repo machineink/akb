@@ -476,8 +476,8 @@ impl Bundle {
 
     /// Resolve a body link (`path_field = false`) or path field (`true`) written in `from_file`.
     ///
-    /// Lenient extras: a target without `.md` that names a concept by ID resolves (okfcli
-    /// convention); for path fields in v0.2-or-earlier bundles a value without a leading `/`
+    /// Lenient extras: a body or frontmatter link without `.md` that names a concept by ID resolves
+    /// (okfcli convention; never for path fields, AI-XF §6.1); for path fields in v0.2-or-earlier bundles a value without a leading `/`
     /// that does not resolve is retried from the root (§6.2).
     pub fn resolve_ref(&self, from_file: &str, target: &str, path_field: bool) -> Resolution {
         let resolved = paths::resolve(from_file, target);
@@ -488,7 +488,7 @@ impl Bundle {
         if direct != TargetKind::Missing {
             return Resolution { target: direct, resolved, via: ResolvedVia::Direct };
         }
-        if !path.ends_with(".md") {
+        if !path_field && !path.ends_with(".md") {
             let with_md = format!("{path}.md");
             if let k @ TargetKind::Concept { .. } = self.classify(&with_md) {
                 return Resolution { target: k, resolved, via: ResolvedVia::AddedMd };
@@ -498,11 +498,6 @@ impl Bundle {
             if let Resolved::InBundle { path: rp, .. } = paths::resolve_from_root(target) {
                 let k = self.classify(&rp);
                 if k != TargetKind::Missing {
-                    return Resolution { target: k, resolved, via: ResolvedVia::RootFallback };
-                }
-                if !rp.ends_with(".md")
-                    && let k @ TargetKind::Concept { .. } = self.classify(&format!("{rp}.md"))
-                {
                     return Resolution { target: k, resolved, via: ResolvedVia::RootFallback };
                 }
             }

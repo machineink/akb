@@ -9,12 +9,104 @@ pub(crate) fn tools() -> Vec<Entry> {
     let mut v = vec![];
     v.extend(crate::memory_tools::tools());
     v.extend(linkml_tools());
+    v.extend(aixf_tools());
     v
 }
 
 /// Merge AI-XF findings into an OKF report.
-pub fn aixf_checks(_b: &Bundle, _opts: validate::Options, _r: &mut validate::Report) -> Result<(), OkfError> {
+pub fn aixf_checks(b: &Bundle, opts: validate::Options, r: &mut validate::Report) -> Result<(), OkfError> {
+    r.extend(rusalka_aixf::validate::validate(&aixf_bundle(b), opts));
     Ok(())
+}
+
+fn aixf_bundle(b: &Bundle) -> rusalka_aixf::identity::AixfBundle {
+    let manifest = std::fs::read_to_string(std::path::Path::new(&b.root).join(rusalka_aixf::MANIFEST_FILE)).ok();
+    rusalka_aixf::identity::AixfBundle::new(b.clone(), manifest.as_deref())
+}
+
+fn aixf_tools() -> Vec<Entry> {
+    use crate::tools::{bundle_prop, flag, now, obj, req, s, ToolSpec};
+    use serde_json::json;
+    vec![
+        Entry {
+            spec: ToolSpec {
+                name: "aixf_level",
+                title: "AI-XF conformance level",
+                description: "AI-XF conformance level (0 OKF-compatible, 1 Core, 2 Full, 3 Federated) and what blocks the next level.",
+                input_schema: obj(json!({"bundle": bundle_prop()}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let ab = aixf_bundle(&tb.load(a)?);
+                Ok(json!({"namespace": ab.namespace, "report": rusalka_aixf::conformance::conformance_level(&ab)}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "aixf_links",
+                title: "Typed relationships",
+                description: "AI-XF typed edges (declared, synthesized inverses, untyped body links) with rel, state for contradictions and edge trust tier. Filter by concept id to get its neighbourhood.",
+                input_schema: obj(json!({"bundle": bundle_prop(), "id": {"type": "string"}, "rel": {"type": "string"}}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let ab = aixf_bundle(&tb.load(a)?);
+                let g = rusalka_aixf::links::typed_graph(&ab);
+                let id = s(a, "id").map(|r| ab.concept_by_ref(&r).map(|h| rusalka_aixf::identity::identity(h.concept)).unwrap_or(r));
+                let rel = s(a, "rel");
+                let edges: Vec<_> = g
+                    .edges
+                    .iter()
+                    .filter(|e| id.as_ref().is_none_or(|i| e.from == *i || matches!(&e.to, rusalka_aixf::links::EdgeEnd::Local { id: t } if t == i)))
+                    .filter(|e| rel.as_ref().is_none_or(|r| serde_json::to_value(&e.rel).ok().and_then(|v| v.as_str().map(|x| x == r)).unwrap_or(false)))
+                    .collect();
+                Ok(json!({"edges": edges, "count": edges.len()}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "aixf_contradictions",
+                title: "Contradictions",
+                description: "Contradictions with their effective state (open/resolved), who resolved them and the outcome.",
+                input_schema: obj(json!({"bundle": bundle_prop(), "open": {"type": "boolean"}, "human_only": {"type": "boolean", "description": "treat machine-only resolutions as open"}}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let ab = aixf_bundle(&tb.load(a)?);
+                let mut list = rusalka_aixf::contradictions::contradictions(&ab, rusalka_aixf::contradictions::ContradictionOptions { machine_resolution_is_open: flag(a, "human_only") });
+                if flag(a, "open") {
+                    list.retain(|c| serde_json::to_value(&c.state).ok().and_then(|v| v.as_str().map(|s| s == "open")).unwrap_or(false));
+                }
+                Ok(json!({"contradictions": list, "count": list.len()}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "aixf_resolve",
+                title: "Resolve across a federation",
+                description: "Explain how a reference (id, namespace/id, ai-xf://namespace/id or path) resolves across a federation (federation.ai-xf.yaml or a directory of bundles), following AI-XF §9.2 exactly.",
+                input_schema: obj(json!({"federation": {"type": "string"}, "from": {"type": "string", "description": "namespace containing the reference"}, "reference": {"type": "string"}}), &["federation", "from", "reference"]),
+                read_only: true,
+            },
+            handler: |_tb, a| {
+                let f = req(a, "federation")?;
+                let p = std::path::Path::new(&f);
+                let fed = if p.is_dir() { rusalka_aixf::federation::Federation::discover(p) } else { rusalka_aixf::federation::Federation::load(p) }.map_err(|e| OkfError::io(e.to_string()))?;
+                let (from, r) = (req(a, "from")?, req(a, "reference")?);
+                Ok(json!({"resolution": fed.resolve(&from, "", &r), "explain": fed.explain(&from, "", &r)}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "aixf_stats",
+                title: "Curation health",
+                description: "Curation health: ids, typed links per rel, contradictions, tombstones, trust and confidence distributions, staleness, log Update:Creation ratio.",
+                input_schema: obj(json!({"bundle": bundle_prop()}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| Ok(json!(rusalka_aixf::stats::stats(&aixf_bundle(&tb.load(a)?), now(a)?))),
+        },
+    ]
 }
 
 fn view(spec: &str) -> Result<rusalka_linkml::SchemaView, OkfError> {

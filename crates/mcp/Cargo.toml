@@ -14,6 +14,7 @@ categories.workspace = true
 rusalka-okf = { workspace = true, features = ["fs"] }
 rusalka-memory.workspace = true
 rusalka-linkml.workspace = true
+rusalka-aixf = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
 rmcp.workspace = true
