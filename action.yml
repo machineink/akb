@@ -1,0 +1,72 @@
+name: Setup akb
+description: Install akb (OKF/AI-XF knowledge bundles, agent memory) from a GitHub Release, and optionally run an akb command such as validate.
+author: Machine Ink
+branding:
+  icon: book-open
+  color: blue
+
+inputs:
+  version:
+    description: akb version to install (`latest`, `0.1.0` or `v0.1.0`).
+    required: false
+    default: latest
+  args:
+    description: >-
+      Optional akb command to run after installing, e.g. `validate knowledge --aixf` or
+      `validate kb --format sarif --exit-zero`. Its stdout is written to `output-file` when set.
+    required: false
+    default: ""
+  working-directory:
+    description: Directory to run `args` in.
+    required: false
+    default: "."
+  output-file:
+    description: Write the stdout of `args` to this file (for example akb.sarif), relative to working-directory.
+    required: false
+    default: ""
+  repository:
+    description: Repository that publishes the releases.
+    required: false
+    default: machineink/akb
+  token:
+    description: Token for the GitHub API (resolving `latest` without rate limits).
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  version:
+    description: The installed akb version.
+    value: ${{ steps.install.outputs.version }}
+  path:
+    description: Directory holding akb and akb-server (added to PATH).
+    value: ${{ steps.install.outputs.path }}
+  exit-code:
+    description: Exit code of `args` (empty when `args` is not set).
+    value: ${{ steps.run.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        AKB_VERSION: ${{ inputs.version }}
+        AKB_REPOSITORY: ${{ inputs.repository }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/setup-akb.sh"
+    - id: run
+      if: inputs.args != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        AKB_ARGS: ${{ inputs.args }}
+        AKB_OUTPUT_FILE: ${{ inputs.output-file }}
+      run: |
+        # Word-split the arguments like a shell would, without evaluating them.
+        read -r -a argv <<< "$AKB_ARGS"
+        set +e
+        if [ -n "$AKB_OUTPUT_FILE" ]; then akb "${argv[@]}" > "$AKB_OUTPUT_FILE"; else akb "${argv[@]}"; fi
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit "$code"

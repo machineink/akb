@@ -128,6 +128,68 @@ node -e 'console.log(require("@machineink/akb-wasm").okfVersion())'
 with `npm pack`, installs the tarball into a scratch project and runs the Node smoke test
 (`crates/wasm/tests/smoke.cjs`) plus an ES module load of the web build.
 
+### pi (`@machineink/pi-akb-memory`, pi.dev)
+
+[`extensions/pi-akb-memory`](../extensions/pi-akb-memory) is a pi package. Its `package.json`
+carries the `pi-package` keyword and a `pi.extensions` manifest, so once it is on npm the
+[pi.dev package gallery](https://pi.dev/packages) lists it and pi installs it by name:
+
+```bash
+pi install npm:@machineink/pi-akb-memory
+```
+
+The **pi-package** release job sets the package version to the akb version, type-checks it, and
+runs its tests against the x86_64 musl release binary. It then packs
+`pi-akb-memory-<version>.tgz`, which includes LICENSE and NOTICE (copied in by `prepack`).
+
+### Container images (GitHub Packages)
+
+```bash
+docker run --rm -v "$PWD:/work" ghcr.io/machineink/akb:0.1.0 validate .
+docker run --rm -p 8080:8080 ghcr.io/machineink/akb-server:0.1.0 --memory
+```
+
+[`docker/Dockerfile`](docker/Dockerfile) packages the static musl release binaries on
+`distroless/static` (non-root, for `linux/amd64` and `linux/arm64`), so the images run exactly
+the released binaries. The **images** job builds and tests the amd64 images on every run and
+pushes both platforms to `ghcr.io/<owner>/akb` and `ghcr.io/<owner>/akb-server` on releases,
+tagged `<version>` and `latest` (except pre-releases). The repository's top-level `Dockerfile`
+still builds akb-server from source for Cloudflare Containers.
+
+### npm packages on GitHub Packages
+
+**publish-github-packages** also publishes `@machineink/akb-wasm` and
+`@machineink/pi-akb-memory` to `npm.pkg.github.com` with the workflow token:
+
+```bash
+echo "@machineink:registry=https://npm.pkg.github.com" >> .npmrc   # plus an auth token with read:packages
+npm install @machineink/pi-akb-memory
+```
+
+### GitHub Action (`machineink/akb`)
+
+The repository root holds [`action.yml`](../action.yml), a composite action that installs a
+release with [`scripts/setup-akb.sh`](../scripts/setup-akb.sh). The script downloads the archive
+for the runner, checks it against `SHA256SUMS`, and puts `akb` and `akb-server` on `PATH`; it works
+on Linux, macOS and Windows runners, x64 and arm64. With `args`, the action also runs one akb
+command:
+
+```yaml
+- uses: machineink/akb@v0.1.0
+  with:
+    version: 0.1.0            # or latest (default)
+    args: validate knowledge --aixf
+- uses: machineink/akb@v0.1.0
+  with:
+    args: validate kb --format sarif --exit-zero
+    output-file: akb.sarif
+- uses: github/codeql-action/upload-sarif@v4
+  with: { sarif_file: akb.sarif }
+```
+
+Outputs: `version`, `path` and `exit-code`. The release tag `v<version>` is the action's version.
+CI runs the action against the latest release on all three operating systems.
+
 ## Cutting a release
 
 1. Bump `version` in `[workspace.package]` of the root `Cargo.toml` (and the internal
@@ -141,22 +203,28 @@ The tag push runs `release.yml`:
 1. **meta** reads the workspace version and fails unless the tag is exactly `v<version>`.
 2. **build** (six targets) builds, checks static linking on Linux, packages and smoke-tests each
    target on its native runner.
-3. **wasm** builds and tests `akb-wasm-<version>.tgz`; **nuget-pack** builds the eight
-   `.nupkg` files from the archives.
+3. **wasm** builds and tests `akb-wasm-<version>.tgz`; **pi-package** builds and tests
+   `pi-akb-memory-<version>.tgz`; **nuget-pack** builds the eight `.nupkg` files from the
+   archives; **images** builds and tests the container images.
 4. **nuget-test** installs the tool from a local feed (no nuget.org) with the .NET 10 SDK on
    Ubuntu, macOS and Windows, x64 and arm64 (every RID package), and checks
    `akb version`; **homebrew-test** renders the formula with `file://` URLs of the built archives
    and runs `brew style`, `brew audit --strict --new`, `brew install` and `brew test` on macOS and
    Linux.
-5. **assemble** writes `SHA256SUMS` over all 15 assets, the release notes
+5. **assemble** writes `SHA256SUMS` over all 16 assets, the release notes
    ([`scripts/release-notes.sh`](../scripts/release-notes.sh): README highlights and install
    commands, the asset list, and the commits since the previous tag grouped by area) and the
    rendered formula.
 6. **release** creates the GitHub Release `v<version>` with every asset (versions with a
    `-suffix` are marked pre-release).
-7. **publish-nuget** pushes the packages to nuget.org and **publish-homebrew** commits
-   `Formula/akb.rb` as `akb <version>` to the tap, each only when its secret is set; otherwise
-   they print a notice and succeed. Both can be re-run from the Actions UI after adding a secret.
+7. **publish-nuget** pushes the packages to nuget.org, **publish-homebrew** commits
+   `Formula/akb.rb` as `akb <version>` to the tap, and **publish-npm** publishes
+   `@machineink/akb-wasm` and `@machineink/pi-akb-memory` to npm with provenance. Each runs only
+   when its secret is set; otherwise it prints a notice and succeeds, and it can be re-run from
+   the Actions UI after the secret is added.
+8. **images** pushes the ghcr.io images, and **publish-github-packages** publishes both npm
+   packages to GitHub Packages. Both use the workflow token (`packages: write`) and need no
+   secret.
 
 ### Secrets
 
@@ -164,9 +232,11 @@ The tag push runs `release.yml`:
 |---|---|---|
 | `NUGET_API_KEY` | `dotnet nuget push` of `akb`, `akb.<rid>` and `Akb.Native` to nuget.org | nuget.org → API keys: scope *Push new packages and package versions*, glob `akb*` and `Akb.Native` |
 | `HOMEBREW_TAP_TOKEN` | the commit to machineink/homebrew-tap | a fine-grained personal access token with **Contents: read and write** on `machineink/homebrew-tap` only |
+| `NPM_TOKEN` | `npm publish` of `@machineink/akb-wasm` and `@machineink/pi-akb-memory` (and so the pi.dev listing) | npmjs.com → Access Tokens: a granular token with read and write on the `@machineink` scope (the scope's org must exist) |
 
 Add them under Settings → Secrets and variables → Actions of machineink/akb. The workflow itself
-only has `contents: read`, plus `contents: write` in the release job.
+only has `contents: read`, plus `contents: write` in the release job, `packages: write` in the
+images and GitHub Packages jobs, and `id-token: write` (npm provenance) in publish-npm.
 
 ### Dry runs
 
@@ -189,6 +259,4 @@ manual run is rejected.
 - **Windows**: Authenticode signing of `akb.exe` and `akb-server.exe`.
 - **More channels**: winget and Scoop manifests, Debian/RPM packages and an apt repository,
   Homebrew bottles or homebrew-core.
-- **npm**: publish `@machineink/akb-wasm` to the npm registry (the tarball is already
-  `npm publish`-ready).
 - **Supply chain**: build provenance attestations and SBOMs for the release assets.
