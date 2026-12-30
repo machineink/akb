@@ -651,6 +651,8 @@ pub enum SessionCmd {
 pub enum DaemonCmd {
     /// Connections, sessions, cache and version of the running daemon.
     Status,
+    /// Start the daemon in the background unless one is running, then print its status.
+    Start,
     /// Ask the daemon to finish its connections and exit.
     Stop,
 }
@@ -680,6 +682,16 @@ pub struct McpArgs {
     /// Print the tool catalog as JSON and exit.
     #[arg(long)]
     pub list_tools: bool,
+    /// Run one tool in this process and print its JSON result (or error envelope), then exit.
+    /// Used by clients without MCP, such as the pi-akb-memory extension's CLI transport.
+    #[arg(long, value_name = "TOOL")]
+    pub call: Option<String>,
+    /// Arguments for --call as a JSON object.
+    #[arg(long, value_name = "JSON", default_value = "{}")]
+    pub args: String,
+    /// Print the resolved server configuration (what a proxy sends the daemon) and exit.
+    #[arg(long)]
+    pub print_config: bool,
     /// Serve the scoped layers (session, agent, user, global) to memory_* tools. Implied when
     /// neither --memory nor --bundle is given, or with --memory-config.
     #[arg(long)]

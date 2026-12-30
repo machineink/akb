@@ -1,0 +1,33 @@
+{
+  "name": "pi-akb-memory",
+  "version": "0.1.0",
+  "description": "pi extension for akb memory: scoped memory tools over the akb daemon socket or CLI, knowledge-bundle search, and prompt-based context injection.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "keywords": ["pi-package", "akb", "memory", "okf", "ai-xf"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/machineink/akb",
+    "directory": "extensions/pi-akb-memory"
+  },
+  "pi": {
+    "extensions": ["./src/index.ts"]
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test test/*.test.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@types/node": "^22.0.0",
+    "typebox": "*",
+    "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

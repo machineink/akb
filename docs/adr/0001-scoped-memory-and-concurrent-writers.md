@@ -409,3 +409,12 @@ Changes made while implementing this ADR:
 - **`akb memory doctor`** checks the session and agent ids, the default scope, each layer's
   protocol marker, git-ignore, lock, leftover temp files and network filesystem, and the
   daemon. It exits 1 on any error.
+- **pi extension.** `extensions/pi-akb-memory` gives pi the memory tools and knowledge-bundle
+  search, and injects context relevant to each prompt. It speaks the daemon's JSON-RPC over the
+  socket and falls back to the CLI. Three additions support clients without MCP:
+  - `akb mcp --call <tool> --args <json>` runs one tool and prints the result.
+  - `akb mcp --print-config` prints the resolved configuration that a proxy sends in `hello`.
+  - `akb memory daemon start` starts the daemon on demand.
+
+  The daemon writes its endpoint to `<dir>/endpoint`. `akb memory install @ --harness pi`
+  adds the package to `.pi/settings.json` instead of writing an inline extension.

@@ -1063,3 +1063,46 @@ fn memory_doctor_hooks_and_native_session_ids() {
             .contains("session end")
     );
 }
+
+#[test]
+fn mcp_call_and_print_config() {
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    let (code, v, _) = akb(&[
+        "mcp",
+        "--memory",
+        &m,
+        "--call",
+        "memory_remember",
+        "--args",
+        r#"{"title": "Via call", "content": "x"}"#,
+    ]);
+    assert_eq!(
+        (code, v["memory"]["ref"].as_str()),
+        (0, Some("m/via-call")),
+        "{v}"
+    );
+    let (code, v, _) = akb(&[
+        "mcp",
+        "--memory",
+        &m,
+        "--call",
+        "memory_get",
+        "--args",
+        r#"{"id": "nope"}"#,
+    ]);
+    assert_eq!((code, v["error"]["kind"].as_str()), (1, Some("validation")));
+    let (code, _, _) = akb(&[
+        "mcp",
+        "--memory",
+        &m,
+        "--call",
+        "memory_get",
+        "--args",
+        "[1]",
+    ]);
+    assert_eq!(code, 4);
+    let (code, v, _) = akb(&["mcp", "--memory", &m, "--print-config"]);
+    assert_eq!(code, 0);
+    assert_eq!(v["memory"], m.as_str());
+}

@@ -943,6 +943,11 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
         MemoryCmd::Daemon { cmd } => {
             use akb_mcp::remote::{RemoteClient, read_token, runtime_dir};
             let dir = runtime_dir();
+            if matches!(cmd, DaemonCmd::Start) {
+                let exe = std::env::current_exe().map_err(|e| OkfError::io(e.to_string()))?;
+                akb_mcp::remote::spawn_daemon(&exe, &dir, std::time::Duration::from_secs(5))
+                    .map_err(|e| OkfError::io(format!("start daemon: {e}")))?;
+            }
             let token = read_token(&dir).unwrap_or_default();
             let hello = json!({"protocol": akb_mcp::remote::PROTOCOL, "akb_version": env!("CARGO_PKG_VERSION"), "token": token, "config": {}});
             let c = match RemoteClient::connect_raw(&dir, hello) {
@@ -954,13 +959,14 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                 }
             };
             let (name, method) = match cmd {
-                DaemonCmd::Status => ("status", "status"),
+                DaemonCmd::Status | DaemonCmd::Start => ("status", "status"),
                 DaemonCmd::Stop => ("stop", "shutdown"),
             };
             let mut v = c.request(method, json!({}))?;
             v["command"] = json!(format!("memory daemon {name}"));
             v["running"] = json!(true);
             v["dir"] = json!(dir.display().to_string());
+            v["endpoint"] = json!(akb_mcp::remote::endpoint(&dir).display().to_string());
             out(&v)
         }
         MemoryCmd::Doctor { bundle } => {
@@ -1000,7 +1006,16 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                     .map(|p| p.display().to_string())
                     .unwrap_or(bundle)
             };
-            out(&harness::install(&h, &abs)
+            // From an akb checkout, point pi at the package next to the binary.
+            let pi_src = std::env::var("AKB_PI_EXTENSION").ok().or_else(|| {
+                std::env::current_exe().ok().and_then(|e| {
+                    e.ancestors()
+                        .map(|a| a.join(harness::PI_PACKAGE))
+                        .find(|p| p.join("package.json").is_file())
+                        .map(|p| p.display().to_string())
+                })
+            });
+            out(&harness::install_with(&h, &abs, pi_src)
                 .ok_or_else(|| OkfError::usage(format!("unknown harness {h}")))?)
         }
     }
@@ -1135,6 +1150,15 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         scopes,
         cwd: std::env::current_dir().ok(),
     };
+    if a.print_config {
+        return crate::out::json(&serde_json::to_value(&cfg).unwrap_or_default());
+    }
+    if let Some(tool) = &a.call {
+        let args: serde_json::Map<String, Value> = serde_json::from_str(&a.args)
+            .map_err(|e| OkfError::usage(format!("--args: expected a JSON object: {e}")))?;
+        let tb = akb_mcp::Toolbox::new(cfg);
+        return crate::out::json(&tb.call_local(tool, &args)?);
+    }
     let daemon_mode = std::env::var("AKB_DAEMON")
         .ok()
         .or_else(|| cfg.scopes.as_ref().and_then(|s| s.daemon.clone()))

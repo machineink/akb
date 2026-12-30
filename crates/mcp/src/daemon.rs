@@ -229,6 +229,11 @@ pub async fn serve(opts: ServeOptions) -> anyhow::Result<()> {
     let token = random_hex();
     let mut listener = Listener::bind(&opts.dir)?;
     write_private(&opts.dir.join("token"), &format!("{token}\n"))?;
+    // Clients in other languages read the endpoint instead of deriving it.
+    write_private(
+        &opts.dir.join("endpoint"),
+        &format!("{}\n", endpoint(&opts.dir).display()),
+    )?;
     write_private(
         &opts.dir.join("daemon.pid"),
         &format!("{}\n", std::process::id()),
