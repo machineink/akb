@@ -1,0 +1,126 @@
+name: deploy-cloudflare
+# Deploys akb-server to Cloudflare (Worker + Container + R2), see docs/DEPLOY-CLOUDFLARE.md.
+# Without the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets every run succeeds as a no-op.
+#
+# Secrets: CLOUDFLARE_API_TOKEN (Account: Workers Scripts Edit, Containers Edit, Account Settings
+# Read; Zone: Workers Routes Edit for a custom domain), CLOUDFLARE_ACCOUNT_ID; optional, uploaded
+# as Worker secrets when set: AKB_SERVER_S3_ACCESS_KEY_ID, AKB_SERVER_S3_SECRET_ACCESS_KEY,
+# AKB_SERVER_TOKENS, AKB_SERVER_TOKENS_JSON, OTEL_EXPORTER_OTLP_HEADERS, AKB_SERVER_METRICS_TOKEN; AKB_SMOKE_TOKEN (push
+# token for the smoke test; default: the first of AKB_SERVER_TOKENS).
+# Variables (optional): AKB_PUBLIC_URL (public base URL, also the smoke-test target),
+# AKB_SERVER_STORAGE (r2://<bucket>[/<prefix>]), AKB_R2_ACCOUNT_ID (default: CLOUDFLARE_ACCOUNT_ID).
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Cloudflare deploy skipped::Set the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets to deploy (docs/DEPLOY-CLOUDFLARE.md)."
+          fi
+
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - uses: actions/checkout@v7
+
+      # The `docker` driver builds into the runner's Docker engine, so `wrangler deploy` (which runs
+      # `docker build` on the same Dockerfile) reuses every layer built and tested here.
+      - uses: docker/setup-buildx-action@v4
+        with:
+          driver: docker
+      - name: Build the akb-server image (linux/amd64)
+        run: |
+          docker buildx build --platform linux/amd64 --load -t akb-server:ci \
+            --build-arg VERSION="${GITHUB_REF_NAME#v}" \
+            --build-arg REVISION="$GITHUB_SHA" \
+            --build-arg CREATED="$(git log -1 --format=%cI)" \
+            .
+          docker image inspect akb-server:ci --format '{{.Architecture}} {{.Size}} bytes'
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p akb --locked
+
+      - name: Smoke-test the image locally
+        run: |
+          docker run -d --name akb-ci -p 127.0.0.1:8080:8080 akb-server:ci --memory --public-url http://127.0.0.1:8080
+          AKB=target/release/akb scripts/smoke-test.sh http://127.0.0.1:8080 || { docker logs akb-ci; exit 1; }
+          docker rm -f akb-ci
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: deploy/cloudflare/package-lock.json
+      - run: npm ci
+        working-directory: deploy/cloudflare
+      - run: npm run check
+        working-directory: deploy/cloudflare
+
+      - name: Deploy (Worker, container image, secrets)
+        id: deploy
+        working-directory: deploy/cloudflare
+        env:
+          AKB_SERVER_S3_ACCESS_KEY_ID: ${{ secrets.AKB_SERVER_S3_ACCESS_KEY_ID }}
+          AKB_SERVER_S3_SECRET_ACCESS_KEY: ${{ secrets.AKB_SERVER_S3_SECRET_ACCESS_KEY }}
+          AKB_SERVER_TOKENS: ${{ secrets.AKB_SERVER_TOKENS }}
+          AKB_SERVER_TOKENS_JSON: ${{ secrets.AKB_SERVER_TOKENS_JSON }}
+          OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
+          AKB_SERVER_METRICS_TOKEN: ${{ secrets.AKB_SERVER_METRICS_TOKEN }}
+          AKB_PUBLIC_URL: ${{ vars.AKB_PUBLIC_URL }}
+          AKB_SERVER_STORAGE: ${{ vars.AKB_SERVER_STORAGE }}
+          AKB_R2_ACCOUNT_ID: ${{ vars.AKB_R2_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          # Only secrets that are set are uploaded; omitted ones keep their current value.
+          secrets_file="$RUNNER_TEMP/akb-secrets.json"
+          trap 'rm -f "$secrets_file"' EXIT
+          jq -n 'env | with_entries(select((.key | IN("AKB_SERVER_S3_ACCESS_KEY_ID", "AKB_SERVER_S3_SECRET_ACCESS_KEY", "AKB_SERVER_TOKENS", "AKB_SERVER_TOKENS_JSON", "OTEL_EXPORTER_OTLP_HEADERS", "AKB_SERVER_METRICS_TOKEN")) and .value != ""))' > "$secrets_file"
+          echo "uploading secrets: $(jq -r 'keys | join(", ")' "$secrets_file")"
+          args=(--secrets-file "$secrets_file" --var "AKB_SERVER_R2_ACCOUNT_ID:${AKB_R2_ACCOUNT_ID:-$CLOUDFLARE_ACCOUNT_ID}")
+          if [ -n "$AKB_PUBLIC_URL" ]; then args+=(--var "AKB_SERVER_PUBLIC_URL:$AKB_PUBLIC_URL"); fi
+          if [ -n "$AKB_SERVER_STORAGE" ]; then args+=(--var "AKB_SERVER_STORAGE:$AKB_SERVER_STORAGE"); fi
+          npx wrangler deploy "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          url=${AKB_PUBLIC_URL:-$(grep -Eo 'https://[A-Za-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/deploy.log" | head -1 || true)}
+          if [ -z "$url" ]; then echo "::error::No deployed URL: set the AKB_PUBLIC_URL variable"; exit 1; fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke-test the deployment
+        env:
+          AKB_SMOKE_TOKEN: ${{ secrets.AKB_SMOKE_TOKEN }}
+          AKB_SERVER_TOKENS: ${{ secrets.AKB_SERVER_TOKENS }}
+          URL: ${{ steps.deploy.outputs.url }}
+          # First deploys provision the image for a few minutes; cold starts reload the index.
+          SMOKE_READY_TIMEOUT: "600"
+        run: |
+          token=${AKB_SMOKE_TOKEN:-${AKB_SERVER_TOKENS%%,*}}
+          AKB=target/release/akb scripts/smoke-test.sh "$URL" "$token"

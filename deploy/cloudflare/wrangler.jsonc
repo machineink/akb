@@ -1,0 +1,84 @@
+// akb-server on Cloudflare: a Worker routes every request to one Container (akb-server),
+// which keeps all registry state in R2. See docs/DEPLOY-CLOUDFLARE.md.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "akb-registry",
+  "main": "src/index.ts",
+  "upload_source_maps": true,
+  "compatibility_date": "2026-12-20",
+  "observability": {
+    // Worker logs plus the container's stdout/stderr (akb-server JSON logs).
+    "enabled": true
+  },
+
+  "containers": [
+    {
+      "class_name": "AkbRegistry",
+      // Durable Object scheduling policy (public beta): the Durable Object picks the image and
+      // instance type in ctx.container.start(). The `default` policy is deprecated; see
+      // "Fallback: default scheduling policy" in docs/DEPLOY-CLOUDFLARE.md.
+      "scheduling_policy": "durable_object",
+      "images": {
+        // Built from the repository root (linux/amd64) and pushed to the Cloudflare registry on
+        // `wrangler deploy`; available to the Durable Object as ctx.container.images.akb_server.
+        "akb_server": {
+          "dockerfile": "../../Dockerfile",
+          "build_context": "../.."
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "AKB_REGISTRY", "class_name": "AkbRegistry" }]
+  },
+  "exports": {
+    "AkbRegistry": { "type": "durable-object", "storage": "sqlite" }
+  },
+
+  // Non-secret configuration. Every string binding named AKB_SERVER_*, OTEL_* or RUST_LOG is
+  // passed to the container's environment (empty values are skipped); see `akb-server --help`.
+  "vars": {
+    // Registry storage: r2://<bucket>[/<prefix>].
+    "AKB_SERVER_STORAGE": "r2://akb-registry",
+    // Cloudflare account that owns the bucket (endpoint https://<account>.r2.cloudflarestorage.com).
+    // CI passes it with --var; set it here for manual deploys.
+    "AKB_SERVER_R2_ACCOUNT_ID": "",
+    // Public base URL, e.g. https://registry.example.com. Federation refs and the token realm use
+    // it; when empty, akb-server falls back to http://<Host header>.
+    "AKB_SERVER_PUBLIC_URL": "",
+    "AKB_SERVER_LOG_FORMAT": "json",
+    "AKB_SERVER_NAMESPACE_POLICY": "match",
+    // AI-XF bundles must be addressed by sha512 digests (akb push uses sha512 by default).
+    "AKB_SERVER_BUNDLE_DIGEST": "sha512",
+    // The Worker sets X-Forwarded-Proto/Host, so token realms and Location headers use https://
+    // and the public hostname even when AKB_SERVER_PUBLIC_URL is empty.
+    "AKB_SERVER_TRUST_FORWARDED_HEADERS": "true",
+    // Background garbage collection while the container is awake, and stale upload expiry.
+    "AKB_SERVER_GC_INTERVAL": "6h",
+    "AKB_SERVER_UPLOAD_TTL": "24h",
+    // OTLP/HTTP collector for traces, e.g. https://otlp.example.com (headers: secret
+    // OTEL_EXPORTER_OTLP_HEADERS). Empty: no trace export.
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "",
+    "RUST_LOG": "info",
+
+    // Worker-side settings (not passed to the container).
+    // Named instance type: lite, basic, standard-1, standard-2, standard-3 or standard-4.
+    "AKB_CONTAINER_INSTANCE_TYPE": "standard-1",
+    // Minutes the container keeps running after the last request (1..360).
+    "AKB_CONTAINER_SLEEP_AFTER_MINUTES": "15",
+    // "true" lets the container start without AKB_SERVER_TOKENS / AKB_SERVER_TOKENS_JSON
+    // (anonymous pushes). Leave "false" for anything reachable from the Internet.
+    "AKB_ALLOW_ANONYMOUS_PUSH": "false"
+  },
+
+  // R2 credentials are required (Object Read & Write, scoped to the bucket). Push tokens are
+  // optional secrets: AKB_SERVER_TOKENS (unscoped) and/or AKB_SERVER_TOKENS_JSON (scoped);
+  // OTEL_EXPORTER_OTLP_HEADERS is optional too.
+  "secrets": {
+    "required": ["AKB_SERVER_S3_ACCESS_KEY_ID", "AKB_SERVER_S3_SECRET_ACCESS_KEY"]
+  }
+
+  // Custom domain (TLS terminated by Cloudflare). Set AKB_SERVER_PUBLIC_URL to match.
+  // "routes": [{ "pattern": "registry.example.com", "custom_domain": true }],
+  // "workers_dev": false
+}

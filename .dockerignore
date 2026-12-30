@@ -1,0 +1,16 @@
+# Build context for the akb-server image: Cargo workspace sources only.
+.git
+.github
+.pi
+target
+pkg
+**/node_modules
+deploy
+docs
+scripts
+testdata
+*.sarif
+**/*.rs.bk
+.DS_Store
+Dockerfile
+.dockerignore
