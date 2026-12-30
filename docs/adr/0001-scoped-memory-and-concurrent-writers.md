@@ -372,3 +372,28 @@ Changes made while implementing this ADR:
 - **Promotion is two writes.** Promotion writes the target layer and then the source layer,
   each under its own lock. If the second write fails, the copy exists but the original is not
   yet tombstoned. Retrying the tombstone with `memory_forget` and the successor finishes it.
+- **Daemon authentication.** On Unix the daemon checks the peer's uid and keeps its directory at
+  mode 0700. On every platform it also requires a per-start token, read from `<dir>/token`
+  (mode 0600), in `hello`. Windows pipes refuse remote clients. `AKB_DAEMON_DIR` overrides the
+  runtime directory, and `AKB_DAEMON` (or `daemon:` in `memory.yaml`) chooses `auto`,
+  `required` or `off`.
+- **What the proxy forwards.** `akb mcp` sends its resolved configuration (layers, actor,
+  cwd, read-only and actor policy) in `hello`. Only `memory_*` tools go to the daemon; the
+  `okf_*` and other tools still run in the proxy.
+- **Watching without a new dependency.** The daemon polls instead of using the `notify` crate.
+  Every `--poll-ms` (default 1 s), and right after each write it serves, it fingerprints each
+  layer (write generation plus the size and mtime of every file). The same fingerprint keys
+  the bundle cache, so edits made outside the protocol invalidate the cache and send
+  notifications.
+- **Notifications in MCP.** The daemon's `memory/changed` becomes MCP
+  `notifications/resources/updated` with URI `akb-memory://<namespace>`. It is sent to clients
+  that subscribed to that URI or to `akb-memory://`. MCP logging was not used because the SDK
+  marks it deprecated (SEP-2577).
+- **Write queue.** The daemon runs one write at a time across all bundles, not one queue per
+  bundle. Writes are short, and each still takes its bundle lock.
+- **Upgrades.** A client whose protocol is newer asks the daemon to drain (`{shutdown, token}`
+  in `hello`) and then starts its own. An older client falls back to direct mode. A draining
+  daemon refuses new connections, so clients use direct mode until it exits.
+- **Windows client.** The client reads responses on the calling thread, because synchronous
+  pipe handles serialise reads and writes. Notifications are therefore delivered during calls
+  rather than in the background.

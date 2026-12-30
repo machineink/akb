@@ -14,7 +14,7 @@ use akb_okf::{
 use serde_json::{Map, Value, json};
 
 /// Server configuration.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Config {
     /// Default bundle for tools whose `bundle` argument is omitted.
     pub bundle: Option<PathBuf>,
@@ -63,6 +63,8 @@ pub struct Toolbox {
     /// Configuration.
     pub config: Config,
     entries: Vec<Entry>,
+    /// When set, `memory_*` calls go to the memory daemon (proxy mode).
+    pub remote: Option<std::sync::Arc<crate::remote::RemoteClient>>,
 }
 
 /// Schema helper: an object with properties and required keys.
@@ -81,6 +83,7 @@ impl Toolbox {
         let mut tb = Toolbox {
             config,
             entries: vec![],
+            remote: None,
         };
         tb.entries.extend(core_tools());
         tb.entries.extend(crate::ext_tools::tools());
@@ -96,8 +99,21 @@ impl Toolbox {
             .collect()
     }
 
-    /// Call a tool.
+    /// Call a tool: `memory_*` through the daemon in proxy mode, everything else here.
     pub fn call(&self, name: &str, args: &Map<String, Value>) -> Result<Value, OkfError> {
+        if let Some(r) = &self.remote
+            && name.starts_with("memory_")
+        {
+            if !self.list().iter().any(|t| t.name == name) {
+                return self.call_local(name, args);
+            }
+            return r.call(name, args);
+        }
+        self.call_local(name, args)
+    }
+
+    /// Call a tool in this process.
+    pub fn call_local(&self, name: &str, args: &Map<String, Value>) -> Result<Value, OkfError> {
         let e = self
             .entries
             .iter()

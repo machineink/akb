@@ -902,6 +902,48 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             v["command"] = json!("memory layers");
             out(&v)
         }
+        MemoryCmd::Serve {
+            idle_secs,
+            session_grace_secs,
+            keep_sessions,
+            poll_ms,
+        } => {
+            let opts = akb_mcp::daemon::ServeOptions {
+                dir: akb_mcp::remote::runtime_dir(),
+                idle: std::time::Duration::from_secs(idle_secs),
+                session_grace: (!keep_sessions)
+                    .then(|| std::time::Duration::from_secs(session_grace_secs)),
+                poll: std::time::Duration::from_millis(poll_ms.max(10)),
+            };
+            let rt =
+                tokio::runtime::Runtime::new().map_err(|e| OkfError::internal(e.to_string()))?;
+            rt.block_on(akb_mcp::daemon::serve(opts))
+                .map_err(|e| OkfError::io(e.to_string()))?;
+            Ok(0)
+        }
+        MemoryCmd::Daemon { cmd } => {
+            use akb_mcp::remote::{RemoteClient, read_token, runtime_dir};
+            let dir = runtime_dir();
+            let token = read_token(&dir).unwrap_or_default();
+            let hello = json!({"protocol": akb_mcp::remote::PROTOCOL, "akb_version": env!("CARGO_PKG_VERSION"), "token": token, "config": {}});
+            let c = match RemoteClient::connect_raw(&dir, hello) {
+                Ok(c) => c,
+                Err(e) => {
+                    return out(
+                        &json!({"command": "memory daemon", "running": false, "dir": dir.display().to_string(), "reason": e.to_string()}),
+                    );
+                }
+            };
+            let (name, method) = match cmd {
+                DaemonCmd::Status => ("status", "status"),
+                DaemonCmd::Stop => ("stop", "shutdown"),
+            };
+            let mut v = c.request(method, json!({}))?;
+            v["command"] = json!(format!("memory daemon {name}"));
+            v["running"] = json!(true);
+            v["dir"] = json!(dir.display().to_string());
+            out(&v)
+        }
         MemoryCmd::Install { bundle, harness: h } => {
             let abs = std::fs::canonicalize(&bundle)
                 .map(|p| p.display().to_string())
@@ -911,6 +953,74 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
         }
     }
 }
+/// Proxy mode: connect to (or start) the memory daemon. `auto` falls back to direct mode,
+/// `required` fails, `off` never tries.
+fn connect_daemon(
+    cfg: &akb_mcp::Config,
+    mode: &str,
+) -> Result<Option<akb_mcp::remote::RemoteClient>, OkfError> {
+    use akb_mcp::remote::{
+        ConnectError, PROTOCOL, RemoteClient, is_running, read_token, runtime_dir, spawn_daemon,
+    };
+    match mode {
+        "off" => return Ok(None),
+        "auto" | "required" => {}
+        m => {
+            return Err(OkfError::usage(format!(
+                "AKB_DAEMON={m}: use auto, required or off"
+            )));
+        }
+    }
+    let dir = runtime_dir();
+    let wait = std::time::Duration::from_secs(5);
+    let exe = std::env::current_exe().map_err(|e| OkfError::io(e.to_string()))?;
+    let mut last = String::new();
+    for attempt in 0..3 {
+        match RemoteClient::connect(&dir, cfg) {
+            Ok(c) => return Ok(Some(c)),
+            Err(ConnectError::Incompatible { protocol, .. })
+                if protocol < PROTOCOL && attempt == 0 =>
+            {
+                // Older daemon: ask it to drain and exit, then start ours.
+                if let Some(token) = read_token(&dir) {
+                    let _ = RemoteClient::connect_raw(
+                        &dir,
+                        serde_json::json!({"shutdown": true, "token": token}),
+                    );
+                }
+                let start = std::time::Instant::now();
+                while is_running(&dir) && start.elapsed() < wait {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                last = format!("daemon protocol {protocol} replaced");
+            }
+            Err(ConnectError::Incompatible {
+                protocol,
+                akb_version,
+            }) => {
+                last = format!("daemon speaks protocol {protocol} (akb {akb_version})");
+                break;
+            }
+            Err(e @ ConnectError::Rejected(_)) => {
+                last = e.to_string();
+                break;
+            }
+            Err(e) => {
+                last = e.to_string();
+                if let Err(e) = spawn_daemon(&exe, &dir, wait) {
+                    last = format!("start daemon: {e}");
+                    break;
+                }
+            }
+        }
+    }
+    if mode == "required" {
+        return Err(OkfError::io(format!("memory daemon: {last}")));
+    }
+    eprintln!("akb mcp: memory daemon unavailable ({last}); using direct mode");
+    Ok(None)
+}
+
 pub fn mcp(a: McpArgs) -> CmdResult {
     // Scoped layers unless one memory bundle is named (ADR 0001: --memory keeps today's
     // single-bundle behavior).
@@ -929,9 +1039,19 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         allow_human_actor: a.allow_human_actor,
         unrestricted: a.unrestricted,
         scopes,
-        cwd: None,
+        cwd: std::env::current_dir().ok(),
     };
-    let tb = akb_mcp::Toolbox::new(cfg);
+    let daemon_mode = std::env::var("AKB_DAEMON")
+        .ok()
+        .or_else(|| cfg.scopes.as_ref().and_then(|s| s.daemon.clone()))
+        .unwrap_or_else(|| "auto".into());
+    let remote = if a.list_tools {
+        None
+    } else {
+        connect_daemon(&cfg, &daemon_mode)?
+    };
+    let mut tb = akb_mcp::Toolbox::new(cfg);
+    tb.remote = remote.map(std::sync::Arc::new);
     if a.list_tools {
         let tools: Vec<Value> = tb.list().iter().map(|t| serde_json::json!({"name": t.name, "title": t.title, "description": t.description, "read_only": t.read_only, "input_schema": t.input_schema})).collect();
         return crate::out::json(

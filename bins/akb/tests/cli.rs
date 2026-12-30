@@ -13,6 +13,7 @@ fn akb(args: &[&str]) -> (i32, Value, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_akb"))
         .args(args)
         .env("AKB_NOW", NOW)
+        .env("AKB_DAEMON", "off")
         .output()
         .expect("run akb");
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
@@ -374,6 +375,7 @@ fn mcp_stdio_roundtrip() {
             &testdata("upstream/acme_retail"),
             "--read-only",
         ])
+        .env("AKB_DAEMON", "off")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -440,6 +442,7 @@ fn mcp_security_guards() {
     ]);
     let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
         .args(["mcp", "--memory", &mem_s])
+        .env("AKB_DAEMON", "off")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()
@@ -856,6 +859,7 @@ fn mcp_scoped_layers() {
     let (_, env) = scoped_env(d.path());
     let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
         .args(["mcp", "--scoped", "--actor", "pi/agent"])
+        .env("AKB_DAEMON", "off")
         .envs(env.iter().map(|(k, v)| (k, v.as_str())))
         .current_dir(d.path())
         .stdin(std::process::Stdio::piped())

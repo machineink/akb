@@ -15,6 +15,7 @@
 //! changes are rewritten.
 #![warn(missing_docs)]
 
+pub mod cache;
 pub mod federation;
 pub mod harness;
 
@@ -454,13 +455,15 @@ impl MemoryStore {
 
     /// Load the bundle.
     pub fn bundle(&self) -> Result<Bundle, OkfError> {
-        okffs::load_with(
-            &self.root,
-            &okffs::LoadOptions {
-                nested_bundle_marker: Some("manifest.ai-xf.yaml".into()),
-            },
-        )
-        .map_err(io)
+        cache::load(&self.root, || {
+            okffs::load_with(
+                &self.root,
+                &okffs::LoadOptions {
+                    nested_bundle_marker: Some("manifest.ai-xf.yaml".into()),
+                },
+            )
+            .map_err(io)
+        })
     }
 
     /// Namespace from the manifest, else the directory name.

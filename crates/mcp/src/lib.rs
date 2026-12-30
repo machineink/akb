@@ -5,8 +5,10 @@
 //! stdio with the official `rmcp` SDK.
 #![warn(missing_docs)]
 
+pub mod daemon;
 mod ext_tools;
 mod memory_tools;
+pub mod remote;
 pub mod server;
 pub mod tools;
 

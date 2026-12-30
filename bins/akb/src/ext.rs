@@ -593,6 +593,27 @@ pub enum MemoryCmd {
     },
     /// The resolved scoped layers (scope, namespace, path, writable).
     Layers,
+    /// Run the per-user memory daemon in the foreground (`akb mcp` starts it on demand).
+    Serve {
+        /// Exit after this many seconds with no connections.
+        #[arg(long, default_value_t = 900)]
+        idle_secs: u64,
+        /// Archive a session this many seconds after its last connection closes.
+        #[arg(long, default_value_t = 600)]
+        session_grace_secs: u64,
+        /// Never archive sessions automatically.
+        #[arg(long)]
+        keep_sessions: bool,
+        /// How often to check layers for changes, in milliseconds.
+        #[arg(long, default_value_t = 1000)]
+        poll_ms: u64,
+    },
+    /// Inspect or stop the memory daemon.
+    Daemon {
+        /// Subcommand.
+        #[command(subcommand)]
+        cmd: DaemonCmd,
+    },
     /// Print configuration that wires the memory into an agent harness.
     Install {
         /// Memory bundle directory.
@@ -612,6 +633,15 @@ pub enum SessionCmd {
         #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
     },
+}
+
+/// `akb memory daemon`.
+#[derive(Debug, Subcommand)]
+pub enum DaemonCmd {
+    /// Connections, sessions, cache and version of the running daemon.
+    Status,
+    /// Ask the daemon to finish its connections and exit.
+    Stop,
 }
 
 /// `akb mcp`.
