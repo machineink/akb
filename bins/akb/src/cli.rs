@@ -87,7 +87,8 @@ pub struct CheckArgs {
     /// Also validate frontmatter against a LinkML schema (`akb`, `aixf`, or a schema file path).
     #[arg(long, value_name = "SCHEMA")]
     pub linkml: Option<String>,
-    /// Also run SHACL shapes (generated from the LinkML schema, or a Turtle file) via Grafeo.
+    /// Also run SHACL shapes (generated from the LinkML schema, or a Turtle file) via Grafeo. With
+    /// a schema file in --linkml, that schema projects the data and generates the shapes.
     #[arg(long, value_name = "SHAPES", num_args = 0..=1, default_missing_value = "generated")]
     pub shacl: Option<String>,
 }

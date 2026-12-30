@@ -53,12 +53,16 @@
 //!   mapping is a fresh blank node, the object of the key's triple, whose own
 //!   keys are all extension keys projected the same way (`okfx:<key>`).
 //!
+//! With [`ProjectOptions::custom_schema`], "the schema" is that schema: the keys it
+//! defines get its slot IRIs and are not extension keys.
+//!
 //! Bundle-level keys (`index.md`) are not projected. The generated SHACL
 //! shapes are open (not `sh:closed`), so extension properties never cause
 //! violations.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use akb_linkml::SchemaView;
 use akb_okf::bundle::Bundle;
@@ -108,14 +112,47 @@ impl SchemaChoice {
     }
 }
 
+/// A LinkML schema other than the built-in ones, usually one that imports `aixf.linkml`
+/// or `okf.linkml` and adds classes and slots. Cheap to clone; two values are equal when
+/// they share the same view.
+#[derive(Debug, Clone)]
+pub struct CustomSchema(Arc<SchemaView>);
+
+impl CustomSchema {
+    /// Wrap a loaded view.
+    pub fn new(view: SchemaView) -> Self {
+        Self(Arc::new(view))
+    }
+
+    /// The view.
+    pub fn view(&self) -> &SchemaView {
+        &self.0
+    }
+}
+
+impl PartialEq for CustomSchema {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+fn effective_view(schema: SchemaChoice, custom: Option<&CustomSchema>) -> Result<Arc<SchemaView>> {
+    match custom {
+        Some(c) => Ok(Arc::clone(&c.0)),
+        None => schema.view().map(Arc::new),
+    }
+}
+
 /// Options of [`project_bundle`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectOptions {
     /// Base IRI; concept IRIs are `base + percent-encoded ID`. Empty means
     /// [`default_base`] of the bundle.
     pub base: String,
-    /// Schema used for frontmatter.
+    /// Built-in schema used for frontmatter.
     pub schema: SchemaChoice,
+    /// A schema to use for frontmatter instead of the built-in [`schema`](Self::schema).
+    pub custom_schema: Option<CustomSchema>,
     /// Add `okf:body` literals.
     pub include_body: bool,
     /// Add bundle-graph edges and AI-XF typed-link triples.
@@ -134,6 +171,7 @@ impl ProjectOptions {
         Self {
             base: String::new(),
             schema: SchemaChoice::Auto,
+            custom_schema: None,
             include_body: false,
             include_graph: true,
             include_extensions: true,
@@ -151,13 +189,20 @@ pub struct Projection {
     pub prefixes: Vec<(String, String)>,
     /// The base IRI (also the bundle node IRI).
     pub base: String,
-    /// The schema used (`Okf` or `Aixf`).
+    /// The built-in schema chosen (`Okf` or `Aixf`); unused when `custom_schema` is set.
     pub schema: SchemaChoice,
+    /// The custom schema used, if any.
+    pub custom_schema: Option<CustomSchema>,
     /// Concept IRI → concept ID.
     pub concepts: BTreeMap<String, String>,
 }
 
 impl Projection {
+    /// The LinkML view that projected the frontmatter.
+    pub fn view(&self) -> Result<Arc<SchemaView>> {
+        effective_view(self.schema, self.custom_schema.as_ref())
+    }
+
     /// The IRI of concept `id` under this projection's base.
     pub fn concept_iri(&self, id: &str) -> String {
         concept_iri(&self.base, id)
@@ -378,7 +423,7 @@ pub fn project_bundle(bundle: &Bundle, opts: &ProjectOptions) -> Result<Projecti
         message: e.to_string(),
     })?;
     let schema = opts.schema.resolve(bundle);
-    let view = schema.view()?;
+    let view = effective_view(schema, opts.custom_schema.as_ref())?;
     let mut b = Builder {
         triples: Vec::new(),
         seen: HashSet::new(),
@@ -528,12 +573,20 @@ pub fn project_bundle(bundle: &Bundle, opts: &ProjectOptions) -> Result<Projecti
         .iter()
         .map(|(p, n)| (p.to_string(), n.to_string()))
         .collect();
+    if let Some(custom) = &opts.custom_schema {
+        for (p, ns) in custom.view().prefixes().iter() {
+            if !prefixes.iter().any(|(q, n)| q == p || n == ns) {
+                prefixes.push((p.to_string(), ns.clone()));
+            }
+        }
+    }
     prefixes.push(("bundle".into(), base.clone()));
     Ok(Projection {
         triples: b.triples,
         prefixes,
         base,
         schema,
+        custom_schema: opts.custom_schema.clone(),
         concepts,
     })
 }

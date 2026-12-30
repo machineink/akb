@@ -237,11 +237,20 @@ fn linkml_tools() -> Vec<Entry> {
 }
 
 fn projection(
+    tb: &crate::tools::Toolbox,
     b: &Bundle,
     now: akb_okf::Instant,
     body: bool,
+    schema: Option<&str>,
 ) -> Result<akb_rdf::project::Projection, OkfError> {
+    use akb_rdf::project::{CustomSchema, SchemaChoice};
     let mut o = akb_rdf::project::ProjectOptions::at(now);
+    match schema {
+        None => {}
+        Some("okf") => o.schema = SchemaChoice::Okf,
+        Some("aixf" | "ai-xf") => o.schema = SchemaChoice::Aixf,
+        Some(path) => o.custom_schema = Some(CustomSchema::new(view_checked(tb, path)?)),
+    }
     o.include_body = body;
     let mut p =
         akb_rdf::project::project_bundle(b, &o).map_err(|e| OkfError::validation(e.to_string()))?;
@@ -265,14 +274,14 @@ fn rdf_tools() -> Vec<Entry> {
                 title: "SPARQL query",
                 description: "Run SPARQL 1.1 over the bundle's RDF projection (concepts typed okf:Concept/okf:AttestedComputation and mapped ontology classes; dcterms:title, okf:tags, okf:trustTier, okf:effectiveStatus, okf:stale, okf:linksTo and sub-properties, aixfrel:<rel> typed links, okf:body). Prefixes okf, aixf, aixfrel, dcterms, skos, rdf, rdfs, xsd, prov and registered ontology prefixes are predeclared. Returns SPARQL JSON results.",
                 input_schema: obj(
-                    json!({"bundle": bundle_prop(), "query": {"type": "string"}, "engine": {"type": "string", "enum": ["oxigraph", "grafeo"], "default": "oxigraph"}, "with_ontologies": {"type": "boolean"}}),
+                    json!({"bundle": bundle_prop(), "query": {"type": "string"}, "engine": {"type": "string", "enum": ["oxigraph", "grafeo"], "default": "oxigraph"}, "with_ontologies": {"type": "boolean"}, "schema": {"type": "string", "description": "LinkML schema that maps frontmatter keys to properties: okf, aixf or a schema file path. Defaults to aixf when the bundle has an AI-XF manifest."}}),
                     &["query"],
                 ),
                 read_only: true,
             },
             handler: |tb, a| {
                 let b = tb.load(a)?;
-                let p = projection(&b, now(a)?, true)?;
+                let p = projection(tb, &b, now(a)?, true, s(a, "schema").as_deref())?;
                 let mut q = req(a, "query")?;
                 let mgr = onto(&b).ok();
                 if let Some(m) = &mgr {
@@ -305,19 +314,19 @@ fn rdf_tools() -> Vec<Entry> {
             spec: ToolSpec {
                 name: "shacl_validate",
                 title: "SHACL validation",
-                description: "Validate the bundle's RDF projection with SHACL Core (Grafeo). Default shapes are generated from the OKF/AI-XF LinkML schema; pass shapes (Turtle text) to use your own. Results map back to concept ids.",
+                description: "Validate the bundle's RDF projection with SHACL Core (Grafeo). Default shapes are generated from the LinkML schema; pass shapes (Turtle text) to use your own. Results map back to concept ids.",
                 input_schema: obj(
-                    json!({"bundle": bundle_prop(), "shapes": {"type": "string", "description": "SHACL shapes in Turtle"}}),
+                    json!({"bundle": bundle_prop(), "shapes": {"type": "string", "description": "SHACL shapes in Turtle"}, "schema": {"type": "string", "description": "LinkML schema that maps frontmatter keys to properties: okf, aixf or a schema file path. Defaults to aixf when the bundle has an AI-XF manifest."}}),
                     &[],
                 ),
                 read_only: true,
             },
             handler: |tb, a| {
                 let b = tb.load(a)?;
-                let p = projection(&b, now(a)?, false)?;
+                let p = projection(tb, &b, now(a)?, false, s(a, "schema").as_deref())?;
                 let shapes = match s(a, "shapes") {
                     Some(t) => t,
-                    None => akb_rdf::shacl::default_shapes(p.schema)
+                    None => akb_rdf::shacl::shapes_for(&p)
                         .map_err(|e| OkfError::internal(e.to_string()))?,
                 };
                 let r = akb_rdf::shacl::validate(&p, &shapes)
@@ -331,14 +340,14 @@ fn rdf_tools() -> Vec<Entry> {
                 title: "RDF export",
                 description: "The bundle's RDF projection as Turtle.",
                 input_schema: obj(
-                    json!({"bundle": bundle_prop(), "body": {"type": "boolean", "default": false}}),
+                    json!({"bundle": bundle_prop(), "body": {"type": "boolean", "default": false}, "schema": {"type": "string", "description": "LinkML schema that maps frontmatter keys to properties: okf, aixf or a schema file path. Defaults to aixf when the bundle has an AI-XF manifest."}}),
                     &[],
                 ),
                 read_only: true,
             },
             handler: |tb, a| {
                 let b = tb.load(a)?;
-                let p = projection(&b, now(a)?, flag(a, "body"))?;
+                let p = projection(tb, &b, now(a)?, flag(a, "body"), s(a, "schema").as_deref())?;
                 Ok(
                     json!({"turtle": akb_rdf::project::to_turtle(&p).map_err(|e| OkfError::internal(e.to_string()))?, "triples": p.triples.len()}),
                 )

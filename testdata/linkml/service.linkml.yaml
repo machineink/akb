@@ -1,0 +1,36 @@
+id: https://example.org/service/schema
+name: service
+title: A small schema that extends AI-XF, for tests
+version: "0.1.0"
+prefixes:
+  linkml: https://w3id.org/linkml/
+  svc: https://example.org/service/ns#
+default_prefix: svc
+default_range: string
+imports:
+  - linkml:types
+  - aixf.linkml
+
+enums:
+  Tier:
+    permissible_values:
+      gold: {}
+      silver: {}
+
+slots:
+  tier:
+    range: Tier
+    required: true
+  replicas:
+    range: integer
+    minimum_value: 1
+
+classes:
+  Service:
+    is_a: AixfConcept
+    class_uri: svc:Service
+    annotations:
+      okf_type: Service
+    slots:
+      - tier
+      - replicas
