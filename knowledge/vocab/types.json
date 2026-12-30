@@ -4,7 +4,7 @@
     {
       "name": "Application",
       "definition": "A software application.",
-      "count": 2,
+      "count": 3,
       "class": "schema:SoftwareApplication"
     },
     {
@@ -22,7 +22,7 @@
     {
       "name": "Design Decision",
       "definition": "A Claim in Schema.org represents a specific, factually-oriented claim that could be the itemReviewed in a ClaimReview.",
-      "count": 5,
+      "count": 6,
       "class": "schema:Claim"
     },
     {
@@ -34,25 +34,25 @@
     {
       "name": "Playbook",
       "definition": "Instructions that explain how to achieve a result by performing a sequence of steps.",
-      "count": 5,
+      "count": 7,
       "class": "schema:HowTo"
     },
     {
       "name": "Software Component",
       "definition": "Computer programming source code. Example: Full (compile ready) solutions, code snippet samples, scripts, templates.",
-      "count": 9,
+      "count": 11,
       "class": "schema:SoftwareSourceCode"
     },
     {
       "name": "Specification",
       "definition": "A reference point against which other things can be evaluated or compared.",
-      "count": 8,
+      "count": 10,
       "class": "dcterms:Standard"
     },
     {
       "name": "Term",
       "definition": "An idea or notion; a unit of thought.",
-      "count": 7,
+      "count": 8,
       "class": "skos:Concept"
     }
   ]

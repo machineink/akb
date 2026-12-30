@@ -2,7 +2,7 @@
 type: Specification
 id: sarif-2-1-0
 title: SARIF 2.1.0
-description: The OASIS Static Analysis Results Interchange Format, emitted by okf validate --format sarif.
+description: The OASIS Static Analysis Results Interchange Format, emitted by akb validate --format sarif.
 resource: https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
 tags:
   - ci

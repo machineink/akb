@@ -11,7 +11,7 @@ generated:
   at: 2026-12-30T00:00:00Z
 links:
   - rel: references
-    to: okf-cli
+    to: akb-cli
     by: pi-agent/claude-opus-5-5
     at: 2026-12-30T00:00:00Z
   - rel: references
@@ -26,12 +26,12 @@ A pull request changes files under a bundle.
 
 # Steps
 
-1. Run `okf validate <bundle>`; exit code 1 fails the job.
+1. Run `akb validate <bundle>`; exit code 1 fails the job.
 2. Add `--promote <rule-id>` for warnings that should also fail.
-3. For annotations: `okf validate <bundle> --format sarif --exit-zero > okf.sarif` and upload it
+3. For annotations: `akb validate <bundle> --format sarif --exit-zero > akb.sarif` and upload it
    with `github/codeql-action/upload-sarif`.
 
 ## Related
 
-- references: [okf command line](../applications/okf-cli.md)
+- references: [akb command line](../applications/akb-cli.md)
 - references: [SARIF 2.1.0](../specs/sarif-2-1-0.md)

@@ -40,7 +40,7 @@ SELECT (COUNT(?c) AS ?n) WHERE { ?c okf:conceptType ?type . FILTER(?type = $type
 
 # Use
 
-Bind `$type` to a declared parameter value only, run it with `okf sparql`, and check the receipt
+Bind `$type` to a declared parameter value only, run it with `akb sparql`, and check the receipt
 with the attester, which re-runs the bound query and compares counts.
 
 ## Related

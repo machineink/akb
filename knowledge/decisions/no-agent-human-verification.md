@@ -11,7 +11,7 @@ generated:
   at: 2026-12-30T00:00:00Z
 links:
   - rel: relates-to
-    to: okf-mcp-server
+    to: akb-mcp-server
     by: pi-agent/claude-opus-5-5
     at: 2026-12-30T00:00:00Z
   - rel: supports
@@ -23,9 +23,9 @@ links:
 # Decision
 
 Only a person should produce a `human:` verification. People verify with
-`okf memory verify --by human:<id>`; servers that need otherwise start with `--allow-human-actor`.
+`akb memory verify --by human:<id>`; servers that need otherwise start with `--allow-human-actor`.
 
 ## Related
 
-- relates-to: [okf MCP server](../applications/okf-mcp-server.md)
+- relates-to: [akb MCP server](../applications/akb-mcp-server.md)
 - supports: [Trust tier](../concepts/trust-tier.md)

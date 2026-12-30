@@ -1,11 +1,11 @@
 ---
 type: Software Component
-id: akb-cli
-title: akb-cli
-description: The crate that builds the okf binary.
-resource: https://github.com/machineink/akb/tree/main/crates/cli
+id: akb
+title: akb
+description: "The akb binary (bins/akb): the agentic-first CLI for bundles, AI-XF, LinkML, RDF, ontologies, memory, MCP and OCI push/pull."
+resource: https://github.com/machineink/akb/tree/main/bins/akb
 tags:
-  - crate
+  - binary
   - cli
 generated:
   by: pi-agent/claude-opus-5-5
@@ -39,11 +39,15 @@ links:
     to: akb-mcp
     by: pi-agent/claude-opus-5-5
     at: 2026-12-30T00:00:00Z
+  - rel: depends-on
+    to: akb-oci
+    by: pi-agent/claude-opus-5-5
+    at: 2026-12-30T00:00:00Z
 ---
 
 # Responsibilities
 
-Command definitions (clap), JSON envelopes and exit codes, and `okf schema`, which is generated
+Command definitions (clap), JSON envelopes and exit codes, and `akb schema`, which is generated
 from the command definitions.
 
 ## Related
@@ -55,3 +59,4 @@ from the command definitions.
 - depends-on: [akb-ontology](akb-ontology.md)
 - depends-on: [akb-memory](akb-memory.md)
 - depends-on: [akb-mcp](akb-mcp.md)
+- depends-on: [akb-oci](akb-oci.md)

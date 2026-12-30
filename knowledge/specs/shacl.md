@@ -14,5 +14,5 @@ generated:
 
 # Use in akb
 
-`okf shacl` and `okf validate --shacl` load the projection and the shapes generated from LinkML
+`akb shacl` and `akb validate --shacl` load the projection and the shapes generated from LinkML
 into Grafeo, which implements SHACL Core. Results map back to concept IDs.

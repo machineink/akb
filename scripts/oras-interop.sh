@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# oras <-> akb interoperability against akb-server.
+#
+#   1. oras pushes an AI-XF bundle directory (artifact type application/vnd.ai-xf.bundle.v1);
+#      akb-server indexes it; oras pulls it back; akb pulls it too; both validate like the source.
+#   2. akb pushes a bundle; oras pulls it (the layer is saved as <namespace>.tar.gz) and the
+#      unpacked files equal the source; oras sees the AI-XF artifact type and annotations.
+#   3. oras attaches a signature-like artifact to the akb-pushed bundle; `oras discover`
+#      lists it through the referrers API.
+#
+# Environment: ORAS (default: oras on PATH, else /tmp/ocitools/oras), CARGO_PROFILE (dev),
+# KEEP=1 to keep the work directory.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+PROFILE=${CARGO_PROFILE:-dev}
+ORAS=${ORAS:-$(command -v oras || echo /tmp/ocitools/oras)}
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/akb-oras-interop.XXXXXX")
+SERVER_PID=
+NOW=2026-12-30T00:00:00Z
+ARTIFACT_TYPE=application/vnd.ai-xf.bundle.v1
+LAYER_TYPE=application/vnd.ai-xf.bundle.layer.v1+tar+gzip
+
+cleanup() {
+  if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; fi
+  if [ "${KEEP:-0}" = 1 ]; then echo "work directory kept: $WORK" >&2; else rm -rf "$WORK"; fi
+}
+trap cleanup EXIT
+
+[ -x "$ORAS" ] || { echo "oras not found (set ORAS)" >&2; exit 2; }
+echo "== $("$ORAS" version | head -1)" >&2
+(cd "$ROOT" && cargo build -q --profile "$PROFILE" -p akb -p akb-server)
+case "$PROFILE" in dev) BIN=$ROOT/target/debug ;; *) BIN=$ROOT/target/$PROFILE ;; esac
+AKB=$BIN/akb
+
+RUST_LOG=${RUST_LOG:-warn,akb_server=info} "$BIN/akb-server" --storage "$WORK/storage" --listen 127.0.0.1:0 >"$WORK/server.log" 2>&1 &
+SERVER_PID=$!
+ADDR=
+for _ in $(seq 1 100); do
+  ADDR=$(grep -o 'listening addr=[0-9.:]*' "$WORK/server.log" | head -1 | cut -d= -f2 || true)
+  if [ -n "$ADDR" ] && curl -fsS "http://$ADDR/v2/" >/dev/null 2>&1; then break; fi
+  sleep 0.1
+done
+[ -n "$ADDR" ] || { echo "akb-server did not start" >&2; cat "$WORK/server.log" >&2; exit 1; }
+echo "== akb-server at http://$ADDR" >&2
+
+PASS=0
+FAIL=0
+check() { # check <description> <command...>
+  local what=$1; shift
+  if "$@" >"$WORK/check.out" 2>&1; then
+    PASS=$((PASS + 1)); echo "  ok    $what"
+  else
+    FAIL=$((FAIL + 1)); echo "  FAIL  $what"; sed 's/^/        /' "$WORK/check.out" | tail -20
+  fi
+}
+json() { python3 -c "import json,sys; v=json.load(sys.stdin); print(eval(sys.argv[1], {'v': v, 'json': json}))" "$1"; }
+findings() {
+  "$AKB" validate "$1" --aixf --exit-zero --now "$NOW" |
+    python3 -c 'import json,sys; v=json.load(sys.stdin); print(json.dumps([v["errors"], v["warnings"], v["findings"]], sort_keys=True))'
+}
+same_findings() { [ "$(findings "$1")" = "$(findings "$2")" ]; }
+
+SRC_DE=$ROOT/testdata/aixf-federation/data-eng
+SRC_HH=$ROOT/testdata/aixf-federation/household
+
+echo "1. oras push -> akb-server -> oras pull / akb pull"
+cp -r "$SRC_DE" "$WORK/data-eng"
+oras_push() {
+  (cd "$WORK" && "$ORAS" push --plain-http --artifact-type "$ARTIFACT_TYPE" \
+    --annotation "org.opencontainers.image.created=2026-09-26T09:00:00Z" \
+    "$ADDR/kb/data-eng:oras" "data-eng/:$LAYER_TYPE" >"$WORK/oras-push.txt")
+}
+check "oras push of a bundle directory (artifact type $ARTIFACT_TYPE)" oras_push
+ORAS_DIGEST=$(grep -o 'sha256:[0-9a-f]*' "$WORK/oras-push.txt" | tail -1)
+check "akb-server holds the oras-pushed bundle as namespace data-eng ($ORAS_DIGEST)" \
+  bash -c "[ \"\$(curl -fsS http://$ADDR/akb/v1/bundles/data-eng | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"digest\"])')\" = '$ORAS_DIGEST' ]"
+check "oras pull unpacks the bundle" "$ORAS" pull --plain-http "$ADDR/kb/data-eng:oras" -o "$WORK/oras-pull"
+check "oras-pulled files equal the source" diff -r "$SRC_DE" "$WORK/oras-pull/data-eng"
+check "akb pull of the oras-pushed bundle (directory prefix stripped)" "$AKB" pull "$ADDR/kb/data-eng:oras" "$WORK/akb-pull-oras"
+check "akb-pulled files equal the source" diff -r "$SRC_DE" "$WORK/akb-pull-oras"
+check "the pulled bundle validates like the source (OKF + AI-XF findings)" same_findings "$SRC_DE" "$WORK/akb-pull-oras"
+
+echo "2. akb push -> akb-server -> oras pull"
+check "akb push" bash -c "'$AKB' push '$SRC_HH' '$ADDR/kb/household:akb' --revision 0123abc > '$WORK/akb-push.json'"
+AKB_DIGEST=$(json "v['digest']" <"$WORK/akb-push.json")
+check "oras manifest fetch sees the AI-XF artifact type and pinned created" bash -c "
+  '$ORAS' manifest fetch --plain-http '$ADDR/kb/household:akb' | python3 -c '
+import json,sys; m=json.load(sys.stdin)
+assert m[\"artifactType\"] == \"$ARTIFACT_TYPE\", m
+assert m[\"layers\"][0][\"mediaType\"] == \"$LAYER_TYPE\", m
+assert m[\"annotations\"][\"org.opencontainers.image.created\"] == \"2026-09-26T09:00:00Z\", m
+assert m[\"annotations\"][\"vnd.ai-xf.bundle.namespace\"] == \"household\", m'"
+check "oras resolves the same manifest digest ($AKB_DIGEST)" bash -c "[ \"\$('$ORAS' resolve --plain-http '$ADDR/kb/household:akb')\" = '$AKB_DIGEST' ]"
+check "oras pull saves the layer (household.tar.gz)" "$ORAS" pull --plain-http "$ADDR/kb/household:akb" -o "$WORK/oras-pull-akb"
+mkdir -p "$WORK/oras-pull-akb/unpacked"
+check "the layer unpacks with tar" tar -xzf "$WORK/oras-pull-akb/household.tar.gz" -C "$WORK/oras-pull-akb/unpacked"
+check "unpacked files equal the source" diff -r "$SRC_HH" "$WORK/oras-pull-akb/unpacked"
+check "the unpacked bundle validates like the source" same_findings "$SRC_HH" "$WORK/oras-pull-akb/unpacked"
+check "oras copy to a new tag, akb pull of the copy by digest" bash -c "
+  '$ORAS' copy --from-plain-http --to-plain-http '$ADDR/kb/household:akb' '$ADDR/kb/household:copy' >/dev/null &&
+  '$AKB' pull '$ADDR/kb/household@$AKB_DIGEST' '$WORK/akb-pull-copy' >/dev/null &&
+  diff -r '$SRC_HH' '$WORK/akb-pull-copy'"
+refused_copy() {
+  if "$ORAS" copy --from-plain-http --to-plain-http "$ADDR/kb/household:akb" "$ADDR/mirror/household:copy" >"$WORK/copy.txt" 2>&1; then
+    return 1
+  fi
+  grep -q 'namespace policy' "$WORK/copy.txt"
+}
+check "oras copy to a repository that does not match the namespace is refused (policy match)" refused_copy
+
+echo "3. referrers: oras attach / discover on an akb-pushed bundle"
+echo "signature" >"$WORK/sig.txt"
+check "oras attach a signature artifact" bash -c "cd '$WORK' && '$ORAS' attach --plain-http --artifact-type application/vnd.example.signature '$ADDR/kb/household@$AKB_DIGEST' sig.txt >/dev/null"
+check "oras discover lists it via the referrers API" bash -c "
+  '$ORAS' discover --plain-http --format json '$ADDR/kb/household@$AKB_DIGEST' | python3 -c '
+import json,sys; v=json.load(sys.stdin)
+refs = v.get(\"referrers\") or v.get(\"manifests\") or []
+assert any(r.get(\"artifactType\") == \"application/vnd.example.signature\" for r in refs), v'"
+
+echo
+echo "oras interop: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

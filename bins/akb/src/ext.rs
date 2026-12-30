@@ -43,7 +43,8 @@ pub enum AixfCmd {
     },
     /// Explain how a reference resolves across a federation (AI-XF §9.2).
     Resolve {
-        /// federation.ai-xf.yaml, or a directory to scan for bundles.
+        /// federation.ai-xf.yaml, a directory to scan for bundles, or an akb-server URL
+        /// (`http(s)://host`), which resolves with `/akb/v1/resolve`.
         federation: String,
         /// Namespace of the bundle that contains the reference.
         #[arg(long)]
@@ -531,4 +532,90 @@ pub struct McpArgs {
     /// Print the tool catalog as JSON and exit.
     #[arg(long)]
     pub list_tools: bool,
+}
+
+/// Registry flags shared by the OCI commands.
+#[derive(Debug, Clone, Args)]
+pub struct RegistryArgs {
+    /// Default registry for `repository:tag` and `ai-xf://<namespace>` references
+    /// (`host[:port]`, or an `http(s)://` URL).
+    #[arg(long, env = "AKB_REGISTRY", value_name = "REGISTRY")]
+    pub registry: Option<String>,
+    /// Repository prefix of `ai-xf://<namespace>` references: `<prefix>/<namespace>`.
+    #[arg(
+        long,
+        env = "AKB_REPO_PREFIX",
+        default_value = "kb",
+        value_name = "PREFIX"
+    )]
+    pub repo_prefix: String,
+    /// Use plain HTTP (loopback registries always do). Credentials come from
+    /// AKB_REGISTRY_TOKEN, or AKB_REGISTRY_USERNAME and AKB_REGISTRY_PASSWORD.
+    #[arg(long)]
+    pub insecure: bool,
+}
+
+/// `akb push`.
+#[derive(Debug, Args)]
+pub struct PushArgs {
+    /// Bundle directory.
+    pub bundle: String,
+    /// `host[:port]/repository[:tag]`, `repository[:tag]` (with --registry) or
+    /// `ai-xf://<namespace>[:tag]`.
+    pub reference: String,
+    /// Extra manifest annotation `key=value` (repeatable).
+    #[arg(long = "annotation", value_name = "KEY=VALUE")]
+    pub annotations: Vec<String>,
+    /// Source commit recorded as org.opencontainers.image.revision.
+    #[arg(long, value_name = "SHA")]
+    pub revision: Option<String>,
+    /// Source URL recorded as org.opencontainers.image.source.
+    #[arg(long, value_name = "URL")]
+    pub source: Option<String>,
+    /// Registry flags.
+    #[command(flatten)]
+    pub registry: RegistryArgs,
+}
+
+/// `akb pull`.
+#[derive(Debug, Args)]
+pub struct PullArgs {
+    /// `host[:port]/repository[:tag][@digest]`, `repository[:tag]` or `ai-xf://<namespace>[:tag]`.
+    pub reference: String,
+    /// Destination directory (must be empty or missing unless --force).
+    pub dir: String,
+    /// Unpack into a non-empty directory, replacing files with the same paths.
+    #[arg(long)]
+    pub force: bool,
+    /// Registry flags.
+    #[command(flatten)]
+    pub registry: RegistryArgs,
+}
+
+/// `akb federation …`.
+#[derive(Debug, Subcommand)]
+pub enum FederationCmd {
+    /// Pull every `source: oci` bundle of a federation manifest by digest into the pull cache
+    /// (`.akb/oci/`), so `akb aixf resolve <manifest>` works offline.
+    Pull {
+        /// federation.ai-xf.yaml, or an akb-server URL (`http(s)://host/akb/v1/federation`).
+        manifest: String,
+        /// Directory that holds `.akb/oci/` (default: the manifest's directory; for a URL, the
+        /// current directory, where the manifest is saved as federation.ai-xf.yaml).
+        #[arg(long, value_name = "DIR")]
+        cache: Option<String>,
+        /// Registry flags.
+        #[command(flatten)]
+        registry: RegistryArgs,
+    },
+}
+
+/// `akb get`.
+#[derive(Debug, Args)]
+pub struct GetArgs {
+    /// `ai-xf://<namespace>/<id>` (or `<namespace>/<id>`).
+    pub reference: String,
+    /// Registry flags (--registry names the akb-server).
+    #[command(flatten)]
+    pub registry: RegistryArgs,
 }

@@ -1,7 +1,7 @@
 # Architecture
 
 ```
-                 ┌──────────────────────── okf (crates/cli) ────────────────────────┐
+                 ┌──────────────────────── akb (bins/akb) ──────────────────────────┐
                  │  clap commands · JSON envelopes · `akb schema` from clap          │
                  └───────┬───────────┬────────────┬────────────┬───────────┬────────┘
                          │           │            │            │           │
@@ -45,6 +45,22 @@
 
   The SHACL shapes therefore always match the projected data.
 - **The MCP toolbox is transport-agnostic.** Each tool is JSON in, JSON out, and errors are `OkfError` envelopes. `rmcp` is just one adapter; the CLI tests drive it over real stdio.
+
+## Distribution: OCI and federation
+
+```
+akb push ──► akb-oci ── pack (deterministic tar+gzip) ── manifest (pinned annotations) ──► /v2/  akb-server
+                                                                                          │
+                     on PUT of an AI-XF bundle: verify · unpack · AixfBundle · policy ◄───┘
+                                                                                          │
+consumers ◄── /akb/v1/federation (source: oci, ref, digest) · /resolve (§9.2) · /concepts · /search
+   │
+akb federation pull ──► .akb/oci/sha256/<hex>/ ──► Federation::load treats the entry as held (offline)
+```
+
+- **`akb-server` is a standard OCI registry first.** The AI-XF layer runs only for manifests whose `artifactType` is `application/vnd.ai-xf.bundle.v1`; every other artifact is stored and served as-is.
+- **Federations pin by digest.** The federation manifest names each bundle by `ref` *and* manifest `digest`, and `akb federation pull` refuses content whose digest differs. Tags are mutable; digests are not (AI-XF E6).
+- **Resolution is the same code everywhere.** The server's `/akb/v1/resolve`, the offline `akb aixf resolve` and the library all call `akb_aixf::federation::Federation::resolve`.
 
 ## Data flow: `akb validate --aixf --linkml okf --shacl`
 

@@ -11,7 +11,7 @@ generated:
   at: 2026-12-30T00:00:00Z
 links:
   - rel: references
-    to: okf-cli
+    to: akb-cli
     by: pi-agent/claude-opus-5-5
     at: 2026-12-30T00:00:00Z
   - rel: references
@@ -22,13 +22,13 @@ links:
 
 # Steps
 
-1. Read the contract with `okf show knowledge <computation-id>`; note `runtime` and `parameters`.
+1. Read the contract with `akb show knowledge <computation-id>`; note `runtime` and `parameters`.
 2. Bind only the declared parameters into the computation; never edit the query.
-3. Run it with `okf sparql knowledge "<bound query>"`.
+3. Run it with `akb sparql knowledge "<bound query>"`.
 4. Return the receipt fields named by `executor.receipt`: the bound `query` and the `result`.
 5. Run the attester on the receipt and show the verdict next to the value.
 
 ## Related
 
-- references: [okf command line](../applications/okf-cli.md)
+- references: [akb command line](../applications/akb-cli.md)
 - references: [Attested Computation](../concepts/attested-computation.md)

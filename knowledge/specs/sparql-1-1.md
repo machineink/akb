@@ -2,7 +2,7 @@
 type: Specification
 id: sparql-1-1
 title: SPARQL 1.1
-description: The W3C query language for RDF, used by okf sparql over Oxigraph or Grafeo.
+description: The W3C query language for RDF, used by akb sparql over Oxigraph or Grafeo.
 resource: https://www.w3.org/TR/sparql11-query/
 tags:
   - rdf
@@ -14,5 +14,5 @@ generated:
 
 # Use in akb
 
-`okf sparql <bundle> <query> [--engine oxigraph|grafeo]` runs SELECT, ASK, CONSTRUCT and DESCRIBE
+`akb sparql <bundle> <query> [--engine oxigraph|grafeo]` runs SELECT, ASK, CONSTRUCT and DESCRIBE
 queries. Common prefixes and the prefixes of registered ontologies are declared automatically.

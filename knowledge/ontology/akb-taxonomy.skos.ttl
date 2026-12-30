@@ -15,7 +15,7 @@ bundle:type\/Application a skos:Concept ;
 	skos:prefLabel "Application" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 2" ;
+	skos:note "concept count: 3" ;
 	skos:exactMatch schema:SoftwareApplication .
 bundle:type\/Attested\%20Computation a skos:Concept ;
 	skos:prefLabel "Attested Computation" ;
@@ -33,7 +33,7 @@ bundle:type\/Design\%20Decision a skos:Concept ;
 	skos:prefLabel "Design Decision" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 5" ;
+	skos:note "concept count: 6" ;
 	skos:exactMatch schema:Claim .
 bundle:type\/Organization a skos:Concept ;
 	skos:prefLabel "Organization" ;
@@ -45,30 +45,34 @@ bundle:type\/Playbook a skos:Concept ;
 	skos:prefLabel "Playbook" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 5" ;
+	skos:note "concept count: 7" ;
 	skos:exactMatch schema:HowTo .
 bundle:type\/Software\%20Component a skos:Concept ;
 	skos:prefLabel "Software Component" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 9" ;
+	skos:note "concept count: 11" ;
 	skos:exactMatch schema:SoftwareSourceCode .
 bundle:type\/Specification a skos:Concept ;
 	skos:prefLabel "Specification" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 8" ;
+	skos:note "concept count: 10" ;
 	skos:exactMatch dcterms:Standard .
 bundle:type\/Term a skos:Concept ;
 	skos:prefLabel "Term" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 7" ;
+	skos:note "concept count: 8" ;
 	skos:exactMatch skos:Concept .
 bundle:tag\/ai-xf a skos:Concept ;
 	skos:prefLabel "ai-xf" ;
 	skos:inScheme bundle:scheme ;
 	skos:note "concept count: 4" .
+bundle:tag\/binary a skos:Concept ;
+	skos:prefLabel "binary" ;
+	skos:inScheme bundle:scheme ;
+	skos:note "concept count: 2" .
 bundle:tag\/ci a skos:Concept ;
 	skos:prefLabel "ci" ;
 	skos:inScheme bundle:scheme ;
@@ -88,11 +92,15 @@ bundle:tag\/crate a skos:Concept ;
 bundle:tag\/decision a skos:Concept ;
 	skos:prefLabel "decision" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 5" .
+	skos:note "concept count: 6" .
+bundle:tag\/federation a skos:Concept ;
+	skos:prefLabel "federation" ;
+	skos:inScheme bundle:scheme ;
+	skos:note "concept count: 4" .
 bundle:tag\/glossary a skos:Concept ;
 	skos:prefLabel "glossary" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 7" .
+	skos:note "concept count: 8" .
 bundle:tag\/lifecycle a skos:Concept ;
 	skos:prefLabel "lifecycle" ;
 	skos:inScheme bundle:scheme ;
@@ -113,6 +121,10 @@ bundle:tag\/memory a skos:Concept ;
 	skos:prefLabel "memory" ;
 	skos:inScheme bundle:scheme ;
 	skos:note "concept count: 3" .
+bundle:tag\/oci a skos:Concept ;
+	skos:prefLabel "oci" ;
+	skos:inScheme bundle:scheme ;
+	skos:note "concept count: 9" .
 bundle:tag\/okf a skos:Concept ;
 	skos:prefLabel "okf" ;
 	skos:inScheme bundle:scheme ;
@@ -132,7 +144,7 @@ bundle:tag\/rdf a skos:Concept ;
 bundle:tag\/spec a skos:Concept ;
 	skos:prefLabel "spec" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 8" .
+	skos:note "concept count: 10" .
 bundle:tag\/testdata a skos:Concept ;
 	skos:prefLabel "testdata" ;
 	skos:inScheme bundle:scheme ;

@@ -10,8 +10,42 @@ authors.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[lib]
+name = "akb_server"
+path = "src/lib.rs"
+
 [[bin]]
 name = "akb-server"
 path = "src/main.rs"
 
 [dependencies]
+akb-okf = { workspace = true, features = ["fs"] }
+akb-aixf = { workspace = true, features = ["fs"] }
+akb-oci.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+percent-encoding.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["net", "fs", "signal", "time", "io-util"] }
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+async-trait.workspace = true
+tokio-util.workspace = true
+futures-util.workspace = true
+bytes.workspace = true
+uuid.workspace = true
+base64.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+opentelemetry.workspace = true
+opentelemetry_sdk.workspace = true
+opentelemetry-otlp.workspace = true
+tracing-opentelemetry.workspace = true
+metrics.workspace = true
+metrics-exporter-prometheus.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true

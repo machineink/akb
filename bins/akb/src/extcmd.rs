@@ -223,6 +223,9 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
             from,
             reference,
         } => {
+            if is_http_url(&federation) {
+                return resolve_remote(&federation, &from, &reference);
+            }
             let p = std::path::Path::new(&federation);
             let fed = if p.is_dir() {
                 Federation::discover(p)
@@ -1024,5 +1027,342 @@ pub fn aixf_vocab(bundle: &str, write: bool) -> CmdResult {
     }
     crate::out::json(
         &json!({"command": "aixf vocab", "written": write, "types": types_doc, "rels": rels_doc}),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------
+// OCI distribution: push, pull, federation pull, get (akb-oci; AI-XF Appendix C, §9.5, §9.8).
+
+fn runtime() -> Result<tokio::runtime::Runtime, OkfError> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| OkfError::internal(e.to_string()))
+}
+
+fn oci_err(e: akb_oci::OciError) -> OkfError {
+    use akb_oci::OciError as E;
+    match e {
+        E::Reference(_) | E::DigestForm(_) => OkfError::usage(e.to_string()),
+        E::Refused(_) => OkfError::usage(e.to_string()),
+        E::Digest(_) | E::Invalid(_) => OkfError::validation(e.to_string()),
+        E::Registry { status: 400, .. } => OkfError::validation(e.to_string()),
+        E::Unauthorized { .. } => OkfError::io(e.to_string()).with_hint(
+            "set AKB_REGISTRY_TOKEN, or AKB_REGISTRY_USERNAME and AKB_REGISTRY_PASSWORD",
+        ),
+        _ => OkfError::io(e.to_string()),
+    }
+}
+
+fn ref_config(r: &RegistryArgs) -> akb_oci::RefConfig {
+    akb_oci::RefConfig::new(r.registry.as_deref(), Some(&r.repo_prefix))
+}
+
+fn client_options(r: &RegistryArgs) -> akb_oci::ClientOptions {
+    let plain = r.insecure || ref_config(r).plain_http;
+    akb_oci::ClientOptions::from_env(plain)
+}
+
+fn parse_reference(s: &str, r: &RegistryArgs) -> Result<akb_oci::Reference, OkfError> {
+    akb_oci::Reference::parse_with(s, &ref_config(r)).map_err(|e| {
+        OkfError::usage(e.to_string())
+            .with_hint("write host[:port]/repository[:tag], or set --registry / AKB_REGISTRY")
+    })
+}
+
+fn is_http_url(s: &str) -> bool {
+    s.starts_with("http://") || s.starts_with("https://")
+}
+
+/// The akb-server base URL: an `http(s)://` URL as given (minus a trailing `/akb/v1/...`), or
+/// a `host[:port]` with `http` for loopback hosts and --insecure, else `https`.
+fn server_base(s: &str, insecure: bool) -> String {
+    let s = s.trim_end_matches('/');
+    let s = match s.find("/akb/v1") {
+        Some(i) if is_http_url(s) => &s[..i],
+        _ => s,
+    };
+    if is_http_url(s) {
+        return s.to_string();
+    }
+    let scheme = if insecure || akb_oci::reference::is_loopback_host(s) {
+        "http"
+    } else {
+        "https"
+    };
+    format!("{scheme}://{s}")
+}
+
+/// GET an akb-server JSON endpoint; server envelopes become CLI errors.
+fn server_json(url: &str, insecure: bool) -> Result<Value, OkfError> {
+    let client = akb_oci::RegistryClient::new(akb_oci::ClientOptions::from_env(insecure))
+        .map_err(oci_err)?;
+    let (status, _, body) = runtime()?
+        .block_on(client.get_raw(url, "application/json"))
+        .map_err(oci_err)?;
+    let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    if status.is_success() {
+        return Ok(v);
+    }
+    let msg = v["error"]["message"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{url}: HTTP {status}"));
+    Err(if status.as_u16() == 404 || status.as_u16() == 400 {
+        OkfError::validation(msg)
+    } else {
+        OkfError::io(msg)
+    })
+}
+
+fn query_encode(s: &str) -> String {
+    percent_encoding::utf8_percent_encode(s, percent_encoding::NON_ALPHANUMERIC).to_string()
+}
+
+/// `akb aixf resolve http(s)://server …`: resolution by the server's held federation.
+fn resolve_remote(server: &str, from: &str, reference: &str) -> CmdResult {
+    use serde_json::json;
+    let base = server_base(server, false);
+    let v = server_json(
+        &format!(
+            "{base}/akb/v1/resolve?from={}&ref={}",
+            query_encode(from),
+            query_encode(reference)
+        ),
+        false,
+    )?;
+    crate::out::json(&json!({
+        "command": "aixf resolve",
+        "server": base,
+        "order": v["order"],
+        "resolution": v["resolution"],
+        "explain": v["explain"],
+        "concept": v["concept"],
+    }))
+}
+
+/// `akb push`.
+pub fn push(a: PushArgs) -> CmdResult {
+    use serde_json::json;
+    let reference = parse_reference(&a.reference, &a.registry)?;
+    let mut annotations = std::collections::BTreeMap::new();
+    for kv in &a.annotations {
+        let (k, v) = kv
+            .split_once('=')
+            .filter(|(k, _)| !k.is_empty())
+            .ok_or_else(|| OkfError::usage(format!("--annotation {kv:?}: expected key=value")))?;
+        annotations.insert(k.to_string(), v.to_string());
+    }
+    if !std::path::Path::new(&a.bundle).is_dir() {
+        return Err(OkfError::io(format!(
+            "bundle {} is not a directory",
+            a.bundle
+        )));
+    }
+    let opts = akb_oci::PushOptions {
+        client: client_options(&a.registry),
+        annotations,
+        revision: a.revision,
+        source: a.source,
+        mount_from: None,
+    };
+    let r = runtime()?
+        .block_on(akb_oci::push_bundle(&a.bundle, &reference, &opts))
+        .map_err(oci_err)?;
+    crate::out::json(&json!({
+        "command": "push",
+        "bundle": a.bundle,
+        "reference": r.reference,
+        "digest": r.manifest_digest,
+        "layer_digest": r.layer_digest,
+        "size": r.size,
+        "files": r.files,
+        "layer_uploaded": r.layer_uploaded,
+        "skipped_symlinks": r.skipped_symlinks,
+        "annotations": r.annotations,
+    }))
+}
+
+/// `akb pull`.
+pub fn pull(a: PullArgs) -> CmdResult {
+    use serde_json::json;
+    let reference = parse_reference(&a.reference, &a.registry)?;
+    let opts = akb_oci::PullOptions {
+        client: client_options(&a.registry),
+        force: a.force,
+        ..Default::default()
+    };
+    let r = runtime()?
+        .block_on(akb_oci::pull_bundle(&reference, &a.dir, &opts))
+        .map_err(oci_err)?;
+    crate::out::json(&json!({
+        "command": "pull",
+        "reference": r.reference,
+        "digest": r.manifest_digest,
+        "layer_digest": r.layer_digest,
+        "size": r.size,
+        "files": r.files,
+        "dir": r.dest,
+        "annotations": r.annotations,
+    }))
+}
+
+/// `akb federation …`.
+pub fn federation(c: FederationCmd) -> CmdResult {
+    match c {
+        FederationCmd::Pull {
+            manifest,
+            cache,
+            registry,
+        } => federation_pull(&manifest, cache.as_deref(), &registry),
+    }
+}
+
+fn federation_pull(source: &str, cache: Option<&str>, reg: &RegistryArgs) -> CmdResult {
+    use akb_aixf::manifest::{BundleSource, FederationManifest};
+    use serde_json::json;
+    use std::path::{Path, PathBuf};
+    // Read the manifest and decide where the cache and the offline manifest live.
+    let (text, root, manifest_path): (String, PathBuf, PathBuf) = if is_http_url(source) {
+        let url = if source.contains("/akb/v1/") {
+            source.to_string()
+        } else {
+            format!("{}/akb/v1/federation", server_base(source, reg.insecure))
+        };
+        let client = akb_oci::RegistryClient::new(client_options(reg)).map_err(oci_err)?;
+        let (status, _, body) = runtime()?
+            .block_on(client.get_raw(&url, "application/yaml"))
+            .map_err(oci_err)?;
+        if !status.is_success() {
+            return Err(OkfError::io(format!("{url}: HTTP {status}")));
+        }
+        let root = PathBuf::from(cache.unwrap_or("."));
+        let text = String::from_utf8_lossy(&body).to_string();
+        (text, root.clone(), root.join(akb_aixf::FEDERATION_FILE))
+    } else {
+        let p = Path::new(source);
+        let text =
+            std::fs::read_to_string(p).map_err(|e| OkfError::io(format!("read {source}: {e}")))?;
+        let dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
+        let dir = if dir.as_os_str().is_empty() {
+            PathBuf::from(".")
+        } else {
+            dir
+        };
+        match cache {
+            Some(c) if Path::new(c) != dir => {
+                let root = PathBuf::from(c);
+                (text, root.clone(), root.join(akb_aixf::FEDERATION_FILE))
+            }
+            _ => (text, dir, p.to_path_buf()),
+        }
+    };
+    let manifest = FederationManifest::parse(&text)
+        .map_err(|e| OkfError::validation(format!("federation manifest {source}: {e}")))?;
+    std::fs::create_dir_all(&root)
+        .map_err(|e| OkfError::io(format!("create {}: {e}", root.display())))?;
+    if manifest_path.parent() == Some(root.as_path())
+        && std::fs::read_to_string(&manifest_path).ok().as_deref() != Some(text.as_str())
+        && (is_http_url(source) || cache.is_some())
+    {
+        akb_okf::fs::write_file(&root, akb_aixf::FEDERATION_FILE, &text)
+            .map_err(|e| OkfError::io(format!("write {}: {e}", manifest_path.display())))?;
+    }
+    let cfg = ref_config(reg);
+    let opts = akb_oci::PullOptions {
+        client: client_options(reg),
+        ..Default::default()
+    };
+    let rt = runtime()?;
+    let mut results = vec![];
+    let (mut pulled, mut cached, mut failed, mut skipped) = (0, 0, 0, 0);
+    for e in &manifest.bundles {
+        let mut item = json!({"namespace": e.namespace, "source": e.source.as_str(), "ref": e.ref_, "digest": e.digest});
+        if e.source != BundleSource::Oci {
+            skipped += 1;
+            item["status"] = json!("skipped");
+            item["reason"] = json!("not an OCI source");
+            results.push(item);
+            continue;
+        }
+        let outcome = (|| {
+            let r = e.ref_.as_deref().ok_or_else(|| "no `ref`".to_string())?;
+            let d = e.digest.as_deref().ok_or_else(|| {
+                "no `digest`: an OCI entry is pulled and verified by digest (§9.5)".to_string()
+            })?;
+            let reference = akb_oci::Reference::parse_with(r, &cfg).map_err(|e| e.to_string())?;
+            let digest = akb_oci::Digest::parse(d).map_err(|e| e.to_string())?;
+            rt.block_on(akb_oci::bundle::pull_to_cache(
+                &reference, &digest, &root, &opts,
+            ))
+            .map_err(|e| e.to_string())
+        })();
+        match outcome {
+            Ok(c) => {
+                if c.cached {
+                    cached += 1;
+                } else {
+                    pulled += 1;
+                }
+                item["status"] = json!(if c.cached { "cached" } else { "pulled" });
+                item["layer_digest"] = json!(c.layer_digest);
+                item["size"] = json!(c.size);
+                item["files"] = json!(c.files);
+                item["bundle_dir"] = json!(c.bundle_dir);
+                match akb_aixf::identity::AixfBundle::load(&c.bundle_dir) {
+                    Ok(b) if b.namespace.as_deref() != Some(e.namespace.as_str()) => {
+                        item["warning"] = json!(format!(
+                            "the bundle declares namespace `{}`; the entry says `{}` (§9.5)",
+                            b.namespace.as_deref().unwrap_or(""),
+                            e.namespace
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            Err(msg) => {
+                failed += 1;
+                item["status"] = json!("failed");
+                item["error"] = json!(msg);
+            }
+        }
+        results.push(item);
+    }
+    crate::out::json(&json!({
+        "command": "federation pull",
+        "manifest": manifest_path.display().to_string(),
+        "cache": root.join(akb_aixf::federation::OCI_CACHE_DIR).display().to_string(),
+        "bundles": results,
+        "pulled": pulled,
+        "cached": cached,
+        "failed": failed,
+        "skipped": skipped,
+    }))?;
+    Ok(if failed > 0 {
+        akb_okf::envelope::exit::IO
+    } else {
+        0
+    })
+}
+
+/// `akb get ai-xf://<namespace>/<id>`.
+pub fn get(a: GetArgs) -> CmdResult {
+    use serde_json::json;
+    let cref = akb_oci::ConceptRef::parse(&a.reference)
+        .map_err(|e| OkfError::usage(e.to_string()).with_hint("write ai-xf://<namespace>/<id>"))?;
+    let registry = a.registry.registry.as_deref().ok_or_else(|| {
+        OkfError::usage("no akb-server: pass --registry <url> or set AKB_REGISTRY")
+    })?;
+    let base = server_base(registry, a.registry.insecure);
+    let v = server_json(
+        &format!(
+            "{base}/akb/v1/concepts/{}/{}",
+            query_encode(&cref.namespace),
+            query_encode(&cref.id)
+        ),
+        a.registry.insecure,
+    )?;
+    crate::out::json(
+        &json!({"command": "get", "reference": cref.to_string(), "server": base, "concept": v}),
     )
 }

@@ -11,37 +11,37 @@
       "name": "depends-on",
       "inverse": "depended-on-by",
       "definition": "The source requires the target to function.",
-      "count": 24
+      "count": 29
     },
     {
       "name": "derived-from",
       "inverse": "source-of",
       "definition": "The source was produced from the target.",
-      "count": 13
+      "count": 20
     },
     {
       "name": "describes",
       "inverse": "described-by",
       "definition": "The source explains or documents the target.",
-      "count": 7
+      "count": 8
     },
     {
       "name": "part-of",
       "inverse": "has-part",
       "definition": "Composition or containment: the source is part of the target.",
-      "count": 2
+      "count": 3
     },
     {
       "name": "references",
       "inverse": "referenced-by",
       "definition": "The source cites or points at the target.",
-      "count": 13
+      "count": 17
     },
     {
       "name": "relates-to",
       "inverse": "relates-to",
       "definition": "Generic association (symmetric).",
-      "count": 7
+      "count": 9
     },
     {
       "name": "supersedes",
@@ -53,7 +53,7 @@
       "name": "supports",
       "inverse": "supported-by",
       "definition": "The source is evidence for the target.",
-      "count": 3
+      "count": 4
     }
   ]
 }

@@ -2,6 +2,7 @@ Directory: `decisions/`
 
 # Design Decision
 
+* [Bundles ship as OCI artifacts referenced by digest](bundles-ship-as-oci-artifacts.md) - akb distributes bundles through OCI registries and federations pin each bundle by manifest digest, not by tag.
 * [Core crates do no I/O so they compile to WASM](wasm-core-no-io.md) - akb-okf, akb-aixf and akb-linkml keep filesystem access behind a feature and take the current time as a parameter.
 * [LinkML is the single source of the frontmatter model](linkml-single-source.md) - JSON Schema, SHACL shapes, OWL, docs and the RDF projection are all generated from the LinkML schemas.
 * [MCP tool calls cannot record human actors](no-agent-human-verification.md) - By default the MCP server rejects human: actors in tool calls, so an agent cannot mark its own work human-reviewed.

@@ -10,6 +10,13 @@ A Rust implementation of the [Open Knowledge Format](https://github.com/open-kno
 
 Command coverage is based on the Go reference CLI [okfcli/okf](https://github.com/okfcli/okf). Every okfcli command, flag, rule ID, exit code and JSON envelope is kept. Behaviour moves forward to OKF v0.3 where the spec changed.
 
+## Binaries
+
+| Binary | What |
+|---|---|
+| `akb` (`bins/akb`) | The agentic-first CLI: validate, inspect, author, AI-XF, LinkML, RDF/SPARQL/SHACL, ontology, memory, MCP, OCI push/pull |
+| `akb-server` (`bins/akb-server`) | OCI Distribution v1.1 registry for knowledge bundles, with AI-XF federation (federation manifest, §9.2 resolution, `ai-xf://namespace/id` concepts, search); tokio, axum, tracing, OpenTelemetry, Prometheus |
+
 ## Crates
 
 | Crate | What | WASM |
@@ -21,18 +28,19 @@ Command coverage is based on the Go reference CLI [okfcli/okf](https://github.co
 | `akb-ontology` (`crates/ontology`) | Ontology registry (`.okf/ontology.yaml`), built-in vocabularies (SKOS, DCTERMS, DCAT, PROV, schema.org subset, OKF, AI-XF), type mapping, coverage, SKOS/OWL export, diff | native |
 | `akb-memory` (`crates/memory`) | Agent memory: remember / recall / verify / link / contradict / resolve / forget-as-tombstone, context digests, harness install snippets | native |
 | `akb-mcp` (`crates/mcp`) | MCP server: a transport-agnostic toolbox and an `rmcp` stdio adapter | native |
-| `akb-cli` (`crates/cli`) | The `akb` binary | native |
+| `akb-oci` (`crates/oci`) | OCI artifacts for bundles: deterministic tar+gzip layers, manifests with pinned annotations, references (incl. `ai-xf://namespace`), async registry client, pull cache | native |
 | `akb-wasm` (`crates/wasm`) | `wasm-bindgen` bindings for the parser, validator, graph, search and LinkML | wasm32 |
 
 ## Quick start
 
 ```bash
-cargo install --path crates/cli          # installs `akb`
+cargo install --path bins/akb           # installs `akb`
+cargo install --path bins/akb-server    # installs `akb-server`
 
 akb init ./kb --title "Acme analytics" --log
 akb template --type Table                 # draft concept in JSON, writes nothing
 akb validate ./kb                         # JSON report; exit 1 on errors
-akb validate ./kb --format sarif --exit-zero > okf.sarif
+akb validate ./kb --format sarif --exit-zero > akb.sarif
 akb index ./kb --dry-run                  # preview index.md regeneration
 akb search ./kb -q "gross margin"         # ranked, trust- and lifecycle-aware
 akb graph ./kb --format mermaid
@@ -43,10 +51,10 @@ akb schema                                # machine-readable CLI surface
 
 `knowledge/` is a knowledge bundle about akb itself. It is built entirely with the `akb` CLI by `scripts/build-knowledge.sh`, and the build is reproducible byte for byte.
 
-- **Contents:** 41 concepts covering:
-  - specifications (OKF v0.3/v0.2, AI-XF, LinkML, SHACL, SPARQL, MCP, SARIF);
-  - the nine crates;
-  - the CLI and the MCP server;
+- **Contents:** 50 concepts covering:
+  - specifications (OKF v0.3/v0.2, AI-XF, LinkML, SHACL, SPARQL, MCP, SARIF, OCI Distribution and Image);
+  - the crates and both binaries;
+  - the CLI, the MCP server and the registry;
   - test datasets;
   - glossary terms;
   - design decisions, phrased as claims;
@@ -107,6 +115,9 @@ These conventions come from okfcli:
 | `akb ontology list\|import\|remove\|show\|terms\|map\|unmap\|suggest\|check\|export\|diff` | Ontology management |
 | `akb memory init\|remember\|recall\|get\|update\|verify\|link\|contradict\|resolve\|forget\|context\|stats\|install` | Agent memory |
 | `akb mcp [--bundle B] [--memory M] [--read-only]` | MCP server on stdio |
+| `akb push <bundle> <ref>` / `akb pull <ref> <dir>` | OCI push/pull of bundles (`host/repo:tag[@digest]` or `ai-xf://namespace:tag`) |
+| `akb federation pull <federation.ai-xf.yaml\|URL>` | Pull every `source: oci` bundle of a federation, verifying digests, for offline resolution |
+| `akb get ai-xf://<ns>/<id> --registry URL` | Fetch a concept from an akb-server federation |
 
 ## OKF v0.3 behaviour (and where it differs from okfcli)
 
@@ -125,6 +136,57 @@ okfcli implements OKF v0.2. akb implements v0.3 and picks the spec generation pe
 - **Index generation (§8).** Output uses the spec's `* [Title](path) - description` sections, grouped by type. Root `index.md` frontmatter (`okf_version`, `title`, `description`, `license`, extensions) is kept byte for byte.
 
 All four upstream reference bundles (acme_retail, crypto_bitcoin, ga4, stackoverflow) and the okfcli testdata validate with zero errors (`crates/okf/tests/upstream.rs`).
+
+## Registry: `akb-server`
+
+`akb-server` is an [OCI Distribution v1.1](https://github.com/opencontainers/distribution-spec) registry, so any OCI client (`oras`, `crane`, `regctl`, `akb`) can push and pull bundles. It also serves the bundles it holds as one AI-XF federation.
+
+```bash
+akb-server --storage ./registry --public-url http://localhost:5000      # listens on 127.0.0.1:5000
+
+export AKB_REGISTRY=localhost:5000
+akb push knowledge ai-xf://akb:0.1.0 --insecure      # → localhost:5000/kb/akb:0.1.0@sha256:…
+akb pull ai-xf://akb:0.1.0 ./copy --insecure         # digest-verified, byte-identical files
+
+curl localhost:5000/akb/v1/federation > federation.ai-xf.yaml
+akb federation pull federation.ai-xf.yaml --insecure # pulls every source: oci entry into .akb/oci/
+akb aixf resolve federation.ai-xf.yaml --from akb orders-table   # offline, §9.2 order + warnings
+akb get ai-xf://akb/trust-tier --registry http://localhost:5000
+```
+
+**Bundles as OCI artifacts** (AI-XF Appendix C):
+- **Layout:** `artifactType: application/vnd.ai-xf.bundle.v1`, the empty config, and one deterministic `application/vnd.ai-xf.bundle.layer.v1+tar+gzip` layer (sorted entries, mtime 0, uid/gid 0).
+- **Annotations:** title, namespace, `ai-xf`/`okf_version`, bundle version, and `org.opencontainers.image.created` pinned to the bundle's `generated` timestamp. Re-pushing identical content therefore gives the same digest.
+- **Federation-style references:** `ai-xf://<namespace>[:tag|@digest]` maps to `<registry>/kb/<namespace>`. Both the registry (`AKB_REGISTRY`) and the prefix (`--repo-prefix`) are configurable.
+
+**Routes:**
+
+| Route | Purpose |
+|---|---|
+| `/v2/…` | OCI Distribution v1.1: blobs, monolithic/chunked/mount uploads, manifests by tag or digest, tags with pagination, referrers, catalog |
+| `/akb/v1/federation` | `federation.ai-xf.yaml` (§9.5) of held bundles: `source: oci`, `ref`, `digest`, `precedence` |
+| `/akb/v1/bundles[/<ns>]` | held bundles with conformance level, counts and digests |
+| `/akb/v1/resolve?from=&ref=` | resolution in the exact §9.2 order, with the explain trace |
+| `/akb/v1/concepts/<ns>/<id>` | the `ai-xf://ns/id` concept (frontmatter verbatim) with OCI provenance (§9.8) |
+| `/akb/v1/search?q=&namespace=` | BM25 across bundles; hits carry `namespace`, `id`, `ref` (§9.7) |
+| `/metrics`, `/healthz`, `/readyz` | Prometheus metrics and probes |
+
+**Push-time policy** for AI-XF bundles:
+- `--namespace-policy match` (the default) requires `kb/<ns>` to declare namespace `<ns>`.
+- `--require-level N` and `--reject-invalid` gate pushes on conformance and validation.
+- `--token` (or `AKB_SERVER_TOKENS`) protects writes. `--private` also protects reads.
+- `--read-only` refuses all writes.
+
+**Operations:**
+- Built on tokio and axum.
+- tracing with `--log-format json|pretty`.
+- OpenTelemetry traces over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` (or `--otlp-endpoint`) is set.
+- Prometheus metrics, graceful shutdown, and filesystem (`--storage`) or in-memory (`--memory`) storage.
+
+**Compliance:**
+- `scripts/oci-conformance.sh` runs the official distribution-spec conformance suite: pull, push, content discovery and content management all pass.
+- `scripts/oras-interop.sh` checks push and pull in both directions with `oras`.
+- Both run in CI.
 
 ## MCP server
 
@@ -181,10 +243,10 @@ scripts/wasm-test.sh                       # builds, runs wasm-bindgen and a Nod
 ```
 
 ```js
-const okf = require('./akb_wasm.js');
-const b = new okf.Bundle({ 'index.md': '---\nokf_version: "0.3"\n---\n', 'tables/orders.md': '---\ntype: Table\n---\n# Schema\n' });
+const akb = require('./akb_wasm.js');
+const b = new akb.Bundle({ 'index.md': '---\nokf_version: "0.3"\n---\n', 'tables/orders.md': '---\ntype: Table\n---\n# Schema\n' });
 b.validate({ nowMillis: Date.now() });     // findings with rule IDs and lines
-b.graph(); b.rank('orders'); b.linkmlValidate('okf'); okf.linkmlGenerate('shacl');
+b.graph(); b.rank('orders'); b.linkmlValidate('okf'); akb.linkmlGenerate('shacl');
 ```
 
 The core, AI-XF and LinkML crates do no filesystem or clock I/O unless their native `fs` feature is enabled.

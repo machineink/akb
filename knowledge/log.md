@@ -11,6 +11,8 @@
 * **Creation**: [SPARQL 1.1](specs/sparql-1-1.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Model Context Protocol](specs/mcp.md) by pi-agent/claude-opus-5-5
 * **Creation**: [SARIF 2.1.0](specs/sarif-2-1-0.md) by pi-agent/claude-opus-5-5
+* **Creation**: [OCI Distribution Specification v1.1](specs/oci-distribution-v1-1.md) by pi-agent/claude-opus-5-5
+* **Creation**: [OCI Image Format Specification v1.1](specs/oci-image-v1-1.md) by pi-agent/claude-opus-5-5
 * **Creation**: [akb-okf](components/akb-okf.md) by pi-agent/claude-opus-5-5
 * **Creation**: [akb-aixf](components/akb-aixf.md) by pi-agent/claude-opus-5-5
 * **Creation**: [akb-linkml](components/akb-linkml.md) by pi-agent/claude-opus-5-5
@@ -19,9 +21,12 @@
 * **Creation**: [akb-memory](components/akb-memory.md) by pi-agent/claude-opus-5-5
 * **Creation**: [akb-mcp](components/akb-mcp.md) by pi-agent/claude-opus-5-5
 * **Creation**: [akb-wasm](components/akb-wasm.md) by pi-agent/claude-opus-5-5
-* **Creation**: [akb-cli](components/akb-cli.md) by pi-agent/claude-opus-5-5
-* **Creation**: [okf command line](applications/okf-cli.md) by pi-agent/claude-opus-5-5
-* **Creation**: [okf MCP server](applications/okf-mcp-server.md) by pi-agent/claude-opus-5-5
+* **Creation**: [akb-oci](components/akb-oci.md) by pi-agent/claude-opus-5-5
+* **Creation**: [akb-server](components/akb-server.md) by pi-agent/claude-opus-5-5
+* **Creation**: [akb](components/akb.md) by pi-agent/claude-opus-5-5
+* **Creation**: [akb command line](applications/akb-cli.md) by pi-agent/claude-opus-5-5
+* **Creation**: [akb MCP server](applications/akb-mcp-server.md) by pi-agent/claude-opus-5-5
+* **Creation**: [akb registry](applications/akb-registry.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Upstream OKF reference bundles](datasets/upstream-reference-bundles.md) by pi-agent/claude-opus-5-5
 * **Creation**: [okfcli test data](datasets/okfcli-testdata.md) by pi-agent/claude-opus-5-5
 * **Creation**: [AI-XF examples and fixtures](datasets/aixf-fixtures.md) by pi-agent/claude-opus-5-5
@@ -31,15 +36,19 @@
 * **Creation**: [Typed link](concepts/typed-link.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Tombstone](concepts/tombstone.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Federation](concepts/federation.md) by pi-agent/claude-opus-5-5
+* **Creation**: [OCI artifact](concepts/oci-artifact.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Knowledge bundle](concepts/knowledge-bundle.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Only conformance failures are errors under OKF v0.3](decisions/v03-conformance-severities.md) by pi-agent/claude-opus-5-5
 * **Creation**: [LinkML is the single source of the frontmatter model](decisions/linkml-single-source.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Memories are retired as tombstones, never deleted](decisions/memory-never-deletes.md) by pi-agent/claude-opus-5-5
 * **Creation**: [MCP tool calls cannot record human actors](decisions/no-agent-human-verification.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Core crates do no I/O so they compile to WASM](decisions/wasm-core-no-io.md) by pi-agent/claude-opus-5-5
+* **Creation**: [Bundles ship as OCI artifacts referenced by digest](decisions/bundles-ship-as-oci-artifacts.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Validate a bundle in CI](playbooks/validate-in-ci.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Connect agent memory to a harness](playbooks/connect-agent-memory.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Map concept types to an ontology](playbooks/map-types-to-ontology.md) by pi-agent/claude-opus-5-5
+* **Creation**: [Publish a bundle to a registry](playbooks/publish-bundle-to-registry.md) by pi-agent/claude-opus-5-5
+* **Creation**: [Federate bundles from a registry](playbooks/federate-bundles-from-a-registry.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Rebuild this knowledge bundle](playbooks/rebuild-this-bundle.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Run an attested computation](playbooks/run-attested-computation.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Concepts by type](computations/concepts-by-type.md) by pi-agent/claude-opus-5-5

@@ -2,7 +2,7 @@
 type: Specification
 id: mcp
 title: Model Context Protocol
-description: The protocol agents use to call tools; okf mcp serves OKF, memory, RDF and ontology tools over stdio.
+description: The protocol agents use to call tools; akb mcp serves OKF, memory, RDF and ontology tools over stdio.
 resource: https://modelcontextprotocol.io/specification
 tags:
   - mcp

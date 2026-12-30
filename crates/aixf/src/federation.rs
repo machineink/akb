@@ -359,6 +359,58 @@ fn resolve_core(
     r
 }
 
+/// The pull cache next to a federation manifest: `<manifest dir>/.akb/oci/<algo>/<hex>/`
+/// holds one OCI artifact (`akb federation pull`).
+pub const OCI_CACHE_DIR: &str = ".akb/oci";
+/// The exact manifest bytes of a cached artifact, inside its cache entry.
+pub const OCI_CACHE_MANIFEST: &str = "manifest.json";
+/// The unpacked bundle of a cached artifact, inside its cache entry.
+pub const OCI_CACHE_BUNDLE_DIR: &str = "bundle";
+
+/// The unpacked bundle of the cached OCI artifact with manifest digest `digest`, after checking
+/// that the cached `manifest.json` hashes to it (feature `fs`).
+#[cfg(feature = "fs")]
+fn oci_cached_bundle(dir: &std::path::Path, digest: &str) -> Result<std::path::PathBuf, String> {
+    use sha2::Digest as _;
+    let Some((algo, hex)) = digest.split_once(':') else {
+        return Err(format!("digest `{digest}` is not <algorithm>:<hex>"));
+    };
+    if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("digest `{digest}` is not <algorithm>:<hex>"));
+    }
+    let entry = dir.join(OCI_CACHE_DIR).join(algo).join(hex);
+    let manifest = entry.join(OCI_CACHE_MANIFEST);
+    let bytes = std::fs::read(&manifest).map_err(|_| {
+        format!(
+            "OCI artifact {digest} is not in the pull cache ({}); run `akb federation pull`",
+            entry.display()
+        )
+    })?;
+    let actual: String = match algo {
+        "sha256" => sha2::Sha256::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+        "sha512" => sha2::Sha512::digest(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect(),
+        other => return Err(format!("digest algorithm `{other}` is not supported")),
+    };
+    if actual != hex.to_ascii_lowercase() {
+        return Err(format!(
+            "cached {} hashes to {algo}:{actual}, not {digest}",
+            manifest.display()
+        ));
+    }
+    let root = entry.join(OCI_CACHE_BUNDLE_DIR);
+    if root.is_dir() {
+        Ok(root)
+    } else {
+        Err(format!("{} is missing", root.display()))
+    }
+}
+
 /// A `bundles[]` entry the federation does not hold locally.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NotHeld {
@@ -463,8 +515,10 @@ impl Federation {
     }
 
     /// Load a `federation.ai-xf.yaml` (feature `fs`). `path` sources (and any entry with a local
-    /// `path`) resolve relative to the manifest; git and OCI sources without one are reported
-    /// as not held, since fetching is out of scope. A held bundle's own namespace MUST equal
+    /// `path`) resolve relative to the manifest. An OCI source with a `digest` is held when the
+    /// pull cache next to the manifest has it (`.akb/oci/<algo>/<hex>/`, its `manifest.json`
+    /// hashing to the digest); git sources and uncached OCI sources are reported as not held,
+    /// since fetching is out of scope here. A held bundle's own namespace MUST equal
     /// the entry's (§9.5); a mismatch is an issue and the entry's namespace is used.
     #[cfg(feature = "fs")]
     pub fn load(manifest_path: impl AsRef<std::path::Path>) -> Result<Self, crate::AixfError> {
@@ -493,13 +547,35 @@ impl Federation {
                 source: e.source.clone(),
                 reason,
             };
+            if e.path.is_none()
+                && e.source == BundleSource::Oci
+                && let Some(digest) = &e.digest
+            {
+                match oci_cached_bundle(&dir, digest) {
+                    Ok(root) => match AixfBundle::load(&root) {
+                        Ok(mut b) => {
+                            if b.namespace.as_deref() != Some(e.namespace.as_str()) {
+                                f.issues.push(ManifestIssue {
+                                    severity: Severity::Error,
+                                    message: format!("bundles[{}] ({}): the pulled bundle's manifest declares namespace `{}`; they MUST be equal (§9.5)", e.index, e.namespace, b.namespace.as_deref().unwrap_or("")),
+                                });
+                                b.namespace = Some(e.namespace.clone());
+                            }
+                            f.bundles.push(b);
+                        }
+                        Err(err) => f.not_held.push(not_held(err.to_string())),
+                    },
+                    Err(reason) => f.not_held.push(not_held(reason)),
+                }
+                continue;
+            }
             let Some(rel) = &e.path else {
                 let reason = match e.source {
                     BundleSource::Git => {
                         "git source: fetching is out of scope; add `path` pointing at a local checkout"
                     }
                     BundleSource::Oci => {
-                        "OCI reference only: pulling is out of scope; add `path` pointing at an unpacked copy"
+                        "OCI reference without a digest; add `digest` and run `akb federation pull`, or add `path` pointing at an unpacked copy"
                     }
                     _ => "no local `path`",
                 };

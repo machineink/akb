@@ -10,7 +10,7 @@ generated:
   at: 2026-12-30T00:00:00Z
 links:
   - rel: references
-    to: okf-cli
+    to: akb-cli
     by: pi-agent/claude-opus-5-5
     at: 2026-12-30T00:00:00Z
   - rel: references
@@ -22,11 +22,11 @@ links:
 # Steps
 
 1. `rm -rf knowledge && scripts/build-knowledge.sh`
-2. `okf validate knowledge --aixf --linkml aixf --shacl`
-3. `okf aixf level knowledge` reports level 3.
-4. `okf ontology check knowledge` reports 100% coverage.
+2. `akb validate knowledge --aixf --linkml aixf --shacl`
+3. `akb aixf level knowledge` reports level 3.
+4. `akb ontology check knowledge` reports 100% coverage.
 
 ## Related
 
-- references: [okf command line](../applications/okf-cli.md)
+- references: [akb command line](../applications/akb-cli.md)
 - references: [Knowledge bundle](../concepts/knowledge-bundle.md)

@@ -1,0 +1,323 @@
+//! The AI-XF federation API under `/akb/v1/` (outside `/v2/`, so OCI clients never see it).
+//!
+//! | Route | |
+//! |---|---|
+//! | `GET /akb/v1/federation` | federation manifest (§9.5), YAML or JSON |
+//! | `GET /akb/v1/bundles`, `/akb/v1/bundles/<namespace>` | held bundles |
+//! | `GET /akb/v1/resolve?from=&ref=[&path=]` | §9.2 resolution over held bundles |
+//! | `GET /akb/v1/concepts/<namespace>/<id>` | one concept with bundle provenance (§9.8) |
+//! | `GET /akb/v1/search?q=[&namespace=][&limit=]` | BM25 across held bundles (§9.7) |
+//! | `GET /akb/v1/token` | token exchange for registry clients |
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use akb_aixf::identity;
+use akb_okf::{Bundle, Concept, Instant, search};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde_json::{Value, json};
+
+use crate::auth;
+use crate::errors::ApiError;
+use crate::federation::{Held, federation_ref, manifest_yaml};
+use crate::state::AppState;
+
+type ApiResult = Result<Response, ApiError>;
+
+/// The host part of the public base URL, used in federation `ref`s.
+pub fn public_host(state: &AppState, headers: &HeaderMap) -> String {
+    let base = auth::base_url(state, headers);
+    akb_oci::reference::split_scheme(&base).0.to_string()
+}
+
+fn wants_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|a| a.contains("application/json"))
+}
+
+fn check_private(state: &AppState, headers: &HeaderMap) -> Result<(), Response> {
+    if state.config.private && !auth::authorized(state, headers) {
+        return Err(auth::challenge(state, headers, None).into_response());
+    }
+    Ok(())
+}
+
+macro_rules! guard {
+    ($state:expr, $headers:expr) => {
+        if let Err(r) = check_private(&$state, &$headers) {
+            return Ok(r);
+        }
+    };
+}
+
+/// `GET /akb/v1/federation`.
+pub async fn federation(State(state): State<Arc<AppState>>, headers: HeaderMap) -> ApiResult {
+    guard!(state, headers);
+    let m = state
+        .federation
+        .manifest_json(&public_host(&state, &headers));
+    if wants_json(&headers) {
+        return Ok(axum::Json(m).into_response());
+    }
+    let mut resp = manifest_yaml(&m).into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/yaml; charset=utf-8"),
+    );
+    Ok(resp)
+}
+
+/// `GET /akb/v1/bundles`.
+pub async fn bundles(State(state): State<Arc<AppState>>, headers: HeaderMap) -> ApiResult {
+    guard!(state, headers);
+    let host = public_host(&state, &headers);
+    let view = state.federation.view();
+    let items: Vec<Value> = view.held.values().map(|h| h.summary(&host)).collect();
+    Ok(axum::Json(json!({
+        "federation": state.config.federation,
+        "order": view.federation.federation_order(None),
+        "bundles": items,
+        "count": items.len(),
+    }))
+    .into_response())
+}
+
+fn held<'a>(view: &'a crate::federation::FedView, ns: &str) -> Result<&'a Held, ApiError> {
+    view.held.get(ns).ok_or_else(|| {
+        ApiError::not_found(format!("namespace `{ns}` is not held by this federation"))
+            .hint("list held namespaces with GET /akb/v1/bundles")
+    })
+}
+
+/// `GET /akb/v1/bundles/<namespace>`.
+pub async fn bundle(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(ns): Path<String>,
+) -> ApiResult {
+    guard!(state, headers);
+    let host = public_host(&state, &headers);
+    let view = state.federation.view();
+    let h = held(&view, &ns)?;
+    let mut v = h.summary(&host);
+    v["unmet"] = json!(h.level.unmet);
+    v["report"] = json!(h.report);
+    v["concepts"] = json!(
+        h.bundle
+            .okf
+            .concepts
+            .iter()
+            .map(|c| item(&ns, c))
+            .collect::<Vec<_>>()
+    );
+    Ok(axum::Json(v).into_response())
+}
+
+/// Identity fields of one concept (§9.8: `namespace`, `id`, `ref`).
+fn item(ns: &str, c: &Concept) -> Value {
+    let id = identity::identity(c);
+    json!({
+        "namespace": ns,
+        "id": id,
+        "ref": format!("{ns}/{id}"),
+        "concept_id": c.id,
+        "path": c.path,
+        "type": c.type_name(),
+        "title": c.display_title(),
+        "description": c.frontmatter.description(),
+        "status": c.frontmatter.effective_status(),
+        "trust_tier": c.frontmatter.trust_tier(),
+    })
+}
+
+/// The full concept with its bundle's provenance.
+fn concept_json(host: &str, h: &Held, c: &Concept, now: Instant) -> Value {
+    let ns = &h.record.namespace;
+    let fm = &c.frontmatter;
+    let mut v = item(ns, c);
+    v["frontmatter"] = Value::Object(fm.raw.clone());
+    v["frontmatter_text"] = json!(c.raw_front);
+    v["trust"] = json!(fm.trust());
+    v["freshness"] = json!(fm.freshness(now));
+    v["current"] = json!(fm.is_current());
+    v["body"] = json!(c.body);
+    v["provenance"] = json!({
+        "repository": h.record.repository,
+        "tag": h.record.tag,
+        "digest": h.record.manifest_digest,
+        "layer_digest": h.record.layer_digest,
+        "ref": federation_ref(host, &h.record),
+    });
+    v
+}
+
+/// `GET /akb/v1/concepts/<namespace>/<id>`: the `ai-xf://<namespace>/<id>` form.
+pub async fn concept(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((ns, id)): Path<(String, String)>,
+) -> ApiResult {
+    guard!(state, headers);
+    let host = public_host(&state, &headers);
+    let view = state.federation.view();
+    let h = held(&view, &ns)?;
+    let hit = h.bundle.concept_by_ref(&id).ok_or_else(|| {
+        ApiError::not_found(format!(
+            "ai-xf://{ns}/{id}: no concept with that id or alias"
+        ))
+    })?;
+    let mut v = concept_json(&host, h, hit.concept, Instant::now());
+    let warnings: Vec<String> = if hit.alias_hit {
+        let t = identity::identity(hit.concept);
+        vec![format!(
+            "`{ns}/{id}` matches only an alias of `{ns}/{t}`; link to `{ns}/{t}` (§6.6)"
+        )]
+    } else {
+        vec![]
+    };
+    v["warnings"] = json!(warnings);
+    Ok(axum::Json(v).into_response())
+}
+
+/// `GET /akb/v1/resolve?from=<ns>&ref=<reference>[&path=<concept path>]`.
+pub async fn resolve(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    guard!(state, headers);
+    let from = q.get("from").ok_or_else(|| {
+        ApiError::bad_request("the `from` query parameter (namespace) is required")
+    })?;
+    let to = q
+        .get("ref")
+        .ok_or_else(|| ApiError::bad_request("the `ref` query parameter is required"))?;
+    let path = q.get("path").map(String::as_str).unwrap_or("");
+    let host = public_host(&state, &headers);
+    let view = state.federation.view();
+    let fed = &view.federation;
+    let r = fed.resolve(from, path, to);
+    metrics::counter!("akb_federation_resolutions_total", "step" => format!("{:?}", r.step))
+        .increment(1);
+    let concept = r.target.as_ref().and_then(|(ns, _)| {
+        let h = view.held.get(ns)?;
+        let c = h
+            .bundle
+            .okf
+            .get(r.target_path.as_deref()?.trim_end_matches(".md"))?;
+        Some(concept_json(&host, h, c, Instant::now()))
+    });
+    Ok(axum::Json(json!({
+        "from": from,
+        "ref": to,
+        "path": path,
+        "order": fed.federation_order(Some(from)),
+        "resolution": r,
+        "interface": r.interface_json(),
+        "explain": fed.explain(from, path, to),
+        "concept": concept,
+    }))
+    .into_response())
+}
+
+/// One BM25 index over every held bundle (or one namespace): each document's id is
+/// `namespace/<concept id>`, so the namespace is a field of the document, as §9.7 recommends.
+fn merged(view: &crate::federation::FedView, only: Option<&str>) -> Bundle {
+    let mut b = Bundle::default();
+    for (ns, h) in &view.held {
+        if only.is_some_and(|o| o != ns) {
+            continue;
+        }
+        for c in &h.bundle.okf.concepts {
+            let mut c = c.clone();
+            c.id = format!("{ns}/{}", c.id);
+            b.concepts.push(c);
+        }
+    }
+    b
+}
+
+/// `GET /akb/v1/search?q=&namespace=&limit=`.
+pub async fn search_all(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult {
+    guard!(state, headers);
+    let query = q
+        .get("q")
+        .filter(|s| !s.trim().is_empty())
+        .ok_or_else(|| ApiError::bad_request("the `q` query parameter is required"))?;
+    let limit = match q.get("limit") {
+        Some(l) => l
+            .parse::<usize>()
+            .map_err(|_| ApiError::bad_request(format!("limit={l:?} is not a number")))?,
+        None => 20,
+    };
+    let only = q.get("namespace").map(String::as_str);
+    let view = state.federation.view();
+    if let Some(ns) = only {
+        held(&view, ns)?;
+    }
+    let all = merged(&view, only);
+    let hits = search::rank(
+        &all,
+        query,
+        &search::Filters::default(),
+        Instant::now(),
+        limit,
+    );
+    let by_id: HashMap<&str, &Concept> = all.concepts.iter().map(|c| (c.id.as_str(), c)).collect();
+    let results: Vec<Value> = hits
+        .iter()
+        .filter_map(|hit| {
+            let c = by_id.get(hit.id.as_str())?;
+            let (ns, cid) = hit.id.split_once('/')?;
+            let mut orig = (*c).clone();
+            orig.id = cid.to_string();
+            let mut v = item(ns, &orig);
+            v["score"] = json!(hit.score);
+            Some(v)
+        })
+        .collect();
+    Ok(axum::Json(json!({
+        "query": query,
+        "namespace": only,
+        "results": results,
+        "count": results.len(),
+    }))
+    .into_response())
+}
+
+/// `GET /akb/v1/token`.
+pub async fn token(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    auth::token_endpoint(&state, &headers)
+}
+
+/// `GET /healthz`.
+pub async fn healthz() -> &'static str {
+    "ok\n"
+}
+
+/// `GET /readyz`.
+pub async fn readyz(State(state): State<Arc<AppState>>) -> Response {
+    if state.ready.load(std::sync::atomic::Ordering::SeqCst) {
+        "ready\n".into_response()
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, "starting\n").into_response()
+    }
+}
+
+/// `GET /metrics` (Prometheus text format).
+pub async fn metrics_text(State(state): State<Arc<AppState>>) -> Response {
+    let mut resp = state.metrics.render().into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; version=0.0.4"),
+    );
+    resp
+}

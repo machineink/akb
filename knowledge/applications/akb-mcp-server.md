@@ -1,8 +1,8 @@
 ---
 type: Application
-id: okf-mcp-server
-title: okf MCP server
-description: "okf mcp: serves OKF, memory, LinkML, AI-XF, SPARQL/SHACL and ontology tools to agents over stdio."
+id: akb-mcp-server
+title: akb MCP server
+description: "akb mcp: serves OKF, memory, LinkML, AI-XF, SPARQL/SHACL and ontology tools to agents over stdio."
 tags:
   - mcp
 generated:

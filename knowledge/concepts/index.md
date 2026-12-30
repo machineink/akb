@@ -6,6 +6,7 @@ Directory: `concepts/`
 * [Concept](concept.md) - One unit of knowledge in a bundle: a markdown file whose frontmatter has a non-empty type.
 * [Federation](federation.md) - Several AI-XF bundles consumed together, each with a namespace, resolving references in one defined order.
 * [Knowledge bundle](knowledge-bundle.md) - A self-contained directory of OKF concepts, reserved files and assets: the unit of distribution.
+* [OCI artifact](oci-artifact.md) - Content distributed through an OCI registry and addressed by the digest of its manifest.
 * [Tombstone](tombstone.md) - A retired concept kept as status deprecated with a pointer to its successor, instead of being deleted.
 * [Trust tier](trust-tier.md) - A derived level — unverified, machine-confirmed or human-reviewed — computed from current verification events.
 * [Typed link](typed-link.md) - An AI-XF links entry with a rel and a target, mirrored by a plain markdown body link.

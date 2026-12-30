@@ -290,6 +290,15 @@ pub enum Command {
     Memory(crate::ext::MemoryCmd),
     /// Run the MCP server on stdio.
     Mcp(crate::ext::McpArgs),
+    /// Push a bundle to an OCI registry as an AI-XF artifact (deterministic layer, Appendix C).
+    Push(crate::ext::PushArgs),
+    /// Pull a bundle artifact from an OCI registry into a directory, verifying every digest.
+    Pull(crate::ext::PullArgs),
+    /// Federations of OCI-distributed bundles: pull a federation manifest's bundles.
+    #[command(subcommand)]
+    Federation(crate::ext::FederationCmd),
+    /// Fetch one concept from an akb-server by `ai-xf://<namespace>/<id>` (AI-XF §9.8).
+    Get(crate::ext::GetArgs),
     /// Print version information.
     Version,
 }

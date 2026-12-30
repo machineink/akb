@@ -67,3 +67,31 @@ jobs:
         run: |
           K=$RUNNER_TEMP/knowledge scripts/build-knowledge.sh > /dev/null
           diff -r knowledge "$RUNNER_TEMP/knowledge"
+
+  oci-conformance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: OCI Distribution Spec conformance, v1.1.1 suite (pull, push, discovery, management)
+        run: DSPEC_REF=v1.1.1 scripts/oci-conformance.sh
+      - name: OCI conformance program (distribution-spec main, pinned) with optional 1.1 APIs
+        run: |
+          git clone -q https://github.com/opencontainers/distribution-spec "$RUNNER_TEMP/dspec"
+          git -C "$RUNNER_TEMP/dspec" checkout -q 97274622c11112caa21efb8c52acca3c6b8fa7f1
+          DSPEC_DIR="$RUNNER_TEMP/dspec" scripts/oci-conformance.sh
+
+  oras-interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: oras-project/setup-oras@v1
+        with:
+          version: 1.5.0
+      - run: scripts/oras-interop.sh

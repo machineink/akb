@@ -38,6 +38,12 @@ fn side_effects(path: &str) -> Option<Value> {
         | "memory contradict" | "memory resolve" | "memory forget" => {
             json!({"writes_files": true, "overwrites_existing": true, "targets": ["<bundle>/memories/*.md", "<bundle>/log.md"], "deletes_files": false})
         }
+        "pull" => {
+            json!({"writes_files": true, "overwrites_existing": false, "targets": ["<dir>/"], "unless": "the directory is not empty (use --force, which replaces files with the same paths)"})
+        }
+        "federation pull" => {
+            json!({"writes_files": true, "overwrites_existing": false, "targets": ["<cache>/.akb/oci/<algorithm>/<hex>/manifest.json", "<cache>/.akb/oci/<algorithm>/<hex>/bundle/", "<cache>/federation.ai-xf.yaml"], "notes": "the manifest is written only for URL sources or a --cache outside the manifest's directory; verified cache entries are reused"})
+        }
         _ => return None,
     };
     Some(v)

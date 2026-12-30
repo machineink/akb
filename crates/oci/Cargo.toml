@@ -11,3 +11,19 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
+akb-okf = { workspace = true, features = ["fs"] }
+akb-aixf = { workspace = true, features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+percent-encoding.workspace = true
+tar.workspace = true
+flate2.workspace = true
+reqwest.workspace = true
+bytes.workspace = true
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+tempfile.workspace = true

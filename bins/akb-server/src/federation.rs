@@ -1,0 +1,622 @@
+//! The AI-XF federation index: every AI-XF bundle pushed to the registry is verified,
+//! unpacked, loaded as an [`AixfBundle`], checked against the push policy and, when it declares
+//! a namespace, held by the server's [`Federation`] (§9). The newest push per namespace is the
+//! held version.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+
+use akb_aixf::conformance::{LevelReport, conformance_level};
+use akb_aixf::federation::Federation;
+use akb_aixf::identity::AixfBundle;
+use akb_aixf::manifest::Vocabularies;
+use akb_oci::digest::Digest;
+use akb_oci::pack::{UnpackLimits, UnpackOptions, unpack_bundle};
+use akb_oci::types::ImageManifest;
+use akb_okf::Instant;
+use akb_okf::rules::Severity;
+use akb_okf::validate::{self, Report};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::config::{Config, NamespacePolicy};
+use crate::storage::Storage;
+
+/// Storage key of the persisted index.
+const STATE_KEY: &str = "federation.json";
+
+/// What the index remembers about a held bundle (persisted).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldRecord {
+    /// Namespace (§9.1).
+    pub namespace: String,
+    /// Repository the bundle was pushed to.
+    pub repository: String,
+    /// The tag of the newest push, if it was pushed by tag and the tag still points at it.
+    pub tag: Option<String>,
+    /// Every tag known to point at the held manifest.
+    pub tags: BTreeSet<String>,
+    /// Manifest digest of the `latest` tag, when one was pushed for this namespace.
+    pub latest: Option<String>,
+    /// Manifest digest.
+    pub manifest_digest: String,
+    /// Bundle layer digest.
+    pub layer_digest: String,
+    /// Layer size.
+    pub size: u64,
+    /// Server time of the push (RFC 3339).
+    pub pushed_at: String,
+}
+
+/// A held bundle.
+#[derive(Debug, Clone)]
+pub struct Held {
+    /// Persisted facts.
+    pub record: HeldRecord,
+    /// The loaded bundle.
+    pub bundle: AixfBundle,
+    /// Conformance level (§11).
+    pub level: LevelReport,
+    /// OKF + AI-XF findings.
+    pub report: Report,
+}
+
+impl Held {
+    /// Summary for `/akb/v1/bundles`.
+    pub fn summary(&self, host: &str) -> Value {
+        let r = &self.record;
+        let m = self.bundle.manifest.as_ref();
+        json!({
+            "namespace": r.namespace,
+            "name": m.and_then(|m| m.name.clone()),
+            "description": m.and_then(|m| m.description.clone()).or_else(|| self.bundle.okf.metadata.description.clone()),
+            "repository": r.repository,
+            "tag": r.tag,
+            "tags": r.tags,
+            "latest": r.latest,
+            "ref": federation_ref(host, r),
+            "digest": r.manifest_digest,
+            "layer_digest": r.layer_digest,
+            "size": r.size,
+            "pushed_at": r.pushed_at,
+            "level": self.level.level,
+            "counts": {"concepts": self.bundle.okf.concepts.len()},
+            "findings": {"errors": self.report.errors, "warnings": self.report.warnings},
+        })
+    }
+}
+
+/// `host/repository:tag`, or `host/repository@digest` without a tag.
+pub fn federation_ref(host: &str, r: &HeldRecord) -> String {
+    match &r.tag {
+        Some(t) => format!("{host}/{}:{t}", r.repository),
+        None => format!("{host}/{}@{}", r.repository, r.manifest_digest),
+    }
+}
+
+/// An immutable snapshot of the held bundles and their federation.
+#[derive(Debug, Default)]
+pub struct FedView {
+    /// Held bundles by namespace.
+    pub held: BTreeMap<String, Held>,
+    /// The federation over them.
+    pub federation: Federation,
+}
+
+/// A verified bundle waiting for its manifest to be stored.
+#[derive(Debug)]
+pub struct Candidate {
+    /// The bundle, when it will be held (it declares a namespace).
+    pub held: Option<Held>,
+}
+
+/// Why a push was refused by policy.
+#[derive(Debug, Clone)]
+pub struct Rejection {
+    /// One-line reason.
+    pub message: String,
+    /// Detail: reasons, level, unmet requirements and error findings.
+    pub detail: Value,
+}
+
+/// Push policy.
+#[derive(Debug, Clone)]
+struct Policy {
+    prefix: String,
+    namespace: NamespacePolicy,
+    require_level: Option<u8>,
+    reject_invalid: bool,
+}
+
+/// The index.
+pub struct FederationIndex {
+    root: PathBuf,
+    policy: Policy,
+    precedence: Vec<String>,
+    name: String,
+    vocabularies: Option<Vocabularies>,
+    view: RwLock<Arc<FedView>>,
+    write: tokio::sync::Mutex<()>,
+}
+
+fn unpack_limits() -> UnpackLimits {
+    UnpackLimits {
+        max_total_bytes: 512 << 20,
+        max_entries: 50_000,
+    }
+}
+
+/// Unpack (once) and load the bundle of a manifest; compute its level and findings.
+fn load_bundle(
+    root: &Path,
+    manifest_digest: &Digest,
+    manifest: &ImageManifest,
+    layer: &[u8],
+) -> Result<(AixfBundle, LevelReport, Report), String> {
+    let layer_desc = manifest
+        .bundle_layer()
+        .ok_or("the manifest has no AI-XF bundle layer")?;
+    let entry = root
+        .join(manifest_digest.algorithm().as_str())
+        .join(manifest_digest.hex());
+    let dir = entry.join("bundle");
+    if !dir.is_dir() {
+        let staging = root.join(format!(".{}.partial", uuid::Uuid::new_v4().simple()));
+        let strip_prefix = layer_desc.oras_directory().map(str::to_string);
+        let opts = UnpackOptions {
+            limits: unpack_limits(),
+            strip_prefix,
+        };
+        let res = unpack_bundle(layer, &layer_desc.digest, staging.join("bundle"), &opts)
+            .map_err(|e| format!("bundle layer: {e}"));
+        if let Err(e) = res {
+            let _ = std::fs::remove_dir_all(&staging);
+            return Err(e);
+        }
+        std::fs::create_dir_all(entry.parent().unwrap_or(root)).map_err(|e| e.to_string())?;
+        if std::fs::rename(&staging, &entry).is_err() {
+            // Another push of the same manifest won the race.
+            let _ = std::fs::remove_dir_all(&staging);
+        }
+    }
+    let bundle = AixfBundle::load(&dir).map_err(|e| format!("load bundle: {e}"))?;
+    let level = conformance_level(&bundle);
+    let opts = validate::Options::at(Instant::now());
+    let mut report = validate::validate(&bundle.okf, opts);
+    report.extend(akb_aixf::validate::validate(&bundle, opts));
+    report.sort();
+    Ok((bundle, level, report))
+}
+
+fn rebuild(held: BTreeMap<String, Held>, precedence: &[String]) -> FedView {
+    let bundles = held.values().map(|h| h.bundle.clone()).collect();
+    FedView {
+        federation: Federation::new(bundles, precedence.to_vec()),
+        held,
+    }
+}
+
+impl FederationIndex {
+    /// An empty index unpacking into `root`.
+    pub fn new(config: &Config, root: PathBuf) -> Self {
+        let vocabularies =
+            (config.vocab_types.is_some() || config.vocab_rels.is_some()).then(|| Vocabularies {
+                types: config.vocab_types.clone(),
+                rels: config.vocab_rels.clone(),
+            });
+        FederationIndex {
+            root,
+            policy: Policy {
+                prefix: config.repo_prefix.trim_matches('/').to_string(),
+                namespace: config.namespace_policy,
+                require_level: config.require_level,
+                reject_invalid: config.reject_invalid,
+            },
+            precedence: config.precedence.clone(),
+            name: config.federation.clone(),
+            vocabularies,
+            view: RwLock::new(Arc::new(FedView::default())),
+            write: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    /// The current snapshot.
+    pub fn view(&self) -> Arc<FedView> {
+        self.view.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn swap(&self, v: FedView) {
+        *self.view.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(v);
+    }
+
+    /// The repository a namespace is expected at.
+    pub fn repository_for(&self, namespace: &str) -> String {
+        if self.policy.prefix.is_empty() {
+            namespace.to_string()
+        } else {
+            format!("{}/{namespace}", self.policy.prefix)
+        }
+    }
+
+    /// Verify, unpack and check a pushed AI-XF bundle against the push policy.
+    pub async fn admit(
+        &self,
+        storage: &dyn Storage,
+        repo: &str,
+        tags: &[&str],
+        manifest_digest: &Digest,
+        manifest: &ImageManifest,
+    ) -> Result<Candidate, Rejection> {
+        let reject = |message: String, detail: Value| Rejection { message, detail };
+        let layer_desc = manifest.bundle_layer().ok_or_else(|| {
+            reject(
+                "the AI-XF bundle manifest has no bundle layer".into(),
+                Value::Null,
+            )
+        })?;
+        let layer = storage
+            .blob_bytes(&layer_desc.digest)
+            .await
+            .map_err(|e| reject(format!("read bundle layer: {e}"), Value::Null))?
+            .ok_or_else(|| {
+                reject(
+                    format!("bundle layer {} is not in the registry", layer_desc.digest),
+                    Value::Null,
+                )
+            })?;
+        let root = self.root.clone();
+        let (md, m) = (manifest_digest.clone(), manifest.clone());
+        let layer_for_load = layer.clone();
+        let (bundle, level, report) =
+            tokio::task::spawn_blocking(move || load_bundle(&root, &md, &m, &layer_for_load))
+                .await
+                .map_err(|e| reject(format!("index task: {e}"), Value::Null))?
+                .map_err(|e| reject(e, Value::Null))?;
+
+        let declared = bundle.manifest.as_ref().and_then(|m| m.namespace.clone());
+        let mut reasons: Vec<String> = vec![];
+        match (self.policy.namespace, &declared) {
+            (NamespacePolicy::Match, Some(ns)) => {
+                let want = self.repository_for(ns);
+                if repo != want {
+                    reasons.push(format!(
+                        "the bundle declares namespace `{ns}` but was pushed to `{repo}`; push it to `{want}` (namespace policy `match`)"
+                    ));
+                }
+            }
+            (NamespacePolicy::Match, None) => reasons.push(
+                "the bundle's manifest.ai-xf.yaml declares no namespace; only --namespace-policy any accepts it"
+                    .into(),
+            ),
+            (NamespacePolicy::Any, _) => {}
+        }
+        if let Some(ns) = &declared
+            && !akb_aixf::manifest::is_valid_namespace(ns)
+        {
+            reasons.push(format!(
+                "namespace `{ns}` is not lowercase kebab-case (§9.1)"
+            ));
+        }
+        if let Some(min) = self.policy.require_level
+            && !level.meets(min)
+        {
+            reasons.push(format!(
+                "the bundle reaches conformance level {} but this registry requires {min}",
+                level.level.map_or("none".to_string(), |l| l.to_string())
+            ));
+        }
+        if self.policy.reject_invalid && report.errors > 0 {
+            reasons.push(format!(
+                "the bundle has {} OKF/AI-XF validation error(s)",
+                report.errors
+            ));
+        }
+        if !reasons.is_empty() {
+            metrics::counter!("akb_bundle_rejections_total").increment(1);
+            let errors: Vec<&validate::Finding> = report
+                .findings
+                .iter()
+                .filter(|f| f.severity == Severity::Error)
+                .collect();
+            return Err(reject(
+                reasons.join("; "),
+                json!({
+                    "reasons": reasons,
+                    "namespace": declared,
+                    "level": level.level,
+                    "unmet": level.unmet,
+                    "errors": errors,
+                }),
+            ));
+        }
+        let held = declared.map(|ns| Held {
+            record: HeldRecord {
+                namespace: ns,
+                repository: repo.to_string(),
+                tag: tags.first().map(|t| t.to_string()),
+                tags: tags.iter().map(|t| t.to_string()).collect(),
+                latest: None,
+                manifest_digest: manifest_digest.to_string(),
+                layer_digest: layer_desc.digest.to_string(),
+                size: layer_desc.size,
+                pushed_at: Instant::now().to_rfc3339(),
+            },
+            bundle,
+            level,
+            report,
+        });
+        Ok(Candidate { held })
+    }
+
+    /// Hold an admitted bundle: it becomes its namespace's held version.
+    pub async fn commit(&self, storage: &dyn Storage, candidate: Candidate) {
+        let Some(mut held) = candidate.held else {
+            return;
+        };
+        let _w = self.write.lock().await;
+        let view = self.view();
+        let mut map = view.held.clone();
+        let ns = held.record.namespace.clone();
+        if let Some(prev) = map.get(&ns) {
+            held.record.latest = prev.record.latest.clone();
+            if prev.record.manifest_digest == held.record.manifest_digest {
+                held.record.tags.extend(prev.record.tags.iter().cloned());
+                if held.record.tag.is_none() {
+                    held.record.tag = prev.record.tag.clone();
+                }
+            }
+        }
+        if held.record.tags.contains("latest") {
+            held.record.latest = Some(held.record.manifest_digest.clone());
+        }
+        metrics::counter!("akb_bundles_held_updates_total").increment(1);
+        tracing::info!(namespace = %ns, digest = %held.record.manifest_digest, level = ?held.level.level, "bundle held");
+        map.insert(ns, held);
+        let records: Vec<HeldRecord> = map.values().map(|h| h.record.clone()).collect();
+        self.swap(rebuild(map, &self.precedence));
+        self.persist_records(storage, &records).await;
+    }
+
+    /// A tag was deleted: it no longer names the held version.
+    pub async fn forget_tag(&self, storage: &dyn Storage, repo: &str, tag: &str) {
+        self.update(storage, |map| {
+            for h in map.values_mut().filter(|h| h.record.repository == repo) {
+                h.record.tags.remove(tag);
+                if h.record.tag.as_deref() == Some(tag) {
+                    h.record.tag = h.record.tags.iter().next_back().cloned();
+                }
+                if tag == "latest" {
+                    h.record.latest = None;
+                }
+            }
+            false
+        })
+        .await;
+    }
+
+    /// A manifest was deleted: a namespace held at it is no longer held.
+    pub async fn forget_manifest(&self, storage: &dyn Storage, repo: &str, digest: &Digest) {
+        let d = digest.to_string();
+        self.update(storage, |map| {
+            let before = map.len();
+            map.retain(|_, h| !(h.record.repository == repo && h.record.manifest_digest == d));
+            map.len() != before
+        })
+        .await;
+    }
+
+    /// A tag was moved to `digest` by a push of a non-bundle manifest or another bundle.
+    pub async fn tag_moved(&self, storage: &dyn Storage, repo: &str, tag: &str, digest: &Digest) {
+        let d = digest.to_string();
+        self.update(storage, |map| {
+            for h in map.values_mut().filter(|h| h.record.repository == repo) {
+                if h.record.manifest_digest != d && h.record.tags.remove(tag) {
+                    if h.record.tag.as_deref() == Some(tag) {
+                        h.record.tag = h.record.tags.iter().next_back().cloned();
+                    }
+                    if tag == "latest" {
+                        h.record.latest = None;
+                    }
+                }
+            }
+            false
+        })
+        .await;
+    }
+
+    async fn update(
+        &self,
+        storage: &dyn Storage,
+        f: impl FnOnce(&mut BTreeMap<String, Held>) -> bool,
+    ) {
+        let _w = self.write.lock().await;
+        let mut map = self.view().held.clone();
+        let before: Vec<HeldRecord> = map.values().map(|h| h.record.clone()).collect();
+        f(&mut map);
+        let after: Vec<HeldRecord> = map.values().map(|h| h.record.clone()).collect();
+        if before != after {
+            self.swap(rebuild(map, &self.precedence));
+            self.persist_records(storage, &after).await;
+        }
+    }
+
+    async fn persist_records(&self, storage: &dyn Storage, records: &[HeldRecord]) {
+        let bytes = serde_json::to_vec_pretty(records).unwrap_or_default();
+        if let Err(e) = storage.state_put(STATE_KEY, bytes.into()).await {
+            tracing::error!(error = %e, "persist federation index");
+        }
+    }
+
+    /// Rebuild the index from the persisted records (filesystem storage restarts).
+    pub async fn reload(&self, storage: &dyn Storage) {
+        let Ok(Some(bytes)) = storage.state_get(STATE_KEY).await else {
+            return;
+        };
+        let Ok(records) = serde_json::from_slice::<Vec<HeldRecord>>(&bytes) else {
+            tracing::warn!("unreadable federation index state; starting empty");
+            return;
+        };
+        let mut map = BTreeMap::new();
+        for r in records {
+            let Ok(d) = Digest::parse(&r.manifest_digest) else {
+                continue;
+            };
+            let Ok(Some((_, mbytes))) = storage.manifest_get(&r.repository, &d).await else {
+                continue;
+            };
+            let Ok(m) = serde_json::from_slice::<ImageManifest>(&mbytes) else {
+                continue;
+            };
+            let Some(layer_desc) = m.bundle_layer() else {
+                continue;
+            };
+            let Ok(Some(layer)) = storage.blob_bytes(&layer_desc.digest).await else {
+                continue;
+            };
+            let root = self.root.clone();
+            let loaded =
+                tokio::task::spawn_blocking(move || load_bundle(&root, &d, &m, &layer)).await;
+            match loaded {
+                Ok(Ok((bundle, level, report))) => {
+                    map.insert(
+                        r.namespace.clone(),
+                        Held {
+                            record: r,
+                            bundle,
+                            level,
+                            report,
+                        },
+                    );
+                }
+                Ok(Err(e)) => {
+                    tracing::warn!(namespace = %r.namespace, error = %e, "cannot reload bundle")
+                }
+                Err(e) => tracing::warn!(error = %e, "reload task"),
+            }
+        }
+        tracing::info!(bundles = map.len(), "federation index reloaded");
+        // Pushes that landed while reloading are newer than the persisted records.
+        let _w = self.write.lock().await;
+        let mut current = self.view().held.clone();
+        for (ns, h) in map {
+            current.entry(ns).or_insert(h);
+        }
+        self.swap(rebuild(current, &self.precedence));
+    }
+
+    /// The federation manifest (§9.5) as JSON: `ai-xf`, `federation`, `vocabularies`,
+    /// `precedence`, and one `source: oci` entry per held namespace.
+    pub fn manifest_json(&self, host: &str) -> Value {
+        let view = self.view();
+        let mut m = serde_json::Map::new();
+        m.insert("ai-xf".into(), json!("0.6"));
+        m.insert("federation".into(), json!(self.name));
+        if let Some(v) = &self.vocabularies {
+            m.insert("vocabularies".into(), json!(v));
+        }
+        // Names the federation does not hold are ignored by consumers (§9.5); leave them out
+        // so the published manifest carries no issues.
+        let precedence: Vec<&String> = self
+            .precedence
+            .iter()
+            .filter(|p| view.held.contains_key(p.as_str()))
+            .collect();
+        if !precedence.is_empty() {
+            m.insert("precedence".into(), json!(precedence));
+        }
+        let bundles: Vec<Value> = view
+            .held
+            .values()
+            .map(|h| {
+                json!({
+                    "namespace": h.record.namespace,
+                    "source": "oci",
+                    "ref": federation_ref(host, &h.record),
+                    "digest": h.record.manifest_digest,
+                })
+            })
+            .collect();
+        m.insert("bundles".into(), json!(bundles));
+        Value::Object(m)
+    }
+}
+
+/// Render the federation manifest as YAML: every scalar is a double-quoted string (so a ref
+/// or digest is never read as a number), lists of scalars use flow style.
+pub fn manifest_yaml(v: &Value) -> String {
+    fn scalar(v: &Value) -> String {
+        match v {
+            Value::String(s) => serde_json::to_string(s).unwrap_or_default(),
+            other => other.to_string(),
+        }
+    }
+    let mut out = String::new();
+    let Value::Object(m) = v else {
+        return out;
+    };
+    for (k, val) in m {
+        match val {
+            Value::Object(o) => {
+                out.push_str(&format!("{k}:\n"));
+                for (k2, v2) in o {
+                    out.push_str(&format!("  {k2}: {}\n", scalar(v2)));
+                }
+            }
+            Value::Array(items) if items.iter().all(|i| !i.is_object()) => {
+                let s: Vec<String> = items.iter().map(scalar).collect();
+                out.push_str(&format!("{k}: [{}]\n", s.join(", ")));
+            }
+            Value::Array(items) => {
+                if items.is_empty() {
+                    out.push_str(&format!("{k}: []\n"));
+                    continue;
+                }
+                out.push_str(&format!("{k}:\n"));
+                for item in items {
+                    let Value::Object(o) = item else { continue };
+                    let mut first = true;
+                    for (k2, v2) in o {
+                        let lead = if first { "  - " } else { "    " };
+                        first = false;
+                        out.push_str(&format!("{lead}{k2}: {}\n", scalar(v2)));
+                    }
+                }
+            }
+            other => out.push_str(&format!("{k}: {}\n", scalar(other))),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yaml_parses_back_as_a_federation_manifest() {
+        let v = json!({
+            "ai-xf": "0.6",
+            "federation": "akb",
+            "vocabularies": {"types": "https://x/types.json"},
+            "precedence": ["b", "a"],
+            "bundles": [
+                {"namespace": "a", "source": "oci", "ref": "127.0.0.1:5000/kb/a:1408535", "digest": "sha256:00"},
+                {"namespace": "b", "source": "oci", "ref": "127.0.0.1:5000/kb/b@sha256:01", "digest": "sha256:01"},
+            ],
+        });
+        let y = manifest_yaml(&v);
+        let m = akb_aixf::manifest::FederationManifest::parse(&y).unwrap();
+        assert!(m.issues.is_empty(), "{:?}\n{y}", m.issues);
+        assert_eq!(m.precedence, vec!["b", "a"]);
+        assert_eq!(
+            m.bundles[0].ref_.as_deref(),
+            Some("127.0.0.1:5000/kb/a:1408535")
+        );
+        assert_eq!(m.bundles[0].source, akb_aixf::manifest::BundleSource::Oci);
+        assert_eq!(
+            m.vocabularies.unwrap().types.as_deref(),
+            Some("https://x/types.json")
+        );
+    }
+}

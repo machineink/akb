@@ -1,0 +1,55 @@
+---
+type: Software Component
+id: akb-server
+title: akb-server
+description: "The akb-server binary (bins/akb-server): an OCI Distribution v1.1 registry that also serves the bundles it holds as an AI-XF federation."
+resource: https://github.com/machineink/akb/tree/main/bins/akb-server
+tags:
+  - binary
+  - oci
+  - federation
+generated:
+  by: pi-agent/claude-opus-5-5
+  at: 2026-12-30T00:00:00Z
+links:
+  - rel: depends-on
+    to: akb-oci
+    by: pi-agent/claude-opus-5-5
+    at: 2026-12-30T00:00:00Z
+  - rel: depends-on
+    to: akb-aixf
+    by: pi-agent/claude-opus-5-5
+    at: 2026-12-30T00:00:00Z
+  - rel: depends-on
+    to: akb-okf
+    by: pi-agent/claude-opus-5-5
+    at: 2026-12-30T00:00:00Z
+  - rel: derived-from
+    to: oci-distribution-v1-1
+    by: pi-agent/claude-opus-5-5
+    at: 2026-12-30T00:00:00Z
+  - rel: derived-from
+    to: ai-xf-v0-6-2
+    by: pi-agent/claude-opus-5-5
+    at: 2026-12-30T00:00:00Z
+---
+
+# Responsibilities
+
+- Every OCI Distribution v1.1 endpoint: blobs, chunked and monolithic uploads, cross-repo mount,
+  manifests by tag or digest, tag pagination, the referrers API and the catalog. It passes the
+  official distribution-spec conformance suite.
+- On push of an AI-XF bundle: verify, unpack, index, check the namespace matches the
+  repository, and apply the conformance-level policy.
+- Federation API under `/akb/v1/`: the federation manifest, §9.2 resolution,
+  `ai-xf://namespace/id` concepts with provenance, and federated search.
+- tokio and axum; tracing with JSON logs, OpenTelemetry OTLP traces, Prometheus metrics at
+  `/metrics`, health probes and graceful shutdown.
+
+## Related
+
+- depends-on: [akb-oci](akb-oci.md)
+- depends-on: [akb-aixf](akb-aixf.md)
+- depends-on: [akb-okf](akb-okf.md)
+- derived-from: [OCI Distribution Specification v1.1](../specs/oci-distribution-v1-1.md)
+- derived-from: [AI-XF v0.6.2](../specs/ai-xf-v0-6-2.md)

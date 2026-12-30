@@ -17,11 +17,11 @@ links:
 
 # Steps
 
-1. `okf ontology import <bundle> schema` (also: skos, dcterms, dcat, prov, okf, aixf, or a file).
-2. `okf ontology suggest <bundle>` proposes classes for unmapped types.
-3. `okf ontology map <bundle> "<Type>" <prefix:Class>`
-4. `okf ontology check <bundle>` reports coverage; mapped classes appear as `rdf:type` in SPARQL.
-5. `okf ontology export <bundle> --format owl` writes the bundle taxonomy as OWL.
+1. `akb ontology import <bundle> schema` (also: skos, dcterms, dcat, prov, okf, aixf, or a file).
+2. `akb ontology suggest <bundle>` proposes classes for unmapped types.
+3. `akb ontology map <bundle> "<Type>" <prefix:Class>`
+4. `akb ontology check <bundle>` reports coverage; mapped classes appear as `rdf:type` in SPARQL.
+5. `akb ontology export <bundle> --format owl` writes the bundle taxonomy as OWL.
 
 ## Related
 

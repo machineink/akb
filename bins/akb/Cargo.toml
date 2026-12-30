@@ -26,6 +26,10 @@ akb-rdf = { workspace = true, features = ["oxigraph", "grafeo"] }
 akb-ontology.workspace = true
 akb-aixf = { workspace = true, features = ["fs"] }
 tokio.workspace = true
+akb-oci.workspace = true
+percent-encoding.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+akb-server = { path = "../akb-server" }
+clap.workspace = true

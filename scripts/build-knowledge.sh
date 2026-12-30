@@ -134,6 +134,23 @@ new specs/sarif-2-1-0.md --type Specification --title "SARIF 2.1.0" \
 Findings become SARIF results with rule IDs, levels and line regions, so GitHub code scanning
 shows them as pull-request annotations."
 
+new specs/oci-distribution-v1-1.md --type Specification --title "OCI Distribution Specification v1.1" \
+  --description "The HTTP API for pushing and pulling content-addressed artifacts to and from registries." \
+  --tag oci --tag spec --resource https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md \
+  --body "# Use in akb
+
+akb-server implements every endpoint (end-1 to end-13) including the referrers API, and passes the
+official conformance suite (pull, push, content discovery, content management). \`akb push\` and
+\`akb pull\` speak it to any registry."
+
+new specs/oci-image-v1-1.md --type Specification --title "OCI Image Format Specification v1.1" \
+  --description "Manifests, descriptors and media types; v1.1 adds artifactType for non-image artifacts." \
+  --tag oci --tag spec --resource https://github.com/opencontainers/image-spec/blob/v1.1.1/manifest.md \
+  --body "# Use in akb
+
+A bundle is an artifact manifest with \`artifactType: application/vnd.ai-xf.bundle.v1\`, the empty
+config descriptor and one \`application/vnd.ai-xf.bundle.layer.v1+tar+gzip\` layer."
+
 # --- components (crates) ----------------------------------------------------
 new components/akb-okf.md --type "Software Component" --title "akb-okf" \
   --description "Core OKF crate: YAML 1.2 reader, bundle discovery, link resolution, trust and freshness, validation rules, graph, search and index generation." \
@@ -213,21 +230,54 @@ new components/akb-wasm.md --type "Software Component" --title "akb-wasm" \
 Bundles are passed in as \`{path: text}\` objects; the current time comes from \`Date.now()\`.
 \`scripts/wasm-test.sh\` builds the package and runs a Node smoke test."
 
-new components/akb-cli.md --type "Software Component" --title "akb-cli" \
-  --description "The crate that builds the okf binary." \
-  --tag crate --tag cli --resource "$REPO/tree/main/crates/cli" \
+new components/akb-oci.md --type "Software Component" --title "akb-oci" \
+  --description "OCI artifacts for bundles: deterministic tar+gzip layers, manifests with pinned annotations, references including ai-xf://namespace, an async registry client and a pull cache." \
+  --tag crate --tag oci --resource "$REPO/tree/main/crates/oci" \
+  --link depends-on:akb-okf --link derived-from:oci-distribution-v1-1 --link derived-from:oci-image-v1-1 --link derived-from:ai-xf-v0-6-2 \
+  --body "# Responsibilities
+
+- Pack a bundle as one tar+gzip layer with sorted entries, mtime 0 and uid/gid 0, so the layer
+  digest depends only on content (AI-XF Appendix C).
+- Build the manifest: \`artifactType: application/vnd.ai-xf.bundle.v1\`, layer
+  \`application/vnd.ai-xf.bundle.layer.v1+tar+gzip\`, empty config, and
+  \`org.opencontainers.image.created\` pinned to the bundle's \`generated\` so re-pushing
+  identical content gives the same manifest digest.
+- Parse \`registry/repo:tag@digest\` and federation-style \`ai-xf://namespace:tag\` references.
+- Push and pull with Basic or Bearer auth, verify every digest, unpack safely."
+
+new components/akb-server.md --type "Software Component" --title "akb-server" \
+  --description "The akb-server binary (bins/akb-server): an OCI Distribution v1.1 registry that also serves the bundles it holds as an AI-XF federation." \
+  --tag binary --tag oci --tag federation --resource "$REPO/tree/main/bins/akb-server" \
+  --link depends-on:akb-oci --link depends-on:akb-aixf --link depends-on:akb-okf \
+  --link derived-from:oci-distribution-v1-1 --link derived-from:ai-xf-v0-6-2 \
+  --body "# Responsibilities
+
+- Every OCI Distribution v1.1 endpoint: blobs, chunked and monolithic uploads, cross-repo mount,
+  manifests by tag or digest, tag pagination, the referrers API and the catalog. It passes the
+  official distribution-spec conformance suite.
+- On push of an AI-XF bundle: verify, unpack, index, check the namespace matches the
+  repository, and apply the conformance-level policy.
+- Federation API under \`/akb/v1/\`: the federation manifest, §9.2 resolution,
+  \`ai-xf://namespace/id\` concepts with provenance, and federated search.
+- tokio and axum; tracing with JSON logs, OpenTelemetry OTLP traces, Prometheus metrics at
+  \`/metrics\`, health probes and graceful shutdown."
+
+new components/akb.md --type "Software Component" --title "akb" \
+  --description "The akb binary (bins/akb): the agentic-first CLI for bundles, AI-XF, LinkML, RDF, ontologies, memory, MCP and OCI push/pull." \
+  --tag binary --tag cli --resource "$REPO/tree/main/bins/akb" \
   --link depends-on:akb-okf --link depends-on:akb-aixf --link depends-on:akb-linkml \
   --link depends-on:akb-rdf --link depends-on:akb-ontology --link depends-on:akb-memory --link depends-on:akb-mcp \
+  --link depends-on:akb-oci \
   --body "# Responsibilities
 
 Command definitions (clap), JSON envelopes and exit codes, and \`akb schema\`, which is generated
 from the command definitions."
 
 # --- applications -----------------------------------------------------------
-new applications/okf-cli.md --type Application --title "okf command line" \
-  --description "The agentic-first okf CLI: JSON on stdout, error envelopes, stable exit codes and machine-readable self-description." \
+new applications/akb-cli.md --type Application --title "akb command line" \
+  --description "The agentic-first akb CLI: JSON on stdout, error envelopes, stable exit codes and machine-readable self-description." \
   --tag cli --resource "$REPO" \
-  --link part-of:akb-cli --link derived-from:okf-v0-2 \
+  --link part-of:akb --link derived-from:okf-v0-2 \
   --body "# Exit codes
 
 | Code | Meaning |
@@ -243,7 +293,7 @@ new applications/okf-cli.md --type Application --title "okf command line" \
 \`akb schema\` lists every command, flag, argument, output format and file side effect;
 \`akb schema rules\` lists every rule ID with its severities."
 
-new applications/okf-mcp-server.md --type Application --title "okf MCP server" \
+new applications/akb-mcp-server.md --type Application --title "akb MCP server" \
   --description "akb mcp: serves OKF, memory, LinkML, AI-XF, SPARQL/SHACL and ontology tools to agents over stdio." \
   --tag mcp \
   --link part-of:akb-mcp --link derived-from:mcp \
@@ -253,6 +303,26 @@ new applications/okf-mcp-server.md --type Application --title "okf MCP server" \
 - Tool calls cannot record \`human:\` actors unless \`--allow-human-actor\`.
 - Write tools ignore caller-supplied timestamps.
 - \`--read-only\` hides every tool that writes."
+
+new applications/akb-registry.md --type Application --title "akb registry" \
+  --description "A running akb-server: push and pull bundles with any OCI client, and query them as one AI-XF federation." \
+  --tag oci --tag federation \
+  --link part-of:akb-server --link derived-from:oci-distribution-v1-1 \
+  --body "# Endpoints
+
+| Route | Purpose |
+|---|---|
+| \`/v2/...\` | OCI Distribution v1.1 (oras, akb push/pull, any OCI client) |
+| \`/akb/v1/federation\` | federation.ai-xf.yaml of held bundles: \`source: oci\`, \`ref\`, \`digest\` |
+| \`/akb/v1/resolve?from=&ref=\` | resolution in the exact AI-XF §9.2 order, with warnings |
+| \`/akb/v1/concepts/<namespace>/<id>\` | the \`ai-xf://namespace/id\` concept with its OCI provenance |
+| \`/akb/v1/search?q=\` | BM25 across bundles; hits carry namespace, id and ref |
+| \`/metrics\`, \`/healthz\`, \`/readyz\` | operations |
+
+# Policy
+
+Pushes to \`kb/<namespace>\` must declare that namespace in their manifest; \`--require-level\` and
+\`--reject-invalid\` gate pushes on AI-XF conformance and validation; \`--token\` protects writes."
 
 # --- datasets ---------------------------------------------------------------
 new datasets/upstream-reference-bundles.md --type Dataset --title "Upstream OKF reference bundles" \
@@ -332,6 +402,14 @@ new concepts/federation.md --type Term --title "Federation" \
 An unqualified id resolves in the containing bundle first; resolving it in another bundle always
 warns. \`namespace/id\` and \`ai-xf://namespace/id\` name a bundle explicitly."
 
+new concepts/oci-artifact.md --type Term --title "OCI artifact" \
+  --description "Content distributed through an OCI registry and addressed by the digest of its manifest." \
+  --tag glossary --tag oci --link describes:oci-image-v1-1 --link relates-to:federation \
+  --body "# Definition
+
+A tag can be moved; a digest cannot. A federation records each bundle's \`ref\` and manifest
+\`digest\`, so a consumer gets exactly the content the federation names (AI-XF §9.5)."
+
 new concepts/knowledge-bundle.md --type Term --title "Knowledge bundle" \
   --description "A self-contained directory of OKF concepts, reserved files and assets: the unit of distribution." \
   --tag glossary --link describes:okf-v0-3 --link relates-to:concept \
@@ -380,7 +458,7 @@ new decisions/no-agent-human-verification.md --type "Design Decision" \
   --title "MCP tool calls cannot record human actors" \
   --description "By default the MCP server rejects human: actors in tool calls, so an agent cannot mark its own work human-reviewed." \
   --tag decision --tag trust \
-  --link relates-to:okf-mcp-server --link supports:trust-tier \
+  --link relates-to:akb-mcp-server --link supports:trust-tier \
   --body "# Decision
 
 Only a person should produce a \`human:\` verification. People verify with
@@ -396,11 +474,28 @@ new decisions/wasm-core-no-io.md --type "Design Decision" \
 \`std::time::SystemTime::now\` panics on \`wasm32-unknown-unknown\`, so every API takes an
 \`Instant\`. Bundles can be built from in-memory files with \`Bundle::from_files\`."
 
+new decisions/bundles-ship-as-oci-artifacts.md --type "Design Decision" \
+  --title "Bundles ship as OCI artifacts referenced by digest" \
+  --description "akb distributes bundles through OCI registries and federations pin each bundle by manifest digest, not by tag." \
+  --tag decision --tag oci --tag federation \
+  --link relates-to:akb-server --link supports:oci-artifact --link derived-from:ai-xf-v0-6-2 \
+  --body "# Decision
+
+OCI registries are everywhere, already handle auth, mirroring and signing, and store content by
+digest. AI-XF experiment E6 showed a tampered re-push to the same tag fails verification while
+the original stays retrievable by digest. So akb-server is a standard registry first, and the
+federation manifest it serves names each bundle by \`ref\` and \`digest\` (§9.5).
+
+# Consequences
+
+- Any OCI client (oras, crane, regctl) can push and pull bundles.
+- \`akb federation pull\` verifies digests and works offline afterwards."
+
 # --- playbooks --------------------------------------------------------------
 new playbooks/validate-in-ci.md --type Playbook --title "Validate a bundle in CI" \
   --description "Fail pull requests on OKF errors and upload findings to GitHub code scanning." \
   --tag ci --tag validation \
-  --link references:okf-cli --link references:sarif-2-1-0 \
+  --link references:akb-cli --link references:sarif-2-1-0 \
   --body '# Trigger
 
 A pull request changes files under a bundle.
@@ -409,13 +504,13 @@ A pull request changes files under a bundle.
 
 1. Run `akb validate <bundle>`; exit code 1 fails the job.
 2. Add `--promote <rule-id>` for warnings that should also fail.
-3. For annotations: `akb validate <bundle> --format sarif --exit-zero > okf.sarif` and upload it
+3. For annotations: `akb validate <bundle> --format sarif --exit-zero > akb.sarif` and upload it
    with `github/codeql-action/upload-sarif`.'
 
 new playbooks/connect-agent-memory.md --type Playbook --title "Connect agent memory to a harness" \
   --description "Give Claude Code, Codex, Cursor, Gemini CLI or pi a persistent OKF memory over MCP." \
   --tag memory --tag mcp \
-  --link references:akb-memory --link references:okf-mcp-server \
+  --link references:akb-memory --link references:akb-mcp-server \
   --body '# Steps
 
 1. `akb memory init ./memory --namespace team`
@@ -436,10 +531,37 @@ new playbooks/map-types-to-ontology.md --type Playbook --title "Map concept type
 4. `akb ontology check <bundle>` reports coverage; mapped classes appear as `rdf:type` in SPARQL.
 5. `akb ontology export <bundle> --format owl` writes the bundle taxonomy as OWL.'
 
+new playbooks/publish-bundle-to-registry.md --type Playbook --title "Publish a bundle to a registry" \
+  --description "Push a bundle as an OCI artifact with akb push, and pull it back by digest." \
+  --tag oci \
+  --link references:akb-cli --link references:akb-registry \
+  --body '# Steps
+
+1. Run a registry: `akb-server --storage ./registry --public-url https://kb.example.com`
+   (any OCI registry works for push and pull; the federation API needs akb-server).
+2. `akb push ./bundle ai-xf://<namespace>:<version>` with `AKB_REGISTRY=kb.example.com`
+   (or a full `host/kb/<namespace>:<version>` reference). It prints the manifest digest.
+3. Consumers pin the digest: `akb pull host/kb/<namespace>@sha256:... ./dir`.
+4. Optional: sign the digest with cosign; consumers verify by digest, not by tag.'
+
+new playbooks/federate-bundles-from-a-registry.md --type Playbook --title "Federate bundles from a registry" \
+  --description "Pull every bundle a registry holds as one AI-XF federation and resolve references offline." \
+  --tag federation --tag oci \
+  --link references:akb-registry --link references:federation \
+  --body '# Steps
+
+1. `curl https://kb.example.com/akb/v1/federation > federation.ai-xf.yaml`
+2. `akb federation pull federation.ai-xf.yaml` pulls each `source: oci` entry and verifies its digest
+   into `.akb/oci/`.
+3. `akb aixf resolve federation.ai-xf.yaml --from <ns> <ref>` resolves offline in the §9.2 order,
+   warning whenever a reference crosses a bundle boundary unqualified.
+4. Online alternatives: `akb get ai-xf://<ns>/<id> --registry https://kb.example.com`, or
+   `/akb/v1/search?q=` for federated search.'
+
 new playbooks/rebuild-this-bundle.md --type Playbook --title "Rebuild this knowledge bundle" \
   --description "Regenerate knowledge/ from scripts/build-knowledge.sh and confirm it reaches AI-XF Level 3 with full ontology coverage." \
   --tag maintenance \
-  --link references:okf-cli --link references:knowledge-bundle \
+  --link references:akb-cli --link references:knowledge-bundle \
   --body '# Steps
 
 1. `rm -rf knowledge && scripts/build-knowledge.sh`
@@ -464,7 +586,7 @@ chmod +x "$K/computations/attest-count.sh"
 new playbooks/run-attested-computation.md --type Playbook --title "Run an attested computation" \
   --description "Execute a sanctioned SPARQL computation with declared parameters and return a receipt for its attester." \
   --tag computation --tag rdf \
-  --link references:okf-cli --link references:attested-computation \
+  --link references:akb-cli --link references:attested-computation \
   --body '# Steps
 
 1. Read the contract with `akb show knowledge <computation-id>`; note `runtime` and `parameters`.
@@ -493,7 +615,7 @@ Bind `$type` to a declared parameter value only, run it with `akb sparql`, and c
 with the attester, which re-runs the bound query and compares counts.'
 
 # --- full ontology ----------------------------------------------------------
-for o in skos dcterms dcat prov schema akb aixf; do q ontology import "$K" "$o"; done
+for o in skos dcterms dcat prov schema okf aixf; do q ontology import "$K" "$o"; done
 q ontology map "$K" "Organization" schema:Organization
 q ontology map "$K" "Specification" dcterms:Standard
 q ontology map "$K" "Software Component" schema:SoftwareSourceCode

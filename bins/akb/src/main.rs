@@ -187,5 +187,9 @@ fn run(cli: Cli) -> CmdResult {
         Command::Ontology(c) => extcmd::ontology(c, now),
         Command::Memory(c) => extcmd::memory(c, now),
         Command::Mcp(a) => extcmd::mcp(a),
+        Command::Push(a) => extcmd::push(a),
+        Command::Pull(a) => extcmd::pull(a),
+        Command::Federation(c) => extcmd::federation(c),
+        Command::Get(a) => extcmd::get(a),
     }
 }
