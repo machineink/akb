@@ -9,7 +9,7 @@ plus a WASM package. Everything is built, tested and published by
 | `x86_64-unknown-linux-musl` | `ubuntu-24.04` | native, musl-gcc, statically linked | native |
 | `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | native, musl-gcc, statically linked | native |
 | `x86_64-apple-darwin` | `macos-15-intel` | native | native |
-| `aarch64-apple-darwin` | `macos-15` | native | native |
+| `aarch64-apple-darwin` | `macos-26` | native | native |
 | `x86_64-pc-windows-msvc` | `windows-2025` | native, static CRT (`+crt-static`) | native (PowerShell) |
 | `aarch64-pc-windows-msvc` | `windows-11-arm` | native, static CRT (`+crt-static`) | native (PowerShell) |
 

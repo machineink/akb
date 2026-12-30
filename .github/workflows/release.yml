@@ -76,7 +76,7 @@ jobs:
           - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04 }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
           - { target: x86_64-apple-darwin, os: macos-15-intel }
-          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: aarch64-apple-darwin, os: macos-26 }
           - { target: x86_64-pc-windows-msvc, os: windows-2025 }
           - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
     runs-on: ${{ matrix.os }}
@@ -198,8 +198,10 @@ jobs:
             $diff = Compare-Object $want $got -Property Path, Hash
             if ($diff) { $diff | Format-Table | Out-String | Write-Host; throw 'the pulled bundle differs from knowledge/' }
             Write-Host "push/pull round trip: $($want.Count) files identical"
-            $fed = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5099/akb/v1/federation
-            if ($fed.Content -notmatch [regex]::Escape($push.digest)) { throw 'the federation does not list the pushed digest' }
+            # application/yaml is not a text type to Invoke-WebRequest: decode the bytes.
+            $fed = [Text.Encoding]::UTF8.GetString((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5099/akb/v1/federation).RawContentStream.ToArray())
+            if ($fed -notmatch [regex]::Escape($push.digest)) { Write-Host $fed; throw 'the federation does not list the pushed digest' }
+            Write-Host 'the federation lists the pushed digest'
           } finally {
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
             Get-Content "$log.err" -ErrorAction SilentlyContinue | Select-Object -Last 20 | Write-Host
@@ -272,7 +274,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        os: [ubuntu-24.04, macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.meta.outputs.version }}
@@ -317,7 +319,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04]
+        os: [macos-26, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.meta.outputs.version }}
