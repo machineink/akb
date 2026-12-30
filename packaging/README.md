@@ -177,7 +177,7 @@ command:
 ```yaml
 - uses: machineink/akb@v0.1.0
   with:
-    version: 0.1.0            # or latest (default)
+    version: 0.1.0            # akb release to install, or latest (default)
     args: validate knowledge --aixf
 - uses: machineink/akb@v0.1.0
   with:

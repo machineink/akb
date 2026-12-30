@@ -56,7 +56,7 @@ Version 0.1.0 ships binaries for Linux (x86_64 and arm64, static musl), macOS (I
 | .NET apps (embedded binaries) | `dotnet add package Akb.Native` (native executables under `runtimes/<rid>/native/`) |
 | JavaScript / WASM | `npm install @machineink/akb-wasm`, or `akb-wasm-<version>.tgz` from the release |
 | Container (GitHub Packages) | `docker run --rm -v "$PWD:/work" ghcr.io/machineink/akb validate .` (also `ghcr.io/machineink/akb-server`) |
-| GitHub Actions | `uses: machineink/akb@v0.1.0` with `args: validate knowledge --aixf` (see [action.yml](action.yml)) |
+| GitHub Actions | `uses: machineink/akb@main` (release tags from the next version on) with `args: validate knowledge --aixf`; see [action.yml](action.yml) |
 | pi | `pi install npm:@machineink/pi-akb-memory` (memory tools and per-prompt knowledge context; [extensions/pi-akb-memory](extensions/pi-akb-memory)) |
 
 [packaging/README.md](packaging/README.md) covers each channel, how releases are cut, and which secrets enable publishing.
