@@ -1,0 +1,515 @@
+//! Extension command definitions (AI-XF, LinkML, RDF, SPARQL, SHACL, ontology, memory, MCP).
+
+use clap::{Args, Subcommand, ValueEnum};
+
+/// AI-XF commands.
+#[derive(Debug, Subcommand)]
+pub enum AixfCmd {
+    /// Report the AI-XF conformance level (0–3) and what blocks the next level.
+    Level {
+        /// Bundle directory.
+        bundle: String,
+    },
+    /// Validate AI-XF rules (typed links, ids, manifest, mirroring) together with OKF rules.
+    Validate {
+        /// Bundle directory.
+        bundle: String,
+        /// Exit 1 on a warning with this rule ID (repeatable).
+        #[arg(long, value_name = "RULE_ID")]
+        promote: Vec<String>,
+        /// Exit 0 even when findings would fail.
+        #[arg(long)]
+        exit_zero: bool,
+    },
+    /// Print the canonical serialisation (AI-XF Appendix D) and content hash of a concept.
+    Canon {
+        /// Bundle directory.
+        bundle: String,
+        /// Concept ID or AI-XF id.
+        concept: String,
+        /// Rewrite the file in canonical form.
+        #[arg(long)]
+        write: bool,
+    },
+    /// Content hashes (`sha256:…`) of every concept, or one.
+    Hash {
+        /// Bundle directory.
+        bundle: String,
+        /// Concept ID or AI-XF id.
+        concept: Option<String>,
+    },
+    /// Explain how a reference resolves across a federation (AI-XF §9.2).
+    Resolve {
+        /// federation.ai-xf.yaml, or a directory to scan for bundles.
+        federation: String,
+        /// Namespace of the bundle that contains the reference.
+        #[arg(long)]
+        from: String,
+        /// The reference (`id`, `namespace/id`, `ai-xf://namespace/id` or a path).
+        reference: String,
+    },
+    /// Validate a federation manifest and the bundles it holds.
+    Federation {
+        /// federation.ai-xf.yaml.
+        manifest: String,
+    },
+    /// List contradictions and their state.
+    Contradictions {
+        /// Bundle directory.
+        bundle: String,
+        /// Only open contradictions.
+        #[arg(long)]
+        open: bool,
+        /// Treat contradictions resolved only by non-human actors as open.
+        #[arg(long)]
+        human_only: bool,
+    },
+    /// Curation health: link and contradiction counts, trust and confidence distributions, log ratios.
+    Stats {
+        /// Bundle directory.
+        bundle: String,
+    },
+}
+
+/// LinkML schema output format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum SchemaFormat {
+    /// LinkML YAML source.
+    Yaml,
+    /// JSON Schema (2020-12).
+    JsonSchema,
+    /// SHACL shapes (Turtle).
+    Shacl,
+    /// OWL ontology (Turtle).
+    Owl,
+    /// Markdown documentation.
+    Markdown,
+}
+
+/// LinkML commands.
+#[derive(Debug, Subcommand)]
+pub enum LinkmlCmd {
+    /// Print a schema (`okf`, `aixf`, or a LinkML file) or a generated artifact.
+    Schema {
+        /// `okf`, `aixf` or a path to a LinkML YAML file.
+        #[arg(default_value = "okf")]
+        schema: String,
+        /// Output format.
+        #[arg(long, value_enum, default_value = "yaml")]
+        format: SchemaFormat,
+        /// Root class for JSON Schema.
+        #[arg(long)]
+        class: Option<String>,
+    },
+    /// List classes, slots and enums of a schema.
+    Classes {
+        /// `okf`, `aixf` or a path.
+        #[arg(default_value = "okf")]
+        schema: String,
+    },
+    /// Validate every concept's frontmatter against a LinkML schema.
+    Validate {
+        /// Bundle directory.
+        bundle: String,
+        /// `okf`, `aixf` or a path (default: `aixf` when the bundle has a manifest, else `okf`).
+        #[arg(long)]
+        schema: Option<String>,
+    },
+}
+
+/// RDF serialisation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum RdfFormat {
+    /// Turtle.
+    Turtle,
+    /// N-Triples.
+    Ntriples,
+}
+
+/// RDF commands.
+#[derive(Debug, Subcommand)]
+pub enum RdfCmd {
+    /// Export the bundle's RDF projection (concepts, frontmatter via LinkML, links, typed edges).
+    Export {
+        /// Bundle directory.
+        bundle: String,
+        /// Serialisation.
+        #[arg(long, value_enum, default_value = "turtle")]
+        format: RdfFormat,
+        /// Base IRI for concept IRIs.
+        #[arg(long)]
+        base: Option<String>,
+    },
+}
+
+/// SPARQL engine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Engine {
+    /// Oxigraph (SPARQL 1.1).
+    Oxigraph,
+    /// Grafeo (SPARQL 1.1 + SHACL).
+    Grafeo,
+}
+
+/// `okf sparql`.
+#[derive(Debug, Args)]
+pub struct SparqlArgs {
+    /// Bundle directory.
+    pub bundle: String,
+    /// SPARQL query text, or @path to read it from a file.
+    pub query: String,
+    /// Engine.
+    #[arg(long, value_enum, default_value = "oxigraph")]
+    pub engine: Engine,
+    /// Base IRI for concept IRIs.
+    #[arg(long)]
+    pub base: Option<String>,
+    /// Also load the bundle's imported ontologies into the store.
+    #[arg(long)]
+    pub with_ontologies: bool,
+}
+
+/// `okf shacl`.
+#[derive(Debug, Args)]
+pub struct ShaclArgs {
+    /// Bundle directory.
+    pub bundle: String,
+    /// Shapes in Turtle (default: generated from the OKF/AI-XF LinkML schema).
+    #[arg(long)]
+    pub shapes: Option<String>,
+    /// Base IRI for concept IRIs.
+    #[arg(long)]
+    pub base: Option<String>,
+    /// Exit 0 even when the data does not conform.
+    #[arg(long)]
+    pub exit_zero: bool,
+}
+
+/// Ontology export format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum OntologyExport {
+    /// SKOS concept scheme of types and tags.
+    Skos,
+    /// OWL classes for types, aligned to mapped ontology classes.
+    Owl,
+}
+
+/// Ontology commands.
+#[derive(Debug, Subcommand)]
+pub enum OntologyCmd {
+    /// List built-in and registered ontologies.
+    List {
+        /// Bundle directory.
+        bundle: String,
+    },
+    /// Register an ontology (Turtle, N-Triples or RDF/XML file, or a built-in name) under a prefix.
+    Import {
+        /// Bundle directory.
+        bundle: String,
+        /// File path or built-in name (skos, dcterms, dcat, prov, schema, okf, aixf).
+        source: String,
+        /// Prefix to register it under.
+        #[arg(long)]
+        prefix: Option<String>,
+        /// Namespace IRI (detected when omitted).
+        #[arg(long)]
+        iri: Option<String>,
+    },
+    /// Remove a registered ontology.
+    Remove {
+        /// Bundle directory.
+        bundle: String,
+        /// Prefix.
+        prefix: String,
+    },
+    /// Show an ontology's metadata and term counts.
+    Show {
+        /// Bundle directory.
+        bundle: String,
+        /// Prefix.
+        prefix: String,
+    },
+    /// List or search terms (classes and properties).
+    Terms {
+        /// Bundle directory.
+        bundle: String,
+        /// Restrict to one ontology prefix.
+        #[arg(long)]
+        prefix: Option<String>,
+        /// Case-insensitive search over labels, IRIs and comments.
+        #[arg(long)]
+        search: Option<String>,
+        /// Only classes.
+        #[arg(long)]
+        classes: bool,
+        /// Maximum results.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
+    /// Map a concept type to an ontology class (CURIE or IRI).
+    Map {
+        /// Bundle directory.
+        bundle: String,
+        /// Concept type, as written in frontmatter.
+        type_name: String,
+        /// Class CURIE or IRI.
+        class: String,
+    },
+    /// Remove a type mapping.
+    Unmap {
+        /// Bundle directory.
+        bundle: String,
+        /// Concept type.
+        type_name: String,
+    },
+    /// Suggest ontology classes for unmapped types by label similarity.
+    Suggest {
+        /// Bundle directory.
+        bundle: String,
+        /// Only this type.
+        #[arg(long = "type")]
+        type_name: Option<String>,
+        /// Suggestions per type.
+        #[arg(long, default_value_t = 5)]
+        limit: usize,
+    },
+    /// Check coverage: unmapped types, unknown or deprecated classes, x-okf-class overrides.
+    Check {
+        /// Bundle directory.
+        bundle: String,
+    },
+    /// Export the bundle's type and tag taxonomy.
+    Export {
+        /// Bundle directory.
+        bundle: String,
+        /// Format.
+        #[arg(long, value_enum, default_value = "skos")]
+        format: OntologyExport,
+    },
+    /// Compare two ontology files: added, removed, relabelled and deprecated terms.
+    Diff {
+        /// Old ontology file.
+        old: String,
+        /// New ontology file.
+        new: String,
+    },
+}
+
+/// Memory commands.
+#[derive(Debug, Subcommand)]
+pub enum MemoryCmd {
+    /// Create the memory bundle if needed (AI-XF manifest, root index, log).
+    Init {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Namespace for the AI-XF manifest.
+        #[arg(long)]
+        namespace: Option<String>,
+    },
+    /// Store a memory as a concept with provenance (writes a file and a log entry).
+    Remember {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Title, ideally a falsifiable statement.
+        #[arg(long)]
+        title: String,
+        /// Content (markdown). Use - to read stdin.
+        #[arg(long)]
+        content: String,
+        /// Concept type.
+        #[arg(long = "type", default_value = "Memory")]
+        type_name: String,
+        /// Tags (repeatable).
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        /// One-sentence description.
+        #[arg(long)]
+        description: Option<String>,
+        /// Source URL or path (repeatable).
+        #[arg(long = "source")]
+        sources: Vec<String>,
+        /// Typed link `rel:target` (repeatable), e.g. supports:other-memory.
+        #[arg(long = "link")]
+        links: Vec<String>,
+        /// Stable id (default: derived from the title).
+        #[arg(long)]
+        id: Option<String>,
+        /// Confidence: high, medium or low.
+        #[arg(long)]
+        confidence: Option<String>,
+        /// Freshness deadline (RFC 3339 or YYYY-MM-DD).
+        #[arg(long)]
+        stale_after: Option<String>,
+        /// Actor writing the memory.
+        #[arg(long, env = "OKF_ACTOR", default_value = "okf-memory/0.1")]
+        actor: String,
+    },
+    /// Ranked recall of current memories.
+    Recall {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Query.
+        query: String,
+        /// Maximum results.
+        #[arg(long, default_value_t = 10)]
+        limit: usize,
+        /// Only this tag.
+        #[arg(long)]
+        tag: Option<String>,
+        /// Include deprecated and tombstoned memories.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Read one memory.
+    Get {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Memory id.
+        id: String,
+    },
+    /// Replace or append content (moves generated.at, so earlier verifications stop counting).
+    Update {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Memory id.
+        id: String,
+        /// New content (replaces the body).
+        #[arg(long, conflicts_with = "append")]
+        content: Option<String>,
+        /// Content to append.
+        #[arg(long)]
+        append: Option<String>,
+        /// New title.
+        #[arg(long)]
+        title: Option<String>,
+        /// Replace tags (repeatable).
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        /// Actor.
+        #[arg(long, env = "OKF_ACTOR", default_value = "okf-memory/0.1")]
+        actor: String,
+    },
+    /// Record a verification event (use a human:<id> actor for human review).
+    Verify {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Memory id.
+        id: String,
+        /// Verifying actor.
+        #[arg(long, env = "OKF_ACTOR")]
+        by: String,
+    },
+    /// Add a typed relationship (with its body mirror link).
+    Link {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Source memory id.
+        from: String,
+        /// Relationship (depends-on, supports, references, …).
+        rel: String,
+        /// Target id.
+        to: String,
+        /// One-line note.
+        #[arg(long)]
+        note: Option<String>,
+        /// Actor.
+        #[arg(long, env = "OKF_ACTOR", default_value = "okf-memory/0.1")]
+        actor: String,
+    },
+    /// Record an open contradiction between two memories.
+    Contradict {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Memory id.
+        a: String,
+        /// Conflicting memory id.
+        b: String,
+        /// Explanation.
+        #[arg(long)]
+        note: Option<String>,
+        /// Actor.
+        #[arg(long, env = "OKF_ACTOR", default_value = "okf-memory/0.1")]
+        actor: String,
+    },
+    /// Resolve a contradiction.
+    Resolve {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Memory id that declared the contradiction.
+        a: String,
+        /// The other memory id.
+        b: String,
+        /// superseded, reconciled or both-stand.
+        #[arg(long, value_parser = ["superseded", "reconciled", "both-stand"])]
+        outcome: String,
+        /// Resolving actor.
+        #[arg(long, env = "OKF_ACTOR")]
+        by: String,
+    },
+    /// Retire a memory as a tombstone (never deletes the file).
+    Forget {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Memory id.
+        id: String,
+        /// Why.
+        #[arg(long)]
+        reason: Option<String>,
+        /// Successor memory id (superseded_by / merged-into).
+        #[arg(long)]
+        successor: Option<String>,
+        /// The successor absorbed this memory (merged-into) rather than replacing it.
+        #[arg(long)]
+        merged: bool,
+        /// Actor.
+        #[arg(long, env = "OKF_ACTOR", default_value = "okf-memory/0.1")]
+        actor: String,
+    },
+    /// Markdown digest to inject into an agent's context (session start hooks).
+    Context {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Focus query.
+        #[arg(long)]
+        query: Option<String>,
+        /// Character budget.
+        #[arg(long, default_value_t = 6000)]
+        budget: usize,
+        /// Print raw markdown instead of JSON.
+        #[arg(long)]
+        raw: bool,
+    },
+    /// Memory health statistics.
+    Stats {
+        /// Memory bundle directory.
+        bundle: String,
+    },
+    /// Print configuration that wires the memory into an agent harness.
+    Install {
+        /// Memory bundle directory.
+        bundle: String,
+        /// Harness.
+        #[arg(long, value_parser = ["claude-code", "codex", "cursor", "gemini-cli", "pi", "generic"])]
+        harness: String,
+    },
+}
+
+/// `okf mcp`.
+#[derive(Debug, Args)]
+pub struct McpArgs {
+    /// Default bundle for tools that take no bundle argument.
+    #[arg(long, env = "OKF_BUNDLE")]
+    pub bundle: Option<String>,
+    /// Memory bundle for memory_* tools (default: --bundle).
+    #[arg(long, env = "OKF_MEMORY")]
+    pub memory: Option<String>,
+    /// Disable tools that write files.
+    #[arg(long)]
+    pub read_only: bool,
+    /// Actor recorded by memory writes.
+    #[arg(long, env = "OKF_ACTOR", default_value = "okf-mcp/0.1")]
+    pub actor: String,
+    /// Print the tool catalog as JSON and exit.
+    #[arg(long)]
+    pub list_tools: bool,
+}

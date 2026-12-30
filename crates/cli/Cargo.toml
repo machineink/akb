@@ -1,0 +1,24 @@
+[package]
+name = "rusalka-cli"
+description = "okf: agentic-first command-line toolkit for the Open Knowledge Format, AI-XF, LinkML, SPARQL/SHACL, ontologies and agent memory."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[[bin]]
+name = "okf"
+path = "src/main.rs"
+
+[dependencies]
+rusalka-okf = { workspace = true, features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

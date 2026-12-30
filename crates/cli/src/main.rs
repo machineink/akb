@@ -1,0 +1,98 @@
+//! `okf`: agentic-first CLI for the Open Knowledge Format.
+
+mod cli;
+mod core;
+mod ext;
+mod extcmd;
+mod out;
+mod schema;
+
+use clap::Parser;
+use rusalka_okf::envelope::{exit, OkfError};
+use rusalka_okf::{search, Instant, SpecVersion};
+use serde_json::json;
+
+use crate::cli::{Cli, Command};
+use crate::out::CmdResult;
+
+fn main() {
+    let cli = match Cli::try_parse() {
+        Ok(c) => c,
+        Err(e) => {
+            use clap::error::ErrorKind;
+            match e.kind() {
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+                    let _ = e.print();
+                    std::process::exit(exit::OK);
+                }
+                _ => {
+                    let msg = e.to_string();
+                    let first = msg.lines().next().unwrap_or("usage error").trim_start_matches("error: ").to_string();
+                    let err = OkfError::usage(first).with_hint("run okf schema for the machine-readable command surface, or okf --help");
+                    std::process::exit(out::fail(&err));
+                }
+            }
+        }
+    };
+    let code = match run(cli) {
+        Ok(c) => c,
+        Err(e) => out::fail(&e),
+    };
+    std::process::exit(code);
+}
+
+fn now(cli_now: Option<&str>) -> Result<Instant, OkfError> {
+    match cli_now {
+        None => Ok(Instant::now()),
+        Some(s) => Instant::parse_okf(s).map(|(t, _)| t).map_err(|e| OkfError::usage(format!("--now {s:?}: {e}"))),
+    }
+}
+
+fn run(cli: Cli) -> CmdResult {
+    let now = now(cli.now.as_deref())?;
+    let Some(cmd) = cli.command else {
+        use clap::CommandFactory;
+        let _ = Cli::command().print_help();
+        return Ok(exit::OK);
+    };
+    match cmd {
+        Command::Version => out::json(&json!({"name": "okf", "version": env!("CARGO_PKG_VERSION"), "okf_version": rusalka_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"})),
+        Command::Schema { topic, okf_version } => {
+            extcmd::register_extension_rules();
+            match topic.as_deref() {
+                None => out::json(&schema::root()),
+                Some("concept") => out::json(&rusalka_okf::authoring::concept_schema()),
+                Some("rules") => {
+                    let v = core::spec(okf_version).unwrap_or(SpecVersion::V03);
+                    out::json(&json!({"spec_version": v, "rules": rusalka_okf::rules::catalog(v)}))
+                }
+                Some(name) => match schema::find(name) {
+                    Some(v) => out::json(&v),
+                    None => Err(OkfError::usage(format!("unknown command {name:?}"))),
+                },
+            }
+        }
+        Command::Describe { bundle } => core::describe(&bundle),
+        Command::Template { type_name } => core::template(&type_name),
+        Command::Init { bundle, title, description, license, dirs, log, aixf } => core::init(&bundle, title, description, license, dirs, log, aixf, now),
+        Command::Validate { check, exit_zero } => core::check(&check, true, exit_zero, now),
+        Command::Lint { check } => core::check(&check, false, false, now),
+        Command::Index { bundle, dry_run } => core::index_cmd(&bundle, dry_run),
+        Command::List { bundle } => core::list(&bundle, now),
+        Command::Show { bundle, concept_id } => core::show(&bundle, &concept_id, now),
+        Command::Search { bundle, tag, type_name, text, status, stale, trust, current, prefix, query, limit } => {
+            let f = search::Filters { tag, type_name, text, status, stale, min_trust: core::parse_trust(trust), current, prefix };
+            core::search_cmd(&bundle, f, query, limit, now)
+        }
+        Command::Backlinks { bundle, concept_id } => core::backlinks(&bundle, &concept_id),
+        Command::Graph { bundle, format, typed } => core::graph_cmd(&bundle, format, typed),
+        Command::Aixf(c) => extcmd::aixf(c, now),
+        Command::Linkml(c) => extcmd::linkml(c),
+        Command::Rdf(c) => extcmd::rdf(c),
+        Command::Sparql(a) => extcmd::sparql(a),
+        Command::Shacl(a) => extcmd::shacl(a),
+        Command::Ontology(c) => extcmd::ontology(c),
+        Command::Memory(c) => extcmd::memory(c, now),
+        Command::Mcp(a) => extcmd::mcp(a),
+    }
+}
