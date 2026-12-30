@@ -572,6 +572,16 @@ pub struct PushArgs {
     /// Source URL recorded as org.opencontainers.image.source.
     #[arg(long, value_name = "URL")]
     pub source: Option<String>,
+    /// Digest algorithm of the layer and manifest (the manifest is pushed by digest with the
+    /// tag as an OCI-Tag parameter unless sha256). sha256 suits registries that only accept
+    /// sha256; the AI-XF content hash stays sha256 either way.
+    #[arg(
+        long,
+        value_name = "ALGORITHM",
+        default_value = "sha512",
+        value_parser = ["sha256", "sha512"]
+    )]
+    pub digest_algorithm: String,
     /// Registry flags.
     #[command(flatten)]
     pub registry: RegistryArgs,
@@ -584,7 +594,9 @@ pub struct PullArgs {
     pub reference: String,
     /// Destination directory (must be empty or missing unless --force).
     pub dir: String,
-    /// Unpack into a non-empty directory, replacing files with the same paths.
+    /// Make an existing directory mirror the artifact: files are replaced and anything the
+    /// artifact does not hold is removed (symlinks are removed, never followed); dot paths
+    /// such as .git/ are kept. Refuses a destination that is a symlink or not a directory.
     #[arg(long)]
     pub force: bool,
     /// Registry flags.

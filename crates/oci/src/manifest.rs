@@ -21,7 +21,7 @@ pub const BUNDLE_VERSION_KEY: &str = "x-akb-version";
 pub struct BuiltManifest {
     /// Canonical JSON bytes (fixed key order, sorted annotations, no whitespace).
     pub bytes: Vec<u8>,
-    /// sha256 of [`bytes`](Self::bytes).
+    /// Digest of [`bytes`](Self::bytes), with the algorithm of the layer digest.
     pub digest: Digest,
     /// The manifest.
     pub manifest: ImageManifest,
@@ -80,7 +80,9 @@ pub fn bundle_annotations(bundle: &AixfBundle, dir: &Path) -> BTreeMap<String, S
 /// `application/vnd.ai-xf.bundle.v1`, the empty config descriptor, one layer
 /// `application/vnd.ai-xf.bundle.layer.v1+tar+gzip`, and the Appendix C annotations merged
 /// with `extra` (which wins, so `revision` and `source` can be added). The layer descriptor
-/// carries a `<title>.tar.gz` title so `oras pull` saves it under a name.
+/// carries a `<title>.tar.gz` title so `oras pull` saves it under a name. The manifest digest
+/// uses the layer digest's algorithm (sha512 for `akb push` by default); the config stays the
+/// OCI empty descriptor (sha256).
 pub fn build_manifest(
     bundle_dir: impl AsRef<Path>,
     packed: &Packed,
@@ -114,7 +116,7 @@ pub fn build_manifest(
     };
     let bytes = serde_json::to_vec(&manifest)?;
     Ok(BuiltManifest {
-        digest: Digest::sha256(&bytes),
+        digest: Digest::of(packed.layer_digest.algorithm(), &bytes),
         bytes,
         manifest,
     })
@@ -159,6 +161,14 @@ mod tests {
         assert_eq!(m1.digest, m2.digest);
         let parsed: ImageManifest = serde_json::from_slice(&m1.bytes).unwrap();
         assert_eq!(parsed, m1.manifest);
+        // A sha512 layer gives a sha512 manifest digest over the same layout.
+        let p512 = crate::pack::pack_bundle_with(&dir, crate::digest::Algorithm::Sha512).unwrap();
+        assert_eq!(p512.layer_bytes, packed.layer_bytes);
+        let m512 = build_manifest(&dir, &p512, &extra).unwrap();
+        assert_eq!(m512.digest.algorithm(), crate::digest::Algorithm::Sha512);
+        assert!(m512.digest.matches(&m512.bytes));
+        assert_eq!(m512.manifest.layers[0].digest, p512.layer_digest);
+        assert_eq!(m512.manifest.config, Descriptor::empty());
     }
 
     #[test]

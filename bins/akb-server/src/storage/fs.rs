@@ -10,18 +10,20 @@
 //! <root>/state/<key>                                   small state documents
 //! ```
 //!
-//! Every write is a temp file plus rename; upload bytes are appended to `data` as they arrive.
+//! Every write is a temp file plus rename; upload bytes are appended to `data` as they arrive
+//! (and cut back when a request fails part-way).
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use akb_oci::digest::{Algorithm, Digest};
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::StreamExt;
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
-use super::{ByteStream, Storage, UploadWriter};
+use super::{BlobInfo, BlobLink, ByteStream, Storage, UploadSession, UploadStatus};
 
 /// Filesystem storage rooted at a directory.
 #[derive(Debug, Clone)]
@@ -66,6 +68,14 @@ async fn read_opt(p: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+async fn modified(p: &Path) -> io::Result<Option<(u64, SystemTime)>> {
+    match tokio::fs::metadata(p).await {
+        Ok(m) => Ok(Some((m.len(), m.modified()?))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 async fn list_dir(p: &Path) -> io::Result<Vec<String>> {
     let mut out = vec![];
     let mut rd = match tokio::fs::read_dir(p).await {
@@ -80,6 +90,19 @@ async fn list_dir(p: &Path) -> io::Result<Vec<String>> {
         }
     }
     out.sort();
+    Ok(out)
+}
+
+/// `<dir>/<algo>/<hex>` entries as digests.
+async fn list_digests(dir: &Path) -> io::Result<Vec<(Digest, PathBuf)>> {
+    let mut out = vec![];
+    for algo in list_dir(dir).await? {
+        for hex in list_dir(&dir.join(&algo)).await? {
+            if let Ok(d) = Digest::parse(&format!("{algo}:{hex}")) {
+                out.push((d, dir.join(&algo).join(&hex)));
+            }
+        }
+    }
     Ok(out)
 }
 
@@ -170,11 +193,7 @@ impl FsStorage {
 #[async_trait]
 impl Storage for FsStorage {
     async fn blob_size(&self, d: &Digest) -> io::Result<Option<u64>> {
-        match tokio::fs::metadata(self.blob_path(d)).await {
-            Ok(m) => Ok(Some(m.len())),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e),
-        }
+        Ok(modified(&self.blob_path(d)).await?.map(|(len, _)| len))
     }
 
     async fn blob_stream(
@@ -209,6 +228,33 @@ impl Storage for FsStorage {
         write_atomic(&p, &bytes).await
     }
 
+    async fn blob_delete(&self, d: &Digest) -> io::Result<bool> {
+        remove(&self.blob_path(d)).await
+    }
+
+    async fn blobs(&self) -> io::Result<Vec<BlobInfo>> {
+        let root = self.root.join("blobs");
+        let mut out = vec![];
+        for algo in list_dir(&root).await? {
+            for hh in list_dir(&root.join(&algo)).await? {
+                for hex in list_dir(&root.join(&algo).join(&hh)).await? {
+                    let Ok(digest) = Digest::parse(&format!("{algo}:{hex}")) else {
+                        continue;
+                    };
+                    let p = root.join(&algo).join(&hh).join(&hex);
+                    if let Some((size, modified)) = modified(&p).await? {
+                        out.push(BlobInfo {
+                            digest,
+                            size,
+                            modified,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     async fn link_blob(&self, repo: &str, d: &Digest) -> io::Result<()> {
         write_atomic(&self.layer_link(repo, d), b"").await
     }
@@ -221,6 +267,16 @@ impl Storage for FsStorage {
         Ok(exists(&self.layer_link(repo, d)).await && exists(&self.blob_path(d)).await)
     }
 
+    async fn blob_links(&self, repo: &str) -> io::Result<Vec<BlobLink>> {
+        let mut out = vec![];
+        for (digest, p) in list_digests(&self.repo(repo).join("_layers")).await? {
+            if let Some((_, modified)) = modified(&p).await? {
+                out.push(BlobLink { digest, modified });
+            }
+        }
+        Ok(out)
+    }
+
     async fn upload_create(&self, repo: &str) -> io::Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
         let dir = self.upload_dir(&id)?;
@@ -230,23 +286,38 @@ impl Storage for FsStorage {
         Ok(id)
     }
 
-    async fn upload_size(&self, repo: &str, id: &str) -> io::Result<Option<u64>> {
-        match self.upload_data(repo, id).await? {
-            Some(p) => Ok(Some(tokio::fs::metadata(p).await?.len())),
-            None => Ok(None),
+    async fn upload_status(&self, repo: &str, id: &str) -> io::Result<Option<UploadStatus>> {
+        let Some(p) = self.upload_data(repo, id).await? else {
+            return Ok(None);
+        };
+        Ok(modified(&p)
+            .await?
+            .map(|(size, updated)| UploadStatus { size, updated }))
+    }
+
+    async fn upload_append(&self, repo: &str, id: &str, mut body: ByteStream) -> io::Result<u64> {
+        let p = self.require_upload(repo, id).await?;
+        let mut f = tokio::fs::OpenOptions::new().append(true).open(&p).await?;
+        let start = f.metadata().await?.len();
+        let mut written = 0u64;
+        let res: io::Result<()> = async {
+            while let Some(chunk) = body.next().await {
+                let chunk = chunk?;
+                f.write_all(&chunk).await?;
+                written += chunk.len() as u64;
+            }
+            f.flush().await
         }
-    }
-
-    async fn upload_writer(&self, repo: &str, id: &str) -> io::Result<UploadWriter> {
-        let p = self.require_upload(repo, id).await?;
-        let f = tokio::fs::OpenOptions::new().append(true).open(p).await?;
-        Ok(Box::new(f))
-    }
-
-    async fn upload_truncate(&self, repo: &str, id: &str, len: u64) -> io::Result<()> {
-        let p = self.require_upload(repo, id).await?;
-        let f = tokio::fs::OpenOptions::new().write(true).open(p).await?;
-        f.set_len(len).await
+        .await;
+        if let Err(e) = res {
+            drop(f);
+            let f = tokio::fs::OpenOptions::new().write(true).open(&p).await?;
+            f.set_len(start).await?;
+            return Err(e);
+        }
+        // Touch the session even when the body was empty: it is still in use.
+        f.into_std().await.set_modified(SystemTime::now())?;
+        Ok(start + written)
     }
 
     async fn upload_digest(&self, repo: &str, id: &str, algo: Algorithm) -> io::Result<Digest> {
@@ -283,6 +354,27 @@ impl Storage for FsStorage {
         Ok(true)
     }
 
+    async fn upload_sessions(&self) -> io::Result<Vec<UploadSession>> {
+        let mut out = vec![];
+        for id in list_dir(&self.root.join("uploads")).await? {
+            let Ok(dir) = self.upload_dir(&id) else {
+                continue;
+            };
+            let Some(repo) = read_opt(&dir.join("repo")).await? else {
+                continue;
+            };
+            let Some((_, updated)) = modified(&dir.join("data")).await? else {
+                continue;
+            };
+            out.push(UploadSession {
+                repo: String::from_utf8_lossy(&repo).to_string(),
+                id,
+                updated,
+            });
+        }
+        Ok(out)
+    }
+
     async fn manifest_put(
         &self,
         repo: &str,
@@ -317,6 +409,14 @@ impl Storage for FsStorage {
             }
         }
         Ok(true)
+    }
+
+    async fn manifests(&self, repo: &str) -> io::Result<Vec<Digest>> {
+        Ok(list_digests(&self.repo(repo).join("_manifests"))
+            .await?
+            .into_iter()
+            .map(|(d, _)| d)
+            .collect())
     }
 
     async fn tag_put(&self, repo: &str, tag: &str, d: &Digest) -> io::Result<()> {

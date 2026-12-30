@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 # Run the OCI Distribution Spec conformance suite against akb-server.
 #
-# Builds akb-server, starts it on a free loopback port with a temporary filesystem storage,
-# builds the conformance suite of opencontainers/distribution-spec and runs every category:
-# pull, push, content discovery and content management.
+# Builds akb-server, starts it on a free loopback port with a temporary storage, builds the
+# conformance suite of opencontainers/distribution-spec and runs every category: pull, push,
+# content discovery and content management.
 #
 # Environment:
 #   DSPEC_DIR    a distribution-spec checkout to use (default: clone DSPEC_REF)
 #   DSPEC_REF    tag or branch to clone (default: v1.1.1)
 #   CARGO_PROFILE  cargo profile for akb-server (default: dev)
 #   KEEP=1       keep the work directory (reports, server log)
+#   AKB_CONFORMANCE_STORAGE  fs (default: a temporary directory) or s3: a fresh prefix in an
+#                S3-compatible bucket. With s3, AKB_SERVER_S3_ENDPOINT (plus the usual
+#                AKB_SERVER_S3_* credentials) and AKB_CONFORMANCE_S3_BUCKET (default
+#                akb-test) select the bucket; without an endpoint, scripts/s3-emulator.sh
+#                starts a local moto emulator for the run.
 #
 # Two suite generations are supported:
 #   - v1.1.x (Ginkgo, `go test`): OCI_ROOT_URL, OCI_NAMESPACE, OCI_TEST_{PULL,PUSH,
@@ -25,8 +30,12 @@ PROFILE=${CARGO_PROFILE:-dev}
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/akb-oci-conformance.XXXXXX")
 SERVER_PID=
 
+STORAGE_KIND=${AKB_CONFORMANCE_STORAGE:-fs}
+EMULATOR_STARTED=
+
 cleanup() {
   if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; fi
+  if [ -n "$EMULATOR_STARTED" ]; then S3_EMULATOR_STATE="$WORK/s3" "$ROOT/scripts/s3-emulator.sh" stop || true; fi
   if [ "${KEEP:-0}" = 1 ]; then echo "work directory kept: $WORK" >&2; else rm -rf "$WORK"; fi
 }
 trap cleanup EXIT
@@ -44,8 +53,23 @@ echo "== building akb-server ($PROFILE)" >&2
 (cd "$ROOT" && cargo build -q --profile "$PROFILE" -p akb-server)
 case "$PROFILE" in dev) BIN=$ROOT/target/debug/akb-server ;; *) BIN=$ROOT/target/$PROFILE/akb-server ;; esac
 
-echo "== starting akb-server" >&2
-RUST_LOG=${RUST_LOG:-warn,akb_server=info} "$BIN" --storage "$WORK/storage" --listen 127.0.0.1:0 >"$WORK/server.log" 2>&1 &
+case "$STORAGE_KIND" in
+  fs) STORAGE_ARGS=(--storage "$WORK/storage") ;;
+  s3)
+    if [ -z "${AKB_SERVER_S3_ENDPOINT:-}" ]; then
+      echo "== starting the S3 emulator" >&2
+      EMULATOR_STARTED=1
+      eval "$(S3_EMULATOR_STATE="$WORK/s3" S3_EMULATOR_BUCKET="${AKB_CONFORMANCE_S3_BUCKET:-akb-test}" "$ROOT/scripts/s3-emulator.sh" start)"
+    fi
+    S3_URL="s3://${AKB_CONFORMANCE_S3_BUCKET:-akb-test}/conformance-$(date +%s)-$$"
+    STORAGE_ARGS=(--storage "$S3_URL")
+    echo "   storage $S3_URL at $AKB_SERVER_S3_ENDPOINT" >&2
+    ;;
+  *) echo "AKB_CONFORMANCE_STORAGE must be fs or s3, not $STORAGE_KIND" >&2; exit 2 ;;
+esac
+
+echo "== starting akb-server ($STORAGE_KIND storage)" >&2
+RUST_LOG=${RUST_LOG:-warn,akb_server=info} "$BIN" "${STORAGE_ARGS[@]}" --listen 127.0.0.1:0 >"$WORK/server.log" 2>&1 &
 SERVER_PID=$!
 ADDR=
 for _ in $(seq 1 100); do

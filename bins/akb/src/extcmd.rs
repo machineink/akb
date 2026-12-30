@@ -1159,8 +1159,15 @@ pub fn push(a: PushArgs) -> CmdResult {
             a.bundle
         )));
     }
+    let digest_algorithm = akb_oci::Algorithm::parse(&a.digest_algorithm).ok_or_else(|| {
+        OkfError::usage(format!(
+            "--digest-algorithm {:?}: expected sha256 or sha512",
+            a.digest_algorithm
+        ))
+    })?;
     let opts = akb_oci::PushOptions {
         client: client_options(&a.registry),
+        digest_algorithm,
         annotations,
         revision: a.revision,
         source: a.source,
@@ -1203,6 +1210,7 @@ pub fn pull(a: PullArgs) -> CmdResult {
         "size": r.size,
         "files": r.files,
         "dir": r.dest,
+        "removed": r.removed,
         "annotations": r.annotations,
     }))
 }

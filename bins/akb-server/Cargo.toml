@@ -46,6 +46,8 @@ opentelemetry-otlp.workspace = true
 tracing-opentelemetry.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
+object_store.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 reqwest.workspace = true

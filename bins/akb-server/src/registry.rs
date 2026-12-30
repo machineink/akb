@@ -4,7 +4,8 @@
 //! at the last `/blobs/uploads/`, `/manifests/`, `/blobs/`, `/referrers/` or `/tags/list`.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use akb_oci::digest::{Algorithm, Digest};
 use akb_oci::reference::{is_valid_repository, is_valid_tag};
@@ -19,11 +20,12 @@ use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
-use tokio::io::AsyncWriteExt;
 
-use crate::auth;
+use crate::auth::{self, Action, Principal};
+use crate::config::BundleDigest;
 use crate::errors::{Code, RegistryError};
 use crate::state::AppState;
+use crate::storage::ByteStream;
 
 /// Largest accepted manifest (the spec's recommended minimum is 4 MiB).
 pub const MAX_MANIFEST_BYTES: usize = 4 << 20;
@@ -212,15 +214,23 @@ async fn dispatch(
         ));
     }
     let needs_auth = (write && state.auth_enabled()) || state.config.private;
-    if needs_auth && !auth::authorized(state, headers) {
-        let scope = route.name().map(|n| {
-            if write {
-                format!("repository:{n}:pull,push")
-            } else {
-                format!("repository:{n}:pull")
+    let mut principal: Option<Principal> = None;
+    if needs_auth {
+        principal = match route.name() {
+            Some(name) => {
+                let action = if write { Action::Push } else { Action::Pull };
+                auth::require(state, headers, action, name)?
             }
-        });
-        return Err(auth::challenge(state, headers, scope.as_deref()));
+            None => {
+                // `/v2/` and `_catalog`: any valid credential (the catalog is then filtered).
+                let p = state.auth.principal(headers);
+                if p.is_none() {
+                    let scope = (route == Route::Catalog).then_some("registry:catalog:*");
+                    return Err(auth::challenge(state, headers, scope));
+                }
+                p
+            }
+        };
     }
     if let Some(name) = route.name()
         && !is_valid_repository(name)
@@ -245,7 +255,7 @@ async fn dispatch(
             _ => unsupported(),
         },
         Route::Catalog => match *method {
-            Method::GET => catalog(state, q).await,
+            Method::GET => catalog(state, principal.as_ref(), q).await,
             _ => unsupported(),
         },
         Route::Tags(name) => match *method {
@@ -253,8 +263,8 @@ async fn dispatch(
             _ => unsupported(),
         },
         Route::Manifest(name, reference) => match *method {
-            Method::GET => manifest_get(state, &name, &reference, false).await,
-            Method::HEAD => manifest_get(state, &name, &reference, true).await,
+            Method::GET => manifest_get(state, &name, &reference, headers, false).await,
+            Method::HEAD => manifest_get(state, &name, &reference, headers, true).await,
             Method::PUT => manifest_put(state, &name, &reference, tag_params, headers, body).await,
             Method::DELETE => manifest_delete(state, &name, &reference).await,
             _ => unsupported(),
@@ -266,7 +276,7 @@ async fn dispatch(
             _ => unsupported(),
         },
         Route::UploadStart(name) => match *method {
-            Method::POST => upload_start(state, &name, q, headers, body).await,
+            Method::POST => upload_start(state, principal.as_ref(), &name, q, headers, body).await,
             _ => unsupported(),
         },
         Route::Upload(name, id) => match *method {
@@ -314,8 +324,17 @@ fn paginate(
     Ok((items, None))
 }
 
-async fn catalog(state: &AppState, q: &HashMap<String, String>) -> Result<Response> {
-    let repos = state.storage.repositories().await?;
+async fn catalog(
+    state: &AppState,
+    principal: Option<&Principal>,
+    q: &HashMap<String, String>,
+) -> Result<Response> {
+    let mut repos = state.storage.repositories().await?;
+    if state.config.private
+        && let Some(p) = principal
+    {
+        repos.retain(|r| p.access().lists(r));
+    }
     let (page, link) = paginate(repos, q, "/v2/_catalog")?;
     let mut resp = axum::Json(json!({"repositories": page})).into_response();
     if let Some(l) = link {
@@ -362,10 +381,51 @@ async fn resolve_reference(state: &AppState, name: &str, reference: &str) -> Res
         })
 }
 
+/// `true` when the request's `Accept` headers admit `media_type`: no `Accept` (or no media
+/// range in it), `*/*`, `<type>/*` or the exact type, with a non-zero `q`.
+pub fn accepts(headers: &HeaderMap, media_type: &str) -> bool {
+    let mut ranges = 0;
+    for value in headers.get_all(header::ACCEPT) {
+        let Ok(value) = value.to_str() else { continue };
+        for item in value.split(',') {
+            let mut params = item.split(';');
+            let range = params.next().unwrap_or("").trim().to_ascii_lowercase();
+            if range.is_empty() {
+                continue;
+            }
+            ranges += 1;
+            let q = params
+                .filter_map(|p| p.trim().strip_prefix("q="))
+                .find_map(|q| q.trim().parse::<f32>().ok())
+                .unwrap_or(1.0);
+            if q <= 0.0 {
+                continue;
+            }
+            let matches = range == "*/*"
+                || range == media_type
+                || range.strip_suffix("/*").is_some_and(|t| {
+                    media_type
+                        .split_once('/')
+                        .is_some_and(|(mt, _)| mt.eq_ignore_ascii_case(t))
+                });
+            if matches {
+                return true;
+            }
+        }
+    }
+    ranges == 0
+}
+
+/// `GET`/`HEAD` a manifest. The stored bytes are served as they were pushed; this registry
+/// never converts between manifest formats, so when the client's `Accept` excludes the stored
+/// media type the answer is `404 MANIFEST_UNKNOWN` (the distribution-spec defines no `406`
+/// error code, and the reference registry answers the same way), and a request without
+/// `Accept` gets the stored bytes.
 async fn manifest_get(
     state: &AppState,
     name: &str,
     reference: &str,
+    headers: &HeaderMap,
     head: bool,
 ) -> Result<Response> {
     let d = resolve_reference(state, name, reference).await?;
@@ -375,6 +435,13 @@ async fn manifest_get(
             format!("manifest {name}@{d} is not known"),
         )
     })?;
+    if !accepts(headers, &media_type) {
+        return Err(not_found(
+            Code::ManifestUnknown,
+            format!("manifest {name}@{d} is {media_type}, which the Accept header does not admit"),
+        )
+        .detail(json!({"mediaType": media_type})));
+    }
     metrics::counter!("akb_manifest_pulls_total").increment(u64::from(!head));
     let mut resp = if head {
         Response::new(Body::empty())
@@ -415,6 +482,37 @@ fn content_type(headers: &HeaderMap) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// `--bundle-digest sha512`: an AI-XF bundle manifest and its bundle layer are addressed with
+/// sha512.
+fn check_bundle_digest(state: &AppState, digest: &Digest, m: &ImageManifest) -> Result<()> {
+    if state.config.bundle_digest != BundleDigest::Sha512 {
+        return Ok(());
+    }
+    let layer = m.bundle_layer().map(|l| &l.digest);
+    let weak: Vec<String> = std::iter::once(("manifest", Some(digest)))
+        .chain(std::iter::once(("bundle layer", layer)))
+        .filter_map(|(what, d)| {
+            let d = d?;
+            (d.algorithm() != Algorithm::Sha512).then(|| format!("{what} {d}"))
+        })
+        .collect();
+    if weak.is_empty() {
+        return Ok(());
+    }
+    Err(bad(
+        Code::ManifestInvalid,
+        format!(
+            "this registry requires sha512 digests for AI-XF bundles (--bundle-digest sha512), got {}; `akb push` uses sha512 by default",
+            weak.join(" and ")
+        ),
+    )
+    .detail(json!({
+        "policy": "bundle-digest sha512",
+        "manifest_digest": digest.to_string(),
+        "layer_digest": layer.map(ToString::to_string),
+    })))
+}
+
 /// `true` for layer descriptors that registries need not hold (non-distributable layers).
 fn is_foreign(d: &Descriptor) -> bool {
     d.media_type.contains("nondistributable") || d.media_type.contains(".foreign.")
@@ -429,6 +527,9 @@ async fn manifest_put(
     body: Body,
 ) -> Result<Response> {
     let bytes = read_limited(body, MAX_MANIFEST_BYTES).await?;
+    // Garbage collection must not sweep the blobs checked below before the manifest is
+    // stored.
+    let _gc = state.gc_lock.read().await;
     if let Some(t) = tag_params.iter().find(|t| !is_valid_tag(t)) {
         return Err(bad(
             Code::ManifestInvalid,
@@ -436,7 +537,7 @@ async fn manifest_put(
         ));
     }
     let by_digest = reference.contains(':');
-    let digest = if by_digest {
+    let mut digest = if by_digest {
         let want = parse_digest(reference)?;
         let got = Digest::of(want.algorithm(), &bytes);
         if got != want {
@@ -498,6 +599,12 @@ async fn manifest_put(
             }
             subject = m.subject.as_ref().map(|s| s.digest.clone());
             if m.is_aixf_bundle() {
+                if !by_digest && let Some(layer) = m.bundle_layer() {
+                    // A bundle pushed by tag is addressed with its layer's algorithm, so a
+                    // sha512 bundle keeps its sha512 digest (as `oras copy` expects).
+                    digest = Digest::of(layer.digest.algorithm(), &bytes);
+                }
+                check_bundle_digest(state, &digest, &m)?;
                 aixf = Some(m);
             }
         }
@@ -756,16 +863,22 @@ fn blob_created(name: &str, d: &Digest) -> Response {
     resp
 }
 
-async fn new_session(state: &AppState, name: &str) -> Result<String> {
+async fn new_session(state: &AppState, name: &str, algorithm: Algorithm) -> Result<String> {
     let id = state.storage.upload_create(name).await?;
     *state.upload_progress(&id).lock().await = crate::state::UploadProgress {
-        sha256: Some(Algorithm::Sha256.hasher()),
+        hasher: Some(algorithm.hasher()),
     };
     Ok(id)
 }
 
+/// `true` when the principal may read `repo` (anything when the registry is not private).
+fn may_read(state: &AppState, principal: Option<&Principal>, repo: &str) -> bool {
+    !state.config.private || principal.is_some_and(|p| p.access().allows(Action::Pull, repo))
+}
+
 async fn upload_start(
     state: &Arc<AppState>,
+    principal: Option<&Principal>,
     name: &str,
     q: &HashMap<String, String>,
     headers: &HeaderMap,
@@ -773,10 +886,18 @@ async fn upload_start(
 ) -> Result<Response> {
     if let Some(m) = q.get("mount") {
         let d = parse_digest(m)?;
+        let _gc = state.gc_lock.read().await;
+        // A mount the principal could not read from falls back to an upload session.
         let source_has = match q.get("from") {
-            Some(from) if is_valid_repository(from) => state.storage.blob_linked(from, &d).await?,
+            Some(from) if is_valid_repository(from) && may_read(state, principal, from) => {
+                state.storage.blob_linked(from, &d).await?
+            }
             Some(_) => false,
-            None => state.storage.blob_size(&d).await?.is_some(),
+            None => {
+                let anywhere = !state.config.private
+                    || principal.is_some_and(|p| p.access().pulls_everything());
+                anywhere && state.storage.blob_size(&d).await?.is_some()
+            }
         };
         if source_has && state.storage.blob_size(&d).await?.is_some() {
             state.storage.link_blob(name, &d).await?;
@@ -784,7 +905,20 @@ async fn upload_start(
             return Ok(blob_created(name, &d));
         }
     }
-    let id = new_session(state, name).await?;
+    // end-4c: `digest-algorithm` picks the running hash (a monolithic POST's digest does too).
+    let mut algorithm = match q.get("digest-algorithm") {
+        Some(a) => Algorithm::parse(a).ok_or_else(|| {
+            bad(
+                Code::DigestInvalid,
+                format!("unsupported digest-algorithm {a:?} (sha256 or sha512)"),
+            )
+        })?,
+        None => Algorithm::Sha256,
+    };
+    if let Some(d) = q.get("digest").and_then(|d| Digest::parse(d).ok()) {
+        algorithm = d.algorithm();
+    }
+    let id = new_session(state, name, algorithm).await?;
     if let Some(dg) = q.get("digest") {
         let d = match parse_digest(dg) {
             Ok(d) => d,
@@ -805,13 +939,54 @@ async fn upload_start(
     Ok(upload_accepted(StatusCode::ACCEPTED, name, &id, 0))
 }
 
+fn upload_unknown(name: &str, id: &str) -> RegistryError {
+    not_found(
+        Code::BlobUploadUnknown,
+        format!("upload {id} is not known in {name}"),
+    )
+}
+
+/// The session's size; `404 BLOB_UPLOAD_UNKNOWN` when it does not exist or has been idle for
+/// longer than `--upload-ttl` (it is then deleted).
 async fn session_size(state: &AppState, name: &str, id: &str) -> Result<u64> {
-    state.storage.upload_size(name, id).await?.ok_or_else(|| {
-        not_found(
-            Code::BlobUploadUnknown,
-            format!("upload {id} is not known in {name}"),
-        )
-    })
+    let status = state
+        .storage
+        .upload_status(name, id)
+        .await?
+        .ok_or_else(|| upload_unknown(name, id))?;
+    let idle = SystemTime::now()
+        .duration_since(status.updated)
+        .unwrap_or_default();
+    if idle > state.config.upload_ttl {
+        state.storage.upload_delete(name, id).await?;
+        state.upload_done(id);
+        metrics::counter!("akb_upload_sessions_expired_total").increment(1);
+        return Err(upload_unknown(name, id));
+    }
+    Ok(status.size)
+}
+
+/// Delete upload sessions idle for longer than `--upload-ttl`; returns how many.
+pub async fn reap_uploads(state: &AppState) -> std::io::Result<usize> {
+    let now = SystemTime::now();
+    let mut reaped = 0;
+    for s in state.storage.upload_sessions().await? {
+        let idle = now.duration_since(s.updated).unwrap_or_default();
+        if idle <= state.config.upload_ttl {
+            continue;
+        }
+        // Skip sessions with a request in flight.
+        let progress = state.upload_progress(&s.id);
+        let Ok(_busy) = progress.try_lock() else {
+            continue;
+        };
+        if state.storage.upload_delete(&s.repo, &s.id).await? {
+            reaped += 1;
+        }
+        state.upload_done(&s.id);
+    }
+    metrics::counter!("akb_upload_sessions_expired_total").increment(reaped as u64);
+    Ok(reaped)
 }
 
 async fn upload_status(state: &AppState, name: &str, id: &str) -> Result<Response> {
@@ -832,9 +1007,92 @@ fn content_range(headers: &HeaderMap) -> Option<std::result::Result<(u64, u64), 
     Some(parse().ok_or(()))
 }
 
+/// What the metered request body saw: the running hash, the byte count, and the reason it
+/// stopped early (a client error rather than a storage one).
+struct Meter {
+    hasher: Option<akb_oci::digest::Hasher>,
+    written: u64,
+    failure: Option<RegistryError>,
+}
+
+/// The request body as a [`ByteStream`] that hashes, counts, and fails (recording why in the
+/// meter) when it exceeds `limit` bytes or does not have exactly `expected` bytes.
+fn metered(
+    body: Body,
+    meter: Arc<Mutex<Meter>>,
+    limit: u64,
+    max: u64,
+    expected: Option<u64>,
+) -> ByteStream {
+    let fail = move |m: &Arc<Mutex<Meter>>, e: RegistryError| {
+        let msg = e.message().to_string();
+        if let Ok(mut g) = m.lock() {
+            g.failure = Some(e);
+        }
+        std::io::Error::other(msg)
+    };
+    Box::pin(futures_util::stream::unfold(
+        Some(body.into_data_stream()),
+        move |inner| {
+            let m = meter.clone();
+            async move {
+                let mut inner = inner?;
+                let next = inner.next().await;
+                let mut g = m.lock().unwrap_or_else(|e| e.into_inner());
+                match next {
+                    Some(Ok(chunk)) => {
+                        let len = chunk.len() as u64;
+                        if g.written + len > limit {
+                            drop(g);
+                            let e = RegistryError::new(
+                                StatusCode::PAYLOAD_TOO_LARGE,
+                                Code::SizeInvalid,
+                                format!("blob exceeds the {max}-byte limit"),
+                            );
+                            return Some((Err(fail(&m, e)), None));
+                        }
+                        if let Some(exp) = expected
+                            && g.written + len > exp
+                        {
+                            drop(g);
+                            let e = bad(
+                                Code::SizeInvalid,
+                                format!("more than the {exp} bytes of Content-Range were sent"),
+                            );
+                            return Some((Err(fail(&m, e)), None));
+                        }
+                        if let Some(h) = g.hasher.as_mut() {
+                            h.update(&chunk);
+                        }
+                        g.written += len;
+                        Some((Ok(chunk), Some(inner)))
+                    }
+                    Some(Err(e)) => {
+                        drop(g);
+                        let e = bad(Code::BlobUploadInvalid, format!("read body: {e}"));
+                        Some((Err(fail(&m, e)), None))
+                    }
+                    None => match expected {
+                        Some(exp) if g.written != exp => {
+                            let written = g.written;
+                            drop(g);
+                            let e = bad(
+                                Code::SizeInvalid,
+                                format!("Content-Range covers {exp} bytes but {written} were sent"),
+                            );
+                            Some((Err(fail(&m, e)), None))
+                        }
+                        _ => None,
+                    },
+                }
+            }
+        },
+    ))
+}
+
 /// Stream a request body onto the end of an upload session, enforcing `Content-Range`
 /// ordering (`416` when the chunk does not start at the current offset) and the size limit.
-/// On any failure the session is cut back to where it was.
+/// The storage appends all or nothing, so on any failure the session is unchanged.
 async fn append(
     state: &AppState,
     name: &str,
@@ -870,57 +1128,29 @@ async fn append(
             format!("Content-Range {a}-{b} does not match Content-Length {len}"),
         ));
     }
-    let saved = progress.sha256.clone();
-    let mut writer = state.storage.upload_writer(name, id).await?;
-    let mut stream = body.into_data_stream();
-    let mut written = 0u64;
     let max = state.config.max_blob_size;
-    let failure: Option<RegistryError> = loop {
-        let Some(chunk) = stream.next().await else {
-            break None;
-        };
-        let chunk = match chunk {
-            Ok(c) => c,
-            Err(e) => {
-                break Some(bad(Code::BlobUploadInvalid, format!("read body: {e}")));
-            }
-        };
-        if start + written + chunk.len() as u64 > max {
-            break Some(RegistryError::new(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                Code::SizeInvalid,
-                format!("blob exceeds the {max}-byte limit"),
-            ));
+    let meter = Arc::new(Mutex::new(Meter {
+        hasher: progress.hasher.clone(),
+        written: 0,
+        failure: None,
+    }));
+    let stream = metered(
+        body,
+        meter.clone(),
+        max.saturating_sub(start),
+        max,
+        range.map(|(a, b)| b - a + 1),
+    );
+    let res = state.storage.upload_append(name, id, stream).await;
+    let mut m = meter.lock().unwrap_or_else(|e| e.into_inner());
+    match res {
+        Ok(size) => {
+            progress.hasher = m.hasher.take();
+            metrics::counter!("akb_blob_bytes_in_total").increment(m.written);
+            Ok(size)
         }
-        if let Err(e) = writer.write_all(&chunk).await {
-            break Some(e.into());
-        }
-        if let Some(h) = progress.sha256.as_mut() {
-            h.update(&chunk);
-        }
-        written += chunk.len() as u64;
-    };
-    let flushed = writer.shutdown().await;
-    drop(writer);
-    let failure = failure
-        .or_else(|| flushed.err().map(RegistryError::from))
-        .or_else(|| {
-            range.and_then(|(a, b)| {
-                (b - a + 1 != written).then(|| {
-                    bad(
-                        Code::SizeInvalid,
-                        format!("Content-Range {a}-{b} but {written} bytes were sent"),
-                    )
-                })
-            })
-        });
-    if let Some(e) = failure {
-        progress.sha256 = saved;
-        state.storage.upload_truncate(name, id, start).await?;
-        return Err(e);
+        Err(e) => Err(m.failure.take().unwrap_or_else(|| e.into())),
     }
-    metrics::counter!("akb_blob_bytes_in_total").increment(written);
-    Ok(start + written)
 }
 
 async fn upload_patch(
@@ -982,8 +1212,9 @@ async fn upload_put(
 async fn finalize(state: &AppState, name: &str, id: &str, want: &Digest) -> Result<Response> {
     let progress = state.upload_progress(id);
     let progress = progress.lock().await;
-    let actual = match (&progress.sha256, want.algorithm()) {
-        (Some(h), Algorithm::Sha256) => h.clone().finish(),
+    let size = session_size(state, name, id).await?;
+    let actual = match &progress.hasher {
+        Some(h) if h.algorithm() == want.algorithm() => h.clone().finish(),
         _ => {
             state
                 .storage
@@ -991,16 +1222,15 @@ async fn finalize(state: &AppState, name: &str, id: &str, want: &Digest) -> Resu
                 .await?
         }
     };
-    drop(progress);
     if actual != *want {
         state.storage.upload_delete(name, id).await?;
+        drop(progress);
         state.upload_done(id);
         return Err(bad(
             Code::DigestInvalid,
             format!("uploaded content hashes to {actual}, not {want}"),
         ));
     }
-    let size = session_size(state, name, id).await?;
     if size > state.config.max_blob_size {
         return Err(RegistryError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -1008,19 +1238,25 @@ async fn finalize(state: &AppState, name: &str, id: &str, want: &Digest) -> Resu
             "blob too large",
         ));
     }
-    state.storage.upload_commit(name, id, want).await?;
+    {
+        let _gc = state.gc_lock.read().await;
+        state.storage.upload_commit(name, id, want).await?;
+    }
+    drop(progress);
     state.upload_done(id);
     metrics::counter!("akb_blob_pushes_total").increment(1);
     Ok(blob_created(name, want))
 }
 
 async fn upload_cancel(state: &AppState, name: &str, id: &str) -> Result<Response> {
+    let progress = state.upload_progress(id);
+    let progress = progress.lock().await;
     if !state.storage.upload_delete(name, id).await? {
-        return Err(not_found(
-            Code::BlobUploadUnknown,
-            format!("upload {id} is not known in {name}"),
-        ));
+        drop(progress);
+        state.upload_done(id);
+        return Err(upload_unknown(name, id));
     }
+    drop(progress);
     state.upload_done(id);
     Ok(StatusCode::NO_CONTENT.into_response())
 }

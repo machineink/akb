@@ -383,6 +383,10 @@ impl RegistryClient {
             return Ok(false);
         }
         let mut url = self.url(r, "blobs/uploads/");
+        if d.algorithm() != Algorithm::Sha256 {
+            // end-4c: tell the registry which algorithm to hash the upload with.
+            url = with_query(&url, "digest-algorithm", d.algorithm().as_str());
+        }
         if let Some(from) = mount_from {
             url = with_query(&with_query(&url, "mount", &d.to_string()), "from", from);
         }
@@ -456,8 +460,9 @@ impl RegistryClient {
             .ok_or_else(|| OciError::Invalid(format!("{ctx}: no Location header")))
     }
 
-    /// `PUT /v2/<name>/manifests/<tag|digest>` (end-7). Returns the digest of `bytes`, after
-    /// checking the registry's `Docker-Content-Digest` when it sends one.
+    /// `PUT /v2/<name>/manifests/<tag|digest>` (end-7). Returns the digest of `bytes` (with
+    /// the algorithm of a digest `target`, else sha256), after checking the registry's
+    /// `Docker-Content-Digest` when it uses the same algorithm.
     pub async fn push_manifest(
         &self,
         r: &Reference,
@@ -465,12 +470,27 @@ impl RegistryClient {
         media_type: &str,
         bytes: Bytes,
     ) -> Result<Digest, OciError> {
-        let digest = Digest::sha256(&bytes);
+        let algorithm = Digest::parse(target)
+            .map(|d| d.algorithm())
+            .unwrap_or(Algorithm::Sha256);
+        let digest = Digest::of(algorithm, &bytes);
         let url = self.url(r, &format!("manifests/{target}"));
+        let resp = self.put_manifest(r, &url, media_type, &bytes).await?;
+        check_content_digest(&resp, &digest)?;
+        Ok(digest)
+    }
+
+    async fn put_manifest(
+        &self,
+        r: &Reference,
+        url: &str,
+        media_type: &str,
+        bytes: &Bytes,
+    ) -> Result<Response, OciError> {
         let ctx = "push manifest";
         let resp = self
             .send(&r.registry, ctx, |c| {
-                c.put(&url)
+                c.put(url)
                     .header(header::CONTENT_TYPE, media_type)
                     .body(bytes.clone())
             })
@@ -478,16 +498,41 @@ impl RegistryClient {
         if resp.status() != StatusCode::CREATED {
             return Err(registry_err(ctx, resp).await);
         }
-        if let Some(h) = header_str(resp.headers(), "docker-content-digest")
-            && let Ok(server) = Digest::parse(&h)
-            && server.algorithm() == Algorithm::Sha256
-            && server != digest
-        {
-            return Err(OciError::Invalid(format!(
-                "registry stored manifest {server}, expected {digest}"
-            )));
+        Ok(resp)
+    }
+
+    /// Push a manifest by its digest and tag it: `PUT /v2/<name>/manifests/<digest>?tag=<t>`
+    /// (end-7b, OCI-Tag), so the tag names this digest whatever the algorithm. A tag the
+    /// registry does not confirm in `OCI-Tag` is pushed by tag as well (registries without the
+    /// tag parameter then address it with their own digest algorithm).
+    pub async fn push_manifest_tagged(
+        &self,
+        r: &Reference,
+        digest: &Digest,
+        tags: &[&str],
+        media_type: &str,
+        bytes: Bytes,
+    ) -> Result<Digest, OciError> {
+        digest.verify(&bytes)?;
+        let mut url = self.url(r, &format!("manifests/{digest}"));
+        for t in tags {
+            url = with_query(&url, "tag", t);
         }
-        Ok(digest)
+        let resp = self.put_manifest(r, &url, media_type, &bytes).await?;
+        check_content_digest(&resp, digest)?;
+        let confirmed: Vec<String> = resp
+            .headers()
+            .get_all("oci-tag")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .map(|t| t.trim().to_string())
+            .collect();
+        for t in tags.iter().filter(|t| !confirmed.iter().any(|c| c == *t)) {
+            let url = self.url(r, &format!("manifests/{t}"));
+            self.put_manifest(r, &url, media_type, &bytes).await?;
+        }
+        Ok(digest.clone())
     }
 
     /// `GET /v2/<name>/manifests/<tag|digest>` (end-3) with OCI and Docker `Accept` types. A
@@ -508,13 +553,18 @@ impl RegistryClient {
             return Err(registry_err(ctx, resp).await);
         }
         let content_type = header_str(resp.headers(), header::CONTENT_TYPE);
+        let served = header_str(resp.headers(), "docker-content-digest")
+            .and_then(|h| Digest::parse(h.trim()).ok());
         let bytes = resp.bytes().await.map_err(http_err(ctx))?;
         let digest = match Digest::parse(target) {
             Ok(want) => {
                 want.verify(&bytes)?;
                 want
             }
-            Err(_) => Digest::sha256(&bytes),
+            // By tag: the registry's digest (any algorithm) when it matches the bytes.
+            Err(_) => served
+                .filter(|d| d.matches(&bytes))
+                .unwrap_or_else(|| Digest::sha256(&bytes)),
         };
         let media_type = content_type
             .map(|c| c.split(';').next().unwrap_or("").trim().to_string())
@@ -665,6 +715,20 @@ impl RegistryClient {
         let bytes = resp.bytes().await.map_err(http_err("GET"))?;
         Ok((status, headers, bytes))
     }
+}
+
+/// Refuse a `Docker-Content-Digest` of the same algorithm that differs from `digest`.
+fn check_content_digest(resp: &Response, digest: &Digest) -> Result<(), OciError> {
+    if let Some(h) = header_str(resp.headers(), "docker-content-digest")
+        && let Ok(server) = Digest::parse(h.trim())
+        && server.algorithm() == digest.algorithm()
+        && server != *digest
+    {
+        return Err(OciError::Invalid(format!(
+            "registry stored manifest {server}, expected {digest}"
+        )));
+    }
+    Ok(())
 }
 
 fn base64_encode(input: &[u8]) -> String {

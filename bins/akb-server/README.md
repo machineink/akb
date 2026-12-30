@@ -1,0 +1,117 @@
+# akb-server
+
+An [OCI Distribution v1.1](https://github.com/opencontainers/distribution-spec) registry for
+OKF/AI-XF knowledge bundles that also serves the bundles it holds as an AI-XF federation
+(`/akb/v1/`). Every flag has an `AKB_SERVER_*` environment variable; `akb-server --help` lists
+them all.
+
+```bash
+akb-server --storage ./registry                     # same as `akb-server serve --storage ./registry`
+akb-server gc --storage ./registry --dry-run        # one garbage collection, JSON report
+```
+
+## Storage
+
+| `--storage` (`AKB_SERVER_STORAGE`) | Backend |
+|---|---|
+| `<dir>` | local directory (atomic temp + rename writes) |
+| `s3://<bucket>[/<prefix>]` | S3-compatible bucket |
+| `r2://<bucket>[/<prefix>]` | Cloudflare R2 (endpoint `https://<account>.r2.cloudflarestorage.com`) |
+| `--memory` (`AKB_SERVER_MEMORY`) | process memory (tests) |
+
+S3 / R2 options:
+
+| Flag | Environment | Default |
+|---|---|---|
+| `--s3-endpoint` | `AKB_SERVER_S3_ENDPOINT` | AWS for `s3://`; the R2 account endpoint for `r2://` |
+| `--s3-region` | `AKB_SERVER_S3_REGION` | `auto` (AWS without an endpoint: `AWS_REGION`, else `us-east-1`) |
+| `--s3-access-key-id` | `AKB_SERVER_S3_ACCESS_KEY_ID` | `AWS_ACCESS_KEY_ID` |
+| `--s3-secret-access-key` | `AKB_SERVER_S3_SECRET_ACCESS_KEY` | `AWS_SECRET_ACCESS_KEY` |
+| `--r2-account-id` | `AKB_SERVER_R2_ACCOUNT_ID` | required for `r2://` without `--s3-endpoint` |
+| `--s3-allow-http` | `AKB_SERVER_S3_ALLOW_HTTP` | off (emulators need it) |
+| `--s3-path-style[=BOOL]` | `AKB_SERVER_S3_PATH_STYLE` | true with a custom or R2 endpoint, false for AWS |
+| `--s3-part-size` | `AKB_SERVER_S3_PART_SIZE` | 8 MiB (at least 5 MiB) |
+
+The bucket holds the filesystem layout as keys under the prefix (`blobs/`, `repositories/`,
+`uploads/`, `state/`). Only R2's S3 subset is used: PutObject, GetObject with Range,
+HeadObject, DeleteObject(s), ListObjectsV2, CopyObject and multipart uploads. Uploads stream
+into one multipart upload whose parts all have exactly `--s3-part-size` bytes except the last
+(R2 requires equal parts); finalizing verifies the digest and copies the object to its content
+address (CopyObject, so blobs up to 5 GiB). Every tag, manifest and blob link is its own
+object, so concurrent writers never rewrite a shared index (a tag write is atomic; the last
+writer wins, as pushing a tag means). The federation state document and upload sessions
+assume one writing instance per prefix.
+
+## Garbage collection
+
+`akb-server gc [--storage …|--memory] [--dry-run] [--grace 1h]` and, in a running server,
+`--gc-interval <duration>` (`AKB_SERVER_GC_INTERVAL`) with `--gc-grace` (`AKB_SERVER_GC_GRACE`,
+default `1h`). Mark and sweep: every manifest of every repository marks itself, its config,
+layers, subject and index children (recursively); referrers are manifests and mark themselves.
+Unreferenced blobs and repository blob links older than the grace period are deleted, so
+uploads whose manifest is not pushed yet survive. The report:
+
+```json
+{"dry_run": false, "grace_seconds": 3600, "repositories": 3, "manifests_scanned": 7,
+ "blobs_scanned": 20, "blobs_kept": 18, "blobs_deleted": 2, "bytes_freed": 5120,
+ "links_removed": 2, "deleted": ["sha256:…", "sha512:…"]}
+```
+
+In a server, collection holds a write lock that manifest PUTs, upload finalizes and mounts
+hold for reading, so it is safe while serving. A standalone `gc` against a storage that a server
+is using relies on the grace period alone (a push that reuses an old unreferenced blob can then
+fail with `MANIFEST_BLOB_UNKNOWN` and is retried by the client).
+
+## Upload sessions
+
+Sessions idle for longer than `--upload-ttl` (`AKB_SERVER_UPLOAD_TTL`, default `24h`) are
+deleted by a background reaper; any request on an expired session gets
+`404 BLOB_UPLOAD_UNKNOWN`. Durations: `ms`, `s`, `m`, `h`, `d` terms (`1h30m`), or seconds.
+
+## Tokens and scopes
+
+- `--token` / `AKB_SERVER_TOKENS` (comma-separated): a plain `<secret>` has full access;
+  `<name>:<secret>:<scope>[,<scope>]` with scopes `pull:<pattern>` / `push:<pattern>`, e.g.
+  `ci:s3cret:push:kb/*,pull:*`.
+- `--tokens-file` / `AKB_SERVER_TOKENS_FILE`, or the same list inline in `--tokens-json` /
+  `AKB_SERVER_TOKENS_JSON` (JSON or YAML): `[{token, name?, push: [patterns], pull: [patterns]}]`.
+- Patterns: a repository, `<prefix>/*` (any depth below it) or `*`. Push implies pull.
+
+Writes need push access to the repository; with `--private`, reads need pull access, the
+catalog lists only pullable repositories and the federation API needs pull access to every
+repository holding a federated bundle. `GET /akb/v1/token?service=akb-server&scope=repository:<name>:pull,push`
+(Basic credentials, password = a secret) issues a one-hour token limited to the intersection
+of the requested and allowed scopes (Docker token flow, used by oras and docker). Refusals:
+`401` with `WWW-Authenticate: Bearer realm=…,service="akb-server",scope=…` without credentials;
+`401 … error="insufficient_scope"` for an issued token lacking the scope (the client exchanges
+again); `403 DENIED … error="insufficient_scope"` for a configured secret lacking it. Token
+values are never logged.
+
+## Manifest content negotiation
+
+Manifests are served as pushed. When the request's `Accept` excludes the stored media type
+(no `*/*`, `<type>/*` or exact match with `q > 0`), the answer is `404 MANIFEST_UNKNOWN`: the
+registry does not convert formats, the distribution-spec has no `406` error code, and the
+reference registry answers the same way. Without `Accept`, the stored bytes are returned.
+
+## Bundle digests
+
+`--bundle-digest sha512|any` (`AKB_SERVER_BUNDLE_DIGEST`, default `sha512`) applies to AI-XF
+bundle manifests only: under `sha512`, the manifest and its bundle layer must be sha512 digests
+(`akb push` produces them by default; `akb push --digest-algorithm sha256` is the opt-out for
+registries that only take sha256). A bundle manifest pushed by tag is addressed with its layer's
+algorithm, so `oras copy` keeps the sha512 digest. Federation pins are then sha512 and
+`akb federation pull` caches them under `.akb/oci/sha512/<hex>/`. The AI-XF canonical content
+hash stays sha256. Uploads honour `POST …/blobs/uploads/?digest-algorithm=sha512`.
+
+## Testing
+
+```bash
+cargo test -p akb-server                          # S3 variants skip without an endpoint
+eval "$(scripts/s3-emulator.sh start)"            # moto on a free port; exports AKB_TEST_S3_*
+cargo test -p akb-server                          # now also against S3
+scripts/s3-emulator.sh stop
+scripts/oci-conformance.sh                        # distribution-spec suite, filesystem storage
+AKB_CONFORMANCE_STORAGE=s3 scripts/oci-conformance.sh   # the same on the S3 emulator
+scripts/oras-interop.sh                           # oras <-> akb, sha512 bundles, scoped tokens
+```

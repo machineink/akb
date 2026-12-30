@@ -25,8 +25,8 @@ pub mod types;
 
 pub use bundle::{PullOptions, PullResult, PushOptions, PushResult, pull_bundle, push_bundle};
 pub use client::{ClientOptions, Credentials, RegistryClient};
-pub use digest::Digest;
+pub use digest::{Algorithm, Digest};
 pub use error::OciError;
 pub use manifest::{BuiltManifest, build_manifest};
-pub use pack::{Packed, UnpackReport, pack_bundle, unpack_bundle};
+pub use pack::{Packed, UnpackReport, pack_bundle, pack_bundle_with, unpack_bundle};
 pub use reference::{ConceptRef, RefConfig, Reference};

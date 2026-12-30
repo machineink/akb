@@ -32,6 +32,15 @@ impl Algorithm {
         }
     }
 
+    /// Parse a wire name (`sha256`, `sha512`).
+    pub fn parse(s: &str) -> Option<Algorithm> {
+        match s {
+            "sha256" => Some(Algorithm::Sha256),
+            "sha512" => Some(Algorithm::Sha512),
+            _ => None,
+        }
+    }
+
     /// A streaming hasher for this algorithm.
     pub fn hasher(self) -> Hasher {
         match self {
@@ -182,6 +191,14 @@ impl fmt::Debug for Hasher {
 }
 
 impl Hasher {
+    /// The algorithm.
+    pub fn algorithm(&self) -> Algorithm {
+        match self {
+            Hasher::Sha256(_) => Algorithm::Sha256,
+            Hasher::Sha512(_) => Algorithm::Sha512,
+        }
+    }
+
     /// Feed bytes.
     pub fn update(&mut self, bytes: &[u8]) {
         match self {
@@ -225,6 +242,12 @@ mod tests {
         assert!(d.verify(b"{ }").is_err());
         let d512 = Digest::of(Algorithm::Sha512, b"x");
         assert_eq!(Digest::parse(&d512.to_string()).unwrap(), d512);
+        assert_eq!(Algorithm::parse("sha512"), Some(Algorithm::Sha512));
+        assert_eq!(Algorithm::parse("md5"), None);
+        let mut h = Algorithm::Sha512.hasher();
+        assert_eq!(h.algorithm(), Algorithm::Sha512);
+        h.update(b"x");
+        assert_eq!(h.finish(), d512);
         for bad in [
             "sha256",
             "md5:abc",

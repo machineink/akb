@@ -60,6 +60,7 @@ thiserror = "2"
 # RDF / graph
 oxrdf = "0.3"
 oxttl = "0.2"
+oxjsonld = "0.2"
 oxigraph = { version = "0.5", default-features = false }
 grafeo = { version = "0.6.4", default-features = false }
 
@@ -91,6 +92,7 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 tracing-opentelemetry = { version = "0.34", default-features = false }
 metrics = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
+object_store = { version = "0.14", default-features = false, features = ["aws"] }
 
 # wasm
 wasm-bindgen = "0.2"

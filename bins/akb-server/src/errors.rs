@@ -91,6 +91,16 @@ impl RegistryError {
         }))
     }
 
+    /// The message.
+    pub fn message(&self) -> &str {
+        &self.0.message
+    }
+
+    /// The HTTP status.
+    pub fn status(&self) -> StatusCode {
+        self.0.status
+    }
+
     /// Attach a detail value.
     pub fn detail(mut self, detail: Value) -> Self {
         self.0.detail = detail;

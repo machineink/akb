@@ -15,14 +15,15 @@ use std::path::{Component, Path};
 use flate2::Compression;
 use flate2::read::GzDecoder;
 
-use crate::digest::{Digest, DigestMismatch};
+use crate::digest::{Algorithm, Digest, DigestMismatch};
 
 /// The packed layer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Packed {
     /// The tar+gzip bytes.
     pub layer_bytes: Vec<u8>,
-    /// sha256 of [`layer_bytes`](Self::layer_bytes).
+    /// Digest of [`layer_bytes`](Self::layer_bytes) (sha256 from [`pack_bundle`], the chosen
+    /// algorithm from [`pack_bundle_with`]).
     pub layer_digest: Digest,
     /// Length of [`layer_bytes`](Self::layer_bytes).
     pub size: u64,
@@ -163,8 +164,14 @@ fn header(kind: tar::EntryType, mode: u32, size: u64) -> tar::Header {
     h
 }
 
-/// Pack a bundle directory into a deterministic tar+gzip layer.
+/// Pack a bundle directory into a deterministic tar+gzip layer, digested with sha256.
 pub fn pack_bundle(dir: impl AsRef<Path>) -> Result<Packed, PackError> {
+    pack_bundle_with(dir, Algorithm::Sha256)
+}
+
+/// Pack a bundle directory into a deterministic tar+gzip layer, digested with `algorithm`
+/// (the bytes are the same whatever the algorithm).
+pub fn pack_bundle_with(dir: impl AsRef<Path>, algorithm: Algorithm) -> Result<Packed, PackError> {
     let root = dir.as_ref();
     if !root.is_dir() {
         return Err(PackError::NotADirectory(root.display().to_string()));
@@ -200,7 +207,7 @@ pub fn pack_bundle(dir: impl AsRef<Path>) -> Result<Packed, PackError> {
     let gz = tar.into_inner().map_err(io_err(root))?;
     let layer_bytes = gz.finish().map_err(io_err(root))?;
     Ok(Packed {
-        layer_digest: Digest::sha256(&layer_bytes),
+        layer_digest: Digest::of(algorithm, &layer_bytes),
         size: layer_bytes.len() as u64,
         layer_bytes,
         entries,
@@ -236,13 +243,15 @@ pub struct UnpackOptions {
     pub strip_prefix: Option<String>,
 }
 
-/// What [`unpack_bundle`] wrote.
+/// What [`unpack_bundle`] wrote (or [`list_bundle`] found).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct UnpackReport {
     /// Regular files written, bundle-relative, in archive order.
     pub files: Vec<String>,
     /// Directories created.
     pub dirs: usize,
+    /// Directory entries, bundle-relative, in archive order.
+    pub directories: Vec<String>,
     /// Total bytes of file contents.
     pub bytes: u64,
 }
@@ -285,15 +294,24 @@ pub fn unpack_bundle(
     opts: &UnpackOptions,
 ) -> Result<UnpackReport, PackError> {
     expected.verify(bytes)?;
-    unpack_unverified(bytes, dest.as_ref(), opts)
+    unpack_unverified(bytes, Some(dest.as_ref()), opts)
+}
+
+/// The files and directories a layer holds, with the checks and limits of
+/// [`unpack_bundle`], writing nothing.
+pub fn list_bundle(bytes: &[u8], opts: &UnpackOptions) -> Result<UnpackReport, PackError> {
+    unpack_unverified(bytes, None, opts)
 }
 
 fn unpack_unverified(
     bytes: &[u8],
-    dest: &Path,
+    dest: Option<&Path>,
     opts: &UnpackOptions,
 ) -> Result<UnpackReport, PackError> {
-    std::fs::create_dir_all(dest).map_err(io_err(dest))?;
+    let err_path = dest.unwrap_or(Path::new("layer"));
+    if let Some(dest) = dest {
+        std::fs::create_dir_all(dest).map_err(io_err(dest))?;
+    }
     let limits = opts.limits;
     let gz = GzDecoder::new(bytes);
     // Bound the decompressed stream: content plus headers and padding.
@@ -303,9 +321,9 @@ fn unpack_unverified(
     let mut archive = tar::Archive::new(gz.take(cap));
     let mut report = UnpackReport::default();
     let mut count = 0usize;
-    let entries = archive.entries().map_err(io_err(dest))?;
+    let entries = archive.entries().map_err(io_err(err_path))?;
     for entry in entries {
-        let mut entry = entry.map_err(io_err(dest))?;
+        let mut entry = entry.map_err(io_err(err_path))?;
         count += 1;
         if count > limits.max_entries {
             return Err(PackError::Limit(format!(
@@ -336,9 +354,12 @@ fn unpack_unverified(
         }
         match kind {
             tar::EntryType::Directory => {
-                let p = akb_okf::fs::safe_path(dest, &rel).map_err(io_err(Path::new(&rel)))?;
-                std::fs::create_dir_all(&p).map_err(io_err(&p))?;
+                if let Some(dest) = dest {
+                    let p = akb_okf::fs::safe_path(dest, &rel).map_err(io_err(Path::new(&rel)))?;
+                    std::fs::create_dir_all(&p).map_err(io_err(&p))?;
+                }
                 report.dirs += 1;
+                report.directories.push(rel);
             }
             tar::EntryType::Regular | tar::EntryType::Continuous => {
                 let size = entry.header().size().map_err(io_err(Path::new(&rel)))?;
@@ -354,7 +375,9 @@ fn unpack_unverified(
                     .map_err(io_err(Path::new(&rel)))?;
                 report.bytes += contents.len() as u64;
                 let exec = entry.header().mode().is_ok_and(|m| m & 0o111 != 0);
-                write_bytes(dest, &rel, &contents, exec)?;
+                if let Some(dest) = dest {
+                    write_bytes(dest, &rel, &contents, exec)?;
+                }
                 report.files.push(rel);
             }
             tar::EntryType::Symlink => return Err(refuse(&raw, "symbolic link")),

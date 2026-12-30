@@ -4,17 +4,24 @@
 //! content), which also serves the AI-XF bundles it holds as a federation (AI-XF §9) under
 //! `/akb/v1/`.
 //!
-//! - [`registry`]: `/v2/` (end-1 … end-13, referrers, `_catalog`).
+//! - [`registry`]: `/v2/` (end-1 … end-13, referrers, `_catalog`), `Accept` negotiation, and
+//!   the `--bundle-digest` policy (AI-XF bundle manifests are sha512 by default).
 //! - [`federation`]: the index of held bundles and the push policy.
 //! - [`api`]: `/akb/v1/` federation, bundles, resolve, concepts, search, token.
-//! - [`storage`]: filesystem and in-memory backends.
+//! - [`storage`]: filesystem, S3-compatible (R2) and in-memory backends.
+//! - [`gc`]: garbage collection of unreferenced blobs.
+//! - [`auth`]: tokens with per-repository scopes and the Docker token flow.
 //! - [`telemetry`]: tracing, OTLP export, Prometheus metrics.
+//!
+//! Background tasks of [`serve`]: the federation index reload, the reaper of upload sessions
+//! idle for longer than `--upload-ttl`, and (with `--gc-interval`) periodic garbage collection.
 
 pub mod api;
 pub mod auth;
 pub mod config;
 pub mod errors;
 pub mod federation;
+pub mod gc;
 pub mod registry;
 pub mod state;
 pub mod storage;
@@ -36,42 +43,50 @@ use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetReques
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
-pub use config::Config;
+pub use config::{Cli, Command, Config, GcArgs};
 use state::AppState;
-use storage::{FsStorage, MemoryStorage, Storage};
 
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 
-/// Build the shared state: storage, federation index and metrics.
+/// Build the shared state: storage, tokens, federation index and metrics.
 pub async fn build_state(config: Config) -> anyhow::Result<Arc<AppState>> {
-    let (storage, index_dir, tmp): (Arc<dyn Storage>, _, _) = match (&config.storage, config.memory)
-    {
-        (Some(dir), false) => {
-            let fs = FsStorage::open(dir).await?;
-            let index = dir.join("akb-index");
-            (Arc::new(fs), index, None)
-        }
-        (None, true) => {
-            let tmp = tempfile::Builder::new().prefix("akb-server-").tempdir()?;
-            let index = tmp.path().join("akb-index");
-            (Arc::new(MemoryStorage::default()), index, Some(tmp))
-        }
-        _ => anyhow::bail!("pass exactly one of --storage <dir> or --memory"),
-    };
-    if config.private && config.tokens.iter().all(String::is_empty) {
-        anyhow::bail!("--private needs at least one --token");
+    let auth = auth::Authenticator::new(
+        &config.tokens,
+        config.tokens_file.as_deref(),
+        config.tokens_json.as_deref(),
+    )?;
+    if config.private && !auth.enabled() {
+        anyhow::bail!("--private needs at least one --token, --tokens-file or --tokens-json entry");
     }
-    std::fs::create_dir_all(&index_dir)?;
-    let federation = federation::FederationIndex::new(&config, index_dir);
+    let opened = storage::open(&config.store).await?;
+    let federation = federation::FederationIndex::new(&config, opened.index_dir);
     Ok(Arc::new(AppState {
-        storage,
+        storage: opened.storage,
+        auth,
         uploads: Default::default(),
+        gc_lock: Default::default(),
         federation,
         metrics: telemetry::metrics_handle(),
         ready: AtomicBool::new(false),
-        _index_tmp: tmp,
+        _index_tmp: opened.index_tmp,
         config,
     }))
+}
+
+/// One garbage collection inside a server: excludes concurrent pushes for its duration.
+pub async fn collect_garbage(
+    state: &AppState,
+    grace: Duration,
+    dry_run: bool,
+) -> std::io::Result<gc::GcReport> {
+    let _w = state.gc_lock.write().await;
+    gc::collect(state.storage.as_ref(), grace, dry_run).await
+}
+
+/// `akb-server gc`: open the storage, collect once, return the report.
+pub async fn run_gc(args: &GcArgs) -> anyhow::Result<gc::GcReport> {
+    let opened = storage::open(&args.store).await?;
+    Ok(gc::collect(opened.storage.as_ref(), args.grace, args.dry_run).await?)
 }
 
 /// The HTTP application.
@@ -184,6 +199,47 @@ pub async fn serve(
             loop {
                 tick.tick().await;
                 handle.run_upkeep();
+            }
+        });
+    }
+    {
+        // Upload sessions idle for longer than --upload-ttl are deleted. Background tasks
+        // hold the state weakly, so they end with the server.
+        let weak = Arc::downgrade(&state);
+        let every = (state.config.upload_ttl / 2)
+            .clamp(Duration::from_millis(100), Duration::from_secs(60));
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(every);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                let Some(state) = weak.upgrade() else { break };
+                match registry::reap_uploads(&state).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(sessions = n, "expired upload sessions deleted"),
+                    Err(e) => tracing::warn!(error = %e, "upload session reaper"),
+                }
+            }
+        });
+    }
+    if let Some(every) = state.config.gc_interval.filter(|d| !d.is_zero()) {
+        let weak = Arc::downgrade(&state);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                let Some(state) = weak.upgrade() else { break };
+                match collect_garbage(&state, state.config.gc_grace, false).await {
+                    Ok(r) => tracing::info!(
+                        blobs_deleted = r.blobs_deleted,
+                        bytes_freed = r.bytes_freed,
+                        links_removed = r.links_removed,
+                        blobs_kept = r.blobs_kept,
+                        "garbage collection"
+                    ),
+                    Err(e) => tracing::warn!(error = %e, "garbage collection"),
+                }
             }
         });
     }

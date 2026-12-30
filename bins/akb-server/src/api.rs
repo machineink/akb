@@ -39,9 +39,32 @@ fn wants_json(headers: &HeaderMap) -> bool {
         .is_some_and(|a| a.contains("application/json"))
 }
 
+/// Under `--private`, the federation API serves every held bundle, so it needs pull access to
+/// every repository holding one.
 fn check_private(state: &AppState, headers: &HeaderMap) -> Result<(), Response> {
-    if state.config.private && !auth::authorized(state, headers) {
-        return Err(auth::challenge(state, headers, None).into_response());
+    if !state.config.private {
+        return Ok(());
+    }
+    let view = state.federation.view();
+    let repos: std::collections::BTreeSet<&str> = view
+        .held
+        .values()
+        .map(|h| h.record.repository.as_str())
+        .collect();
+    let scope = repos
+        .iter()
+        .map(|r| auth::scope_for(auth::Action::Pull, r))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let Some(p) = state.auth.principal(headers) else {
+        return Err(auth::challenge(state, headers, Some(&scope)).into_response());
+    };
+    if repos
+        .iter()
+        .any(|r| !p.access().allows(auth::Action::Pull, r))
+    {
+        // The whole scope list, so an exchange for it yields a token that suffices.
+        return Err(auth::insufficient(state, headers, &p, &scope).into_response());
     }
     Ok(())
 }
@@ -293,9 +316,13 @@ pub async fn search_all(
     .into_response())
 }
 
-/// `GET /akb/v1/token`.
-pub async fn token(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
-    auth::token_endpoint(&state, &headers)
+/// `GET /akb/v1/token?service=…&scope=…` (`scope` may repeat).
+pub async fn token(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<Vec<(String, String)>>,
+) -> Response {
+    auth::token_endpoint(&state, &headers, &query)
 }
 
 /// `GET /healthz`.

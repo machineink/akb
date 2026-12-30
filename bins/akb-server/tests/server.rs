@@ -1,6 +1,9 @@
 //! akb-server end to end: OCI push/pull of AI-XF bundles with the akb-oci client, the
 //! federation API (§9.5 manifest, §9.2 resolution, §9.7 search, §9.8 concepts), push policy,
-//! auth, referrers, chunked uploads and tag pagination, on in-memory and filesystem storage.
+//! auth (scoped tokens and the token flow), referrers, chunked uploads, upload expiry, garbage
+//! collection, manifest content negotiation and tag pagination, on in-memory, filesystem and
+//! S3 storage (the S3 variants run when `AKB_TEST_S3_ENDPOINT` is set, e.g. by
+//! `eval "$(scripts/s3-emulator.sh start)"`, and are skipped otherwise).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -11,10 +14,11 @@ use akb_aixf::identity::AixfBundle;
 use akb_aixf::manifest::FederationManifest;
 use akb_oci::bundle::{PullOptions, PushOptions, pull_bundle, pull_to_cache, push_bundle};
 use akb_oci::client::{ClientOptions, Credentials, RegistryClient};
+use akb_oci::digest::Algorithm;
 use akb_oci::digest::Digest;
 use akb_oci::reference::Reference;
 use akb_oci::types::{Descriptor, EMPTY_JSON, ImageManifest, MEDIA_TYPE_IMAGE_MANIFEST};
-use akb_oci::{OciError, pack_bundle};
+use akb_oci::{OciError, pack_bundle_with};
 use akb_okf::Instant;
 use akb_okf::validate::{self, Options};
 use akb_server::{Config, RunningServer};
@@ -33,6 +37,41 @@ fn bundles() -> Vec<(PathBuf, &'static str)> {
         (workspace("testdata/aixf-federation/data-eng"), "data-eng"),
         (workspace("testdata/aixf-federation/household"), "household"),
     ]
+}
+
+/// `--storage s3://<bucket>/<fresh prefix>` and the emulator flags, or `None` (the test is
+/// skipped) when `AKB_TEST_S3_ENDPOINT` is not set.
+async fn s3_storage(name: &str) -> Option<Vec<String>> {
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let Some(endpoint) = env("AKB_TEST_S3_ENDPOINT") else {
+        eprintln!("skipping {name} on S3: AKB_TEST_S3_ENDPOINT is not set");
+        return None;
+    };
+    let endpoint = endpoint.trim_end_matches('/').to_string();
+    let bucket = env("AKB_TEST_S3_BUCKET").unwrap_or_else(|| "akb-test".into());
+    // Emulators accept an unsigned bucket creation; real buckets already exist.
+    let _ = reqwest::Client::new()
+        .put(format!("{endpoint}/{bucket}"))
+        .send()
+        .await;
+    let mut args = vec![
+        "--storage".to_string(),
+        format!("s3://{bucket}/t-{}/{name}", uuid::Uuid::new_v4().simple()),
+        "--s3-endpoint".into(),
+        endpoint.clone(),
+        "--s3-access-key-id".into(),
+        env("AKB_SERVER_S3_ACCESS_KEY_ID").unwrap_or_else(|| "test".into()),
+        "--s3-secret-access-key".into(),
+        env("AKB_SERVER_S3_SECRET_ACCESS_KEY").unwrap_or_else(|| "test".into()),
+    ];
+    if endpoint.starts_with("http://") {
+        args.push("--s3-allow-http".into());
+    }
+    Some(args)
+}
+
+fn strs(v: &[String]) -> Vec<&str> {
+    v.iter().map(String::as_str).collect()
 }
 
 async fn start(args: &[&str]) -> RunningServer {
@@ -89,8 +128,15 @@ async fn get_json(url: &str) -> (u16, Value) {
 async fn round_trip(s: &RunningServer) {
     for (dir, ns) in bundles() {
         let pushed = push(s, &dir, &format!("kb/{ns}:v1")).await.unwrap();
-        let packed = pack_bundle(&dir).unwrap();
+        // Bundles are sha512 artifacts by default: layer and manifest.
+        let packed = pack_bundle_with(&dir, Algorithm::Sha512).unwrap();
         assert_eq!(pushed.layer_digest, packed.layer_digest);
+        assert_eq!(pushed.manifest_digest.algorithm(), Algorithm::Sha512);
+        assert!(
+            pushed
+                .reference
+                .ends_with(&format!(":v1@{}", pushed.manifest_digest))
+        );
         // Re-pushing identical content is a no-op with the same manifest digest.
         let again = push(s, &dir, &format!("kb/{ns}:v1")).await.unwrap();
         assert_eq!(again.manifest_digest, pushed.manifest_digest);
@@ -108,7 +154,9 @@ async fn round_trip(s: &RunningServer) {
         assert_eq!(pulled.manifest_digest, pushed.manifest_digest);
         assert_eq!(pulled.layer_digest, pushed.layer_digest);
         assert_eq!(
-            pack_bundle(&dest).unwrap().layer_digest,
+            pack_bundle_with(&dest, Algorithm::Sha512)
+                .unwrap()
+                .layer_digest,
             pushed.layer_digest
         );
         assert_eq!(assessment(&dest), assessment(&dir), "{ns}");
@@ -182,8 +230,69 @@ async fn push_pull_round_trip_on_disk_and_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn push_pull_round_trip_on_s3_and_restart() {
+    let Some(storage) = s3_storage("round-trip").await else {
+        return;
+    };
+    let s = start(&strs(&storage)).await;
+    round_trip(&s).await;
+    let before = get_json(&format!("{}/akb/v1/federation", s.url())).await.1;
+    s.shutdown().await.unwrap();
+    // A restart (a fresh process would do the same) reloads the held bundles from the bucket.
+    let s = start(&strs(&storage)).await;
+    let after = get_json(&format!("{}/akb/v1/federation", s.url())).await.1;
+    let pinned = |v: &Value| -> Vec<(Value, Value)> {
+        v["bundles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| (b["namespace"].clone(), b["digest"].clone()))
+            .collect()
+    };
+    assert_eq!(pinned(&before).len(), 3);
+    assert_eq!(pinned(&before), pinned(&after));
+    // Chunked uploads that span several multipart parts.
+    let big: Vec<u8> = (0..(11u32 << 20)).map(|i| (i % 251) as u8).collect();
+    let d = Digest::sha256(&big);
+    let client = RegistryClient::new(ClientOptions {
+        chunk_size: 3 << 20,
+        ..Default::default()
+    })
+    .unwrap();
+    let r = reference(&s, "kb/big:x");
+    assert!(
+        client
+            .push_blob(&r, &d, Bytes::from(big.clone()), None)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        client
+            .pull_blob(&r, &d, Some(big.len() as u64))
+            .await
+            .unwrap(),
+        big
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn federation_manifest_pulls_and_resolves_like_the_server() {
-    let s = start(&["--memory", "--precedence", "household,nope"]).await;
+    federation_round_trip(&["--memory"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn federation_manifest_pulls_and_resolves_like_the_server_on_s3() {
+    let Some(storage) = s3_storage("federation").await else {
+        return;
+    };
+    federation_round_trip(&strs(&storage)).await;
+}
+
+async fn federation_round_trip(storage: &[&str]) {
+    let mut args = storage.to_vec();
+    args.extend(["--precedence", "household,nope"]);
+    let s = start(&args).await;
     for (dir, ns) in bundles() {
         push(&s, &dir, &format!("kb/{ns}:2026-12")).await.unwrap();
     }
@@ -215,11 +324,17 @@ async fn federation_manifest_pulls_and_resolves_like_the_server() {
     std::fs::write(&path, &yaml).unwrap();
     for e in &m.bundles {
         let r = Reference::parse(e.ref_.as_deref().unwrap()).unwrap();
+        // Federation pins are sha512 manifest digests, cached under .akb/oci/sha512/<hex>.
         let d = Digest::parse(e.digest.as_deref().unwrap()).unwrap();
+        assert_eq!(d.algorithm(), Algorithm::Sha512);
         let c = pull_to_cache(&r, &d, t.path(), &PullOptions::default())
             .await
             .unwrap();
         assert!(!c.cached);
+        assert_eq!(
+            Path::new(&c.entry),
+            t.path().join(".akb/oci/sha512").join(d.hex())
+        );
         let again = pull_to_cache(&r, &d, t.path(), &PullOptions::default())
             .await
             .unwrap();
@@ -257,7 +372,7 @@ async fn federation_manifest_pulls_and_resolves_like_the_server() {
                 v["concept"]["provenance"]["digest"]
                     .as_str()
                     .unwrap()
-                    .starts_with("sha256:")
+                    .starts_with("sha512:")
             );
         }
     }
@@ -980,6 +1095,712 @@ async fn health_endpoints_and_unknown_routes() {
     assert_eq!(
         r.json::<Value>().await.unwrap()["errors"][0]["code"],
         "NAME_INVALID"
+    );
+    s.shutdown().await.unwrap();
+}
+
+/// `POST` + monolithic `PUT` of a blob over plain HTTP; returns its digest.
+async fn upload_blob(s: &RunningServer, repo: &str, data: &[u8], auth: Option<&str>) -> Digest {
+    let http = reqwest::Client::new();
+    let with = |r: reqwest::RequestBuilder| match auth {
+        Some(t) => r.bearer_auth(t),
+        None => r,
+    };
+    let r = with(http.post(format!("{}/v2/{repo}/blobs/uploads/", s.url())))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 202, "{:?}", r.text().await);
+    let loc = r.headers()["location"].to_str().unwrap().to_string();
+    let d = Digest::sha256(data);
+    let r = with(http.put(format!("{}{loc}?digest={d}", s.url())))
+        .body(data.to_vec())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 201);
+    d
+}
+
+async fn blob_status(s: &RunningServer, repo: &str, d: &Digest) -> u16 {
+    reqwest::Client::new()
+        .head(format!("{}/v2/{repo}/blobs/{d}", s.url()))
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
+}
+
+async fn garbage_collection_keeps_referenced_blobs(storage: &[&str]) {
+    let s = start(storage).await;
+    let dir = workspace("testdata/aixf-federation/household");
+    let pushed = push(&s, &dir, "kb/household:v1").await.unwrap();
+    let orphan = upload_blob(&s, "kb/household", b"never referenced", None).await;
+    // Within the grace period the orphan stays.
+    let r = akb_server::collect_garbage(&s.state, std::time::Duration::from_secs(3600), false)
+        .await
+        .unwrap();
+    assert_eq!(r.blobs_deleted, 0, "{r:?}");
+    let r = akb_server::collect_garbage(&s.state, std::time::Duration::ZERO, true)
+        .await
+        .unwrap();
+    assert!(r.dry_run);
+    assert_eq!(r.deleted, vec![orphan.to_string()]);
+    assert_eq!(blob_status(&s, "kb/household", &orphan).await, 200);
+    let r = akb_server::collect_garbage(&s.state, std::time::Duration::ZERO, false)
+        .await
+        .unwrap();
+    assert_eq!(r.deleted, vec![orphan.to_string()]);
+    assert_eq!(r.bytes_freed, 16);
+    assert_eq!(r.links_removed, 1);
+    assert_eq!(blob_status(&s, "kb/household", &orphan).await, 404);
+    // The bundle is intact.
+    let out = tempfile::tempdir().unwrap();
+    let pulled = pull_bundle(
+        &reference(&s, "kb/household:v1"),
+        out.path().join("b"),
+        &PullOptions::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(pulled.layer_digest, pushed.layer_digest);
+    // Deleting the manifest frees the layer and the manifest on the next run.
+    let client = RegistryClient::new(ClientOptions::default()).unwrap();
+    client
+        .delete_manifest(
+            &reference(&s, "kb/household:v1"),
+            &pushed.manifest_digest.to_string(),
+        )
+        .await
+        .unwrap();
+    let r = akb_server::collect_garbage(&s.state, std::time::Duration::ZERO, false)
+        .await
+        .unwrap();
+    assert!(
+        r.deleted.contains(&pushed.layer_digest.to_string()),
+        "{r:?}"
+    );
+    assert!(
+        r.deleted.contains(&pushed.manifest_digest.to_string()),
+        "{r:?}"
+    );
+    assert_eq!(
+        blob_status(&s, "kb/household", &pushed.layer_digest).await,
+        404
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn garbage_collection_in_memory() {
+    garbage_collection_keeps_referenced_blobs(&["--memory"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn garbage_collection_on_s3() {
+    let Some(storage) = s3_storage("gc").await else {
+        return;
+    };
+    garbage_collection_keeps_referenced_blobs(&strs(&storage)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gc_subcommand_and_periodic_gc() {
+    let t = tempfile::tempdir().unwrap();
+    let storage = t.path().join("store");
+    let storage = storage.to_str().unwrap();
+    let s = start(&["--storage", storage]).await;
+    let dir = workspace("testdata/aixf-federation/data-eng");
+    push(&s, &dir, "kb/data-eng:v1").await.unwrap();
+    let orphan = upload_blob(&s, "kb/data-eng", b"orphan", None).await;
+    s.shutdown().await.unwrap();
+    let gc = |args: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_akb-server"))
+            .arg("gc")
+            .args(args)
+            .env_remove("AKB_SERVER_STORAGE")
+            .env_remove("AKB_SERVER_MEMORY")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let v = gc(&["--storage", storage, "--dry-run", "--grace", "0s"]);
+    assert_eq!(v["dry_run"], true);
+    assert_eq!(v["blobs_deleted"], 1);
+    assert_eq!(v["deleted"], json!([orphan.to_string()]));
+    let v = gc(&["--storage", storage]);
+    assert_eq!(v["blobs_deleted"], 0, "default grace is 1h: {v}");
+    assert_eq!(v["grace_seconds"], 3600);
+    let v = gc(&["--storage", storage, "--grace", "0s"]);
+    assert_eq!(v["blobs_deleted"], 1);
+    assert_eq!(v["bytes_freed"], 6);
+    assert_eq!(v["blobs_scanned"], 4);
+    assert_eq!(v["blobs_kept"], 3);
+    // The bundle survives, and a restart still holds it.
+    let s = start(&["--storage", storage]).await;
+    let (_, v) = get_json(&format!("{}/akb/v1/bundles", s.url())).await;
+    assert_eq!(v["count"], 1);
+    s.shutdown().await.unwrap();
+
+    // --gc-interval collects in the background.
+    let s = start(&["--memory", "--gc-interval", "200ms", "--gc-grace", "0s"]).await;
+    let orphan = upload_blob(&s, "kb/x", b"short-lived", None).await;
+    let mut gone = false;
+    for _ in 0..50 {
+        if blob_status(&s, "kb/x", &orphan).await == 404 {
+            gone = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(gone, "periodic GC did not collect the orphan blob");
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn upload_sessions_expire() {
+    let s = start(&["--memory", "--upload-ttl", "1s"]).await;
+    let http = reqwest::Client::new();
+    let base = s.url();
+    let post = || async {
+        let r = http
+            .post(format!("{base}/v2/kb/ttl/blobs/uploads/"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 202);
+        r.headers()["location"].to_str().unwrap().to_string()
+    };
+    let active = post().await;
+    let idle = post().await;
+    // Activity keeps a session alive past the TTL.
+    for i in 0..4u8 {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        let r = http
+            .patch(format!("{base}{active}"))
+            .header("content-type", "application/octet-stream")
+            .body(vec![i])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 202);
+    }
+    let r = http.get(format!("{base}{idle}")).send().await.unwrap();
+    assert_eq!(r.status(), 404);
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["errors"][0]["code"],
+        "BLOB_UPLOAD_UNKNOWN"
+    );
+    let r = http.get(format!("{base}{active}")).send().await.unwrap();
+    assert_eq!(r.status(), 204);
+    assert_eq!(r.headers()["range"], "0-3");
+    // The reaper deletes abandoned sessions without any request touching them.
+    let sessions = s.state.storage.upload_sessions().await.unwrap();
+    assert_eq!(sessions.len(), 1, "{sessions:?}");
+    tokio::time::sleep(std::time::Duration::from_millis(1800)).await;
+    assert!(s.state.storage.upload_sessions().await.unwrap().is_empty());
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn manifests_honour_accept() {
+    let s = start(&["--memory"]).await;
+    let dir = workspace("testdata/aixf-federation/household");
+    let pushed = push(&s, &dir, "kb/household:v1").await.unwrap();
+    let http = reqwest::Client::new();
+    let url = format!("{}/v2/kb/household/manifests/v1", s.url());
+    let get = |accept: Vec<&'static str>, head: bool| {
+        let mut r = if head {
+            http.head(&url)
+        } else {
+            http.get(&url)
+        };
+        for a in accept {
+            r = r.header("accept", a);
+        }
+        r.send()
+    };
+    let r = get(vec![], false).await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()["content-type"], MEDIA_TYPE_IMAGE_MANIFEST);
+    assert!(pushed.manifest_digest.matches(&r.bytes().await.unwrap()));
+    for ok in [
+        vec!["*/*"],
+        vec!["application/*"],
+        vec![MEDIA_TYPE_IMAGE_MANIFEST],
+        vec![
+            "application/vnd.oci.image.index.v1+json",
+            MEDIA_TYPE_IMAGE_MANIFEST,
+        ],
+        vec![
+            "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json;q=0.5",
+        ],
+    ] {
+        let r = get(ok.clone(), false).await.unwrap();
+        assert_eq!(r.status(), 200, "{ok:?}");
+        assert_eq!(get(ok.clone(), true).await.unwrap().status(), 200, "{ok:?}");
+    }
+    for refused in [
+        vec!["application/vnd.oci.image.index.v1+json"],
+        vec!["application/vnd.docker.distribution.manifest.v2+json"],
+        vec!["application/vnd.oci.image.manifest.v1+json;q=0"],
+        vec!["text/*"],
+    ] {
+        let r = get(refused.clone(), false).await.unwrap();
+        assert_eq!(r.status(), 404, "{refused:?}");
+        let v: Value = r.json().await.unwrap();
+        assert_eq!(v["errors"][0]["code"], "MANIFEST_UNKNOWN");
+        assert_eq!(
+            v["errors"][0]["detail"]["mediaType"],
+            MEDIA_TYPE_IMAGE_MANIFEST
+        );
+        assert_eq!(get(refused, true).await.unwrap().status(), 404);
+    }
+    s.shutdown().await.unwrap();
+}
+
+fn www_authenticate(r: &reqwest::Response) -> String {
+    r.headers()["www-authenticate"]
+        .to_str()
+        .unwrap()
+        .to_string()
+}
+
+fn basic_opts(user: &str, pass: &str) -> PushOptions {
+    PushOptions {
+        client: ClientOptions {
+            credentials: Credentials::Basic {
+                username: user.into(),
+                password: pass.into(),
+            },
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tokens_are_scoped_per_repository() {
+    let t = tempfile::tempdir().unwrap();
+    let tokens = t.path().join("tokens.yaml");
+    std::fs::write(
+        &tokens,
+        "- token: reader\n  name: reader\n  pull: [\"kb/household\"]\n",
+    )
+    .unwrap();
+    let s = start(&[
+        "--memory",
+        "--namespace-policy",
+        "any",
+        "--token",
+        "admin,ci:s3cret:push:kb/*",
+        "--tokens-file",
+        tokens.to_str().unwrap(),
+    ])
+    .await;
+    let http = reqwest::Client::new();
+    let base = s.url();
+    let hh = workspace("testdata/aixf-federation/household");
+    // A configured secret inside its scope works directly …
+    upload_blob(&s, "kb/household", b"ci blob", Some("s3cret")).await;
+    // … and outside it is refused with 403 insufficient_scope.
+    let r = http
+        .post(format!("{base}/v2/other/x/blobs/uploads/"))
+        .bearer_auth("s3cret")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 403);
+    let c = www_authenticate(&r);
+    assert!(c.contains("error=\"insufficient_scope\""), "{c}");
+    assert!(c.contains("scope=\"repository:other/x:pull,push\""), "{c}");
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["errors"][0]["code"],
+        "DENIED"
+    );
+    // A pull-only token cannot push.
+    let r = http
+        .post(format!("{base}/v2/kb/household/blobs/uploads/"))
+        .bearer_auth("reader")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 403);
+
+    // The token endpoint grants the intersection of requested and allowed scopes.
+    let r = http
+        .get(format!(
+            "{base}/akb/v1/token?service=akb-server&scope=repository:kb/household:pull,push&scope=repository:other/x:pull,push"
+        ))
+        .basic_auth("ci", Some("s3cret"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(
+        v["access"],
+        json!([{"type": "repository", "name": "kb/household", "actions": ["pull", "push"]}])
+    );
+    assert_eq!(v["expires_in"], 3600);
+    let issued = v["token"].as_str().unwrap().to_string();
+    assert_ne!(issued, "s3cret");
+    upload_blob(&s, "kb/household", b"issued", Some(&issued)).await;
+    // Outside the issued scope: 401 with insufficient_scope, so clients exchange again.
+    let r = http
+        .post(format!("{base}/v2/kb/other/blobs/uploads/"))
+        .bearer_auth(&issued)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    let c = www_authenticate(&r);
+    assert!(c.contains("error=\"insufficient_scope\""), "{c}");
+    assert!(c.contains("scope=\"repository:kb/other:pull,push\""), "{c}");
+    // Bad credentials get no token.
+    let r = http
+        .get(format!("{base}/akb/v1/token?scope=repository:kb/a:push"))
+        .basic_auth("ci", Some("wrong"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    // A tampered issued token is unknown.
+    let r = http
+        .post(format!("{base}/v2/kb/household/blobs/uploads/"))
+        .bearer_auth(format!("{issued}x"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    assert!(!www_authenticate(&r).contains("insufficient_scope"));
+
+    // The Docker/oras flow end to end with the akb client: Basic → token exchange per scope.
+    push_bundle(
+        &hh,
+        &reference(&s, "kb/household:v1"),
+        &basic_opts("ci", "s3cret"),
+    )
+    .await
+    .unwrap();
+    let err = push_bundle(
+        &hh,
+        &reference(&s, "teams/household:v1"),
+        &basic_opts("ci", "s3cret"),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, OciError::Unauthorized { .. }), "{err}");
+    // The full-access secret pushes anywhere.
+    push_bundle(
+        &hh,
+        &reference(&s, "teams/household:v1"),
+        &basic_opts("x", "admin"),
+    )
+    .await
+    .unwrap();
+    s.shutdown().await.unwrap();
+
+    // --private: reads need pull access, the catalog is filtered, the federation API needs
+    // pull access to every held bundle's repository.
+    let s = start(&[
+        "--memory",
+        "--private",
+        "--token",
+        "admin,reader:r:pull:kb/household",
+    ])
+    .await;
+    let base = s.url();
+    let de = workspace("testdata/aixf-federation/data-eng");
+    let admin = PushOptions {
+        client: ClientOptions {
+            credentials: Credentials::Token("admin".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    push_bundle(&hh, &reference(&s, "kb/household:v1"), &admin)
+        .await
+        .unwrap();
+    push_bundle(&de, &reference(&s, "kb/data-eng:v1"), &admin)
+        .await
+        .unwrap();
+    let get = |path: &str, token: Option<&str>| {
+        let mut r = http.get(format!("{base}{path}"));
+        if let Some(t) = token {
+            r = r.bearer_auth(t);
+        }
+        r.send()
+    };
+    assert_eq!(
+        get("/v2/kb/household/tags/list", None)
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        get("/v2/kb/household/tags/list", Some("r"))
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert_eq!(
+        get("/v2/kb/data-eng/tags/list", Some("r"))
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let v: Value = get("/v2/_catalog", Some("r"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(v["repositories"], json!(["kb/household"]));
+    let v: Value = get("/v2/_catalog", Some("admin"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(v["repositories"], json!(["kb/data-eng", "kb/household"]));
+    let r = get("/akb/v1/bundles", Some("r")).await.unwrap();
+    assert_eq!(r.status(), 403);
+    assert_eq!(
+        get("/akb/v1/bundles", Some("admin"))
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let r = get("/akb/v1/bundles", None).await.unwrap();
+    assert_eq!(r.status(), 401);
+    let c = www_authenticate(&r);
+    assert!(
+        c.contains("scope=\"repository:kb/data-eng:pull repository:kb/household:pull\""),
+        "{c}"
+    );
+    // Pulls with Basic credentials go through the token flow.
+    let out = tempfile::tempdir().unwrap();
+    let reader = PullOptions {
+        client: basic_opts("reader", "r").client,
+        ..Default::default()
+    };
+    pull_bundle(
+        &reference(&s, "kb/household:v1"),
+        out.path().join("hh"),
+        &reader,
+    )
+    .await
+    .unwrap();
+    assert!(
+        pull_bundle(
+            &reference(&s, "kb/data-eng:v1"),
+            out.path().join("de"),
+            &reader
+        )
+        .await
+        .is_err()
+    );
+    s.shutdown().await.unwrap();
+}
+
+/// The binary reads its configuration from `AKB_SERVER_*`: an inline scoped token list
+/// (`AKB_SERVER_TOKENS_JSON`), `AKB_SERVER_UPLOAD_TTL` and `AKB_SERVER_GC_INTERVAL`; token
+/// values never reach the logs.
+#[tokio::test(flavor = "multi_thread")]
+async fn binary_reads_tokens_json_and_intervals_from_the_environment() {
+    use std::io::{BufRead, BufReader};
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_akb-server"))
+        .args(["--listen", "127.0.0.1:0"])
+        .env("AKB_SERVER_MEMORY", "true")
+        .env_remove("AKB_SERVER_STORAGE")
+        .env_remove("AKB_SERVER_TOKENS")
+        .env(
+            "AKB_SERVER_TOKENS_JSON",
+            r#"[{"token": "inline-s3cret", "name": "deploy", "push": ["kb/*"]}]"#,
+        )
+        .env("AKB_SERVER_UPLOAD_TTL", "1s")
+        .env("AKB_SERVER_GC_INTERVAL", "1h")
+        .env("RUST_LOG", "debug")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let reader = std::thread::spawn(move || {
+        let mut all = String::new();
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Some(i) = line.find("addr=") {
+                let addr: String = line[i + 5..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ':')
+                    .collect();
+                let _ = tx.send(addr);
+            }
+            all.push_str(&line);
+            all.push('\n');
+        }
+        all
+    });
+    let addr = rx
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .expect("akb-server did not log its address");
+    let base = format!("http://{addr}");
+    let http = reqwest::Client::new();
+    let post = |repo: &str, token: &str| {
+        http.post(format!("{base}/v2/{repo}/blobs/uploads/"))
+            .bearer_auth(token)
+            .send()
+    };
+    let r = post("kb/env", "inline-s3cret").await.unwrap();
+    assert_eq!(r.status(), 202);
+    let loc = r.headers()["location"].to_str().unwrap().to_string();
+    assert_eq!(
+        post("other/env", "inline-s3cret").await.unwrap().status(),
+        403
+    );
+    assert_eq!(post("kb/env", "wrong").await.unwrap().status(), 401);
+    // AKB_SERVER_UPLOAD_TTL=1s: the idle session expires.
+    tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+    let r = http.get(format!("{base}{loc}")).send().await.unwrap();
+    assert_eq!(r.status(), 404);
+    let _ = child.kill();
+    let _ = child.wait();
+    let logs = reader.join().unwrap();
+    assert!(!logs.contains("inline-s3cret"), "a token value was logged");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bundle_digest_policy_requires_sha512_for_aixf_bundles() {
+    let s = start(&["--memory"]).await;
+    let dir = workspace("testdata/aixf-federation/household");
+    let http = reqwest::Client::new();
+    // sha256 bundles are refused by default …
+    let sha256 = PushOptions {
+        digest_algorithm: Algorithm::Sha256,
+        ..Default::default()
+    };
+    let err = push_bundle(&dir, &reference(&s, "kb/household:old"), &sha256)
+        .await
+        .unwrap_err();
+    let detail = manifest_invalid(&err);
+    assert_eq!(detail["policy"], "bundle-digest sha512", "{detail}");
+    assert!(
+        detail["layer_digest"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha256:")
+    );
+    // … sha512 ones are held, pinned by their sha512 digest.
+    let pushed = push(&s, &dir, "kb/household:v1").await.unwrap();
+    let (_, v) = get_json(&format!("{}/akb/v1/bundles/household", s.url())).await;
+    assert_eq!(v["digest"], json!(pushed.manifest_digest.to_string()));
+    // A push of the same manifest by tag (as `oras copy` does) is addressed with sha512.
+    let client = RegistryClient::new(ClientOptions::default()).unwrap();
+    let r = reference(&s, "kb/household:v1");
+    let m = client.pull_manifest(&r, "v1").await.unwrap();
+    assert_eq!(m.digest, pushed.manifest_digest);
+    let resp = http
+        .put(format!("{}/v2/kb/household/manifests/copy", s.url()))
+        .header("content-type", MEDIA_TYPE_IMAGE_MANIFEST)
+        .body(m.bytes.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201);
+    assert_eq!(
+        resp.headers()["docker-content-digest"],
+        pushed.manifest_digest.to_string().as_str()
+    );
+    assert_eq!(
+        client.pull_manifest(&r, "copy").await.unwrap().digest,
+        pushed.manifest_digest
+    );
+    // Other artifacts are not affected: a sha256 image manifest by tag.
+    let blob = upload_blob(&s, "kb/household", b"plain layer", None).await;
+    let plain = ImageManifest {
+        schema_version: 2,
+        media_type: Some(MEDIA_TYPE_IMAGE_MANIFEST.into()),
+        artifact_type: Some("application/vnd.example.thing".into()),
+        config: Descriptor::empty(),
+        layers: vec![Descriptor::new("application/octet-stream", blob, 11)],
+        subject: None,
+        annotations: None,
+    };
+    client
+        .push_blob(
+            &r,
+            &Digest::sha256(EMPTY_JSON),
+            Bytes::from_static(EMPTY_JSON),
+            None,
+        )
+        .await
+        .unwrap();
+    let d = client
+        .push_manifest(
+            &r,
+            "plain",
+            MEDIA_TYPE_IMAGE_MANIFEST,
+            Bytes::from(serde_json::to_vec(&plain).unwrap()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(d.algorithm(), Algorithm::Sha256);
+    // Uploads honour `digest-algorithm` (end-4c).
+    let r512 = http
+        .post(format!(
+            "{}/v2/kb/household/blobs/uploads/?digest-algorithm=sha512",
+            s.url()
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r512.status(), 202);
+    let loc = r512.headers()["location"].to_str().unwrap().to_string();
+    let d512 = Digest::of(Algorithm::Sha512, b"sha512 blob");
+    let resp = http
+        .put(format!("{}{loc}?digest={d512}", s.url()))
+        .body(&b"sha512 blob"[..])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 201);
+    let bad = http
+        .post(format!(
+            "{}/v2/kb/household/blobs/uploads/?digest-algorithm=md5",
+            s.url()
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bad.status(), 400);
+    assert_eq!(
+        bad.json::<Value>().await.unwrap()["errors"][0]["code"],
+        "DIGEST_INVALID"
+    );
+    s.shutdown().await.unwrap();
+
+    // --bundle-digest any accepts sha256 bundles and pins them by sha256.
+    let s = start(&["--memory", "--bundle-digest", "any"]).await;
+    let pushed = push_bundle(&dir, &reference(&s, "kb/household:old"), &sha256)
+        .await
+        .unwrap();
+    assert_eq!(pushed.manifest_digest.algorithm(), Algorithm::Sha256);
+    let (_, v) = get_json(&format!("{}/akb/v1/federation", s.url())).await;
+    assert_eq!(
+        v["bundles"][0]["digest"],
+        json!(pushed.manifest_digest.to_string())
     );
     s.shutdown().await.unwrap();
 }

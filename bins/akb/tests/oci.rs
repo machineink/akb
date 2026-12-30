@@ -101,7 +101,14 @@ fn push_then_pull_round_trips_a_bundle() {
     assert_eq!(code, 0, "{pushed}");
     assert_eq!(pushed["command"], "push");
     let digest = pushed["digest"].as_str().unwrap().to_string();
-    assert!(digest.starts_with("sha256:"));
+    // sha512 by default (layer and manifest).
+    assert!(digest.starts_with("sha512:"), "{pushed}");
+    assert!(
+        pushed["layer_digest"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha512:")
+    );
     assert_eq!(
         pushed["annotations"]["org.opencontainers.image.created"],
         "2026-09-26T09:00:00Z"
@@ -153,7 +160,7 @@ fn push_then_pull_round_trips_a_bundle() {
         v["reference"]
             .as_str()
             .unwrap()
-            .starts_with(&format!("{}/kb/household:2026-12@sha256:", s.registry))
+            .starts_with(&format!("{}/kb/household:2026-12@sha512:", s.registry))
     );
     let dest2 = t.path().join("hh");
     let (code, v2) = akb_env(
@@ -171,6 +178,104 @@ fn push_then_pull_round_trips_a_bundle() {
             .unwrap()
             .contains("MANIFEST_INVALID")
     );
+}
+
+#[test]
+fn pull_force_mirrors_the_artifact() {
+    let s = server(&[]);
+    let src = testdata("aixf-federation/household");
+    let reference = format!("{}/kb/household:v1", s.registry);
+    let (code, pushed) = akb(&["push", &src, &reference]);
+    assert_eq!(code, 0, "{pushed}");
+    let t = tempfile::tempdir().unwrap();
+    let dest = t.path().join("copy");
+    let dest_s = dest.to_str().unwrap();
+    let (code, v) = akb(&["pull", &reference, dest_s]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["removed"], json!([]));
+    // Local drift: a stray file, a stray directory, an edited file, a symlink to a directory
+    // outside, and a .git directory.
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("precious.md"), "keep me\n").unwrap();
+    std::fs::write(dest.join("stray.md"), "stray\n").unwrap();
+    std::fs::create_dir_all(dest.join("old/deeper")).unwrap();
+    std::fs::write(dest.join("old/deeper/x.md"), "x\n").unwrap();
+    std::fs::write(dest.join("index.md"), "edited\n").unwrap();
+    std::fs::create_dir_all(dest.join(".git")).unwrap();
+    std::fs::write(dest.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.path(), dest.join("escape")).unwrap();
+    // Without --force a non-empty destination is refused.
+    let (code, _) = akb(&["pull", &reference, dest_s]);
+    assert_eq!(code, 4);
+    let (code, v) = akb(&["pull", &reference, dest_s, "--force"]);
+    assert_eq!(code, 0, "{v}");
+    let mut want = vec!["old/", "stray.md"];
+    if cfg!(unix) {
+        want.insert(0, "escape");
+    }
+    assert_eq!(v["removed"], json!(want));
+    // The destination packs to the pushed layer: it mirrors the artifact exactly.
+    assert_eq!(
+        akb_oci::pack_bundle_with(&dest, akb_oci::Algorithm::Sha512)
+            .unwrap()
+            .layer_digest
+            .to_string(),
+        pushed["layer_digest"].as_str().unwrap()
+    );
+    assert_eq!(
+        std::fs::read_to_string(dest.join("index.md")).unwrap(),
+        std::fs::read_to_string(Path::new(&src).join("index.md")).unwrap()
+    );
+    assert!(dest.join(".git/HEAD").is_file());
+    assert_eq!(
+        std::fs::read_to_string(outside.path().join("precious.md")).unwrap(),
+        "keep me\n"
+    );
+    // --force refuses a destination that is a file or a symlink.
+    let file = t.path().join("file");
+    std::fs::write(&file, "x").unwrap();
+    let (code, v) = akb(&["pull", &reference, file.to_str().unwrap(), "--force"]);
+    assert_eq!(code, 4, "{v}");
+    #[cfg(unix)]
+    {
+        let link = t.path().join("link");
+        std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+        let (code, v) = akb(&["pull", &reference, link.to_str().unwrap(), "--force"]);
+        assert_eq!(code, 4, "{v}");
+        assert!(!outside.path().join("index.md").exists());
+    }
+}
+
+#[test]
+fn push_digest_algorithm_opt_out() {
+    let src = testdata("aixf-federation/data-eng");
+    // The default server policy wants sha512 bundles: a sha256 push is a policy rejection.
+    let strict = server(&[]);
+    let (code, v) = akb(&[
+        "push",
+        &src,
+        &format!("{}/kb/data-eng:v1", strict.registry),
+        "--digest-algorithm",
+        "sha256",
+    ]);
+    assert_eq!(code, 1, "{v}");
+    assert!(
+        v["error"]["message"].as_str().unwrap().contains("sha512"),
+        "{v}"
+    );
+    // A registry that accepts any digest gets a sha256 artifact, pulled back by tag.
+    let any = server(&["--bundle-digest", "any"]);
+    let reference = format!("{}/kb/data-eng:v1", any.registry);
+    let (code, v) = akb(&["push", &src, &reference, "--digest-algorithm", "sha256"]);
+    assert_eq!(code, 0, "{v}");
+    assert!(v["digest"].as_str().unwrap().starts_with("sha256:"), "{v}");
+    let t = tempfile::tempdir().unwrap();
+    let (code, pulled) = akb(&["pull", &reference, t.path().join("p").to_str().unwrap()]);
+    assert_eq!(code, 0, "{pulled}");
+    assert_eq!(pulled["digest"], v["digest"]);
+    let (code, v) = akb(&["push", &src, &reference, "--digest-algorithm", "md5"]);
+    assert_eq!(code, 4, "{v}");
 }
 
 #[test]
@@ -244,6 +349,19 @@ fn federation_pull_then_resolve_offline() {
     );
     let manifest = v["manifest"].as_str().unwrap().to_string();
     assert_eq!(Path::new(&manifest), t.path().join("federation.ai-xf.yaml"));
+    // Pins are sha512 manifest digests, cached under .akb/oci/sha512/<hex>.
+    for b in v["bundles"].as_array().unwrap() {
+        let d = b["digest"].as_str().unwrap();
+        assert!(d.starts_with("sha512:"), "{b}");
+        assert!(
+            t.path()
+                .join(".akb/oci/sha512")
+                .join(&d["sha512:".len()..])
+                .join("manifest.json")
+                .is_file(),
+            "{b}"
+        );
+    }
     // A second pull finds verified cache entries.
     let (code, v) = akb(&["federation", "pull", &manifest]);
     assert_eq!(code, 0, "{v}");
