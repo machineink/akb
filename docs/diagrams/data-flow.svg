@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="620" viewBox="0 0 1040 620" role="img" aria-labelledby="t d">
+  <title id="t">akb data flow</title>
+  <desc id="d">How a bundle flows through akb-okf, akb-aixf, akb-linkml, akb-ontology and akb-rdf into validation findings, RDF, JSON-LD, SPARQL and SHACL, consumed by the CLI, MCP server, registry and WASM bindings.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .title { font: 600 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .sub { font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #59636e; }
+    .name { font: 600 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328; }
+    .desc { font: 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #59636e; }
+    .ext { font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #59636e; }
+    .label { font: 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .small { font: 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #59636e; }
+    .group { font: 600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #59636e; letter-spacing: .04em; }
+    .wasm { fill: #ddf4ff; stroke: #0969da; }
+    .native { fill: #f6f8fa; stroke: #8c959f; }
+    .bin { fill: #fff8c5; stroke: #9a6700; }
+    .store { fill: #dafbe1; stroke: #1a7f37; }
+    .edge { fill: #fbefff; stroke: #8250df; }
+    .frame { fill: none; stroke: #d1d9e0; stroke-dasharray: 5 4; }
+    .box { stroke-width: 1.5; }
+    .line { stroke: #59636e; stroke-width: 1.5; fill: none; }
+    .line.strong { stroke: #1f2328; }
+    .line.dash { stroke-dasharray: 5 4; }
+    .arrow { fill: #59636e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .title, .name, .label { fill: #f0f6fc; }
+      .sub, .desc, .ext, .small, .group { fill: #9198a1; }
+      .wasm { fill: #0c2d6b; stroke: #4493f8; }
+      .native { fill: #151b23; stroke: #656c76; }
+      .bin { fill: #3d2e00; stroke: #d29922; }
+      .store { fill: #0f2d1a; stroke: #3fb950; }
+      .edge { fill: #2a1745; stroke: #a371f7; }
+      .frame { stroke: #3d444d; }
+      .line { stroke: #9198a1; }
+      .line.strong { stroke: #f0f6fc; }
+      .arrow { fill: #9198a1; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="100%" height="100%"/>
+  <text x="40" y="40" class="title" text-anchor="start">From markdown bundle to knowledge graph</text>
+  <text x="40" y="62" class="sub" text-anchor="start">One parse, one projection; every output reads the same model.</text>
+  <rect x="40" y="110" width="200" height="84" rx="8" class="box store"/>
+  <text x="140.0" y="132.5" class="name" text-anchor="middle">bundle/</text>
+  <text x="140.0" y="150.5" class="desc" text-anchor="middle">*.md: YAML frontmatter</text>
+  <text x="140.0" y="165.5" class="desc" text-anchor="middle">+ markdown body, assets</text>
+  <text x="140.0" y="180.5" class="small" text-anchor="middle">index.md · log.md · manifest</text>
+  <rect x="40" y="360" width="200" height="64" rx="8" class="box store"/>
+  <text x="140.0" y="387.5" class="name" text-anchor="middle">*.linkml.yaml</text>
+  <text x="140.0" y="405.5" class="desc" text-anchor="middle">OKF + AI-XF schemas</text>
+  <rect x="40" y="460" width="200" height="64" rx="8" class="box store"/>
+  <text x="140.0" y="487.5" class="name" text-anchor="middle">.okf/ontology.yaml</text>
+  <text x="140.0" y="505.5" class="desc" text-anchor="middle">type → class mappings</text>
+  <rect x="300" y="110" width="200" height="64" rx="8" class="box wasm"/>
+  <text x="400.0" y="137.5" class="name" text-anchor="middle">akb-okf</text>
+  <text x="400.0" y="155.5" class="desc" text-anchor="middle">parse · discover · validate</text>
+  <rect x="300" y="220" width="200" height="64" rx="8" class="box wasm"/>
+  <text x="400.0" y="247.5" class="name" text-anchor="middle">akb-aixf</text>
+  <text x="400.0" y="265.5" class="desc" text-anchor="middle">ids · typed links · canonical</text>
+  <rect x="300" y="360" width="200" height="64" rx="8" class="box wasm"/>
+  <text x="400.0" y="387.5" class="name" text-anchor="middle">akb-linkml</text>
+  <text x="400.0" y="405.5" class="desc" text-anchor="middle">validate · generate</text>
+  <rect x="300" y="460" width="200" height="64" rx="8" class="box native"/>
+  <text x="400.0" y="487.5" class="name" text-anchor="middle">akb-ontology</text>
+  <text x="400.0" y="505.5" class="desc" text-anchor="middle">rdf:type from mappings</text>
+  <rect x="570" y="270" width="210" height="84" rx="8" class="box native"/>
+  <text x="675.0" y="300.0" class="name" text-anchor="middle">akb-rdf</text>
+  <text x="675.0" y="318.0" class="desc" text-anchor="middle">one projection</text>
+  <text x="675.0" y="333.0" class="ext" text-anchor="middle">okf · aixf · aixfrel · okfx</text>
+  <rect x="830" y="110" width="180" height="54" rx="6" class="box native"/>
+  <text x="920.0" y="134.0" class="label" text-anchor="middle">findings</text>
+  <text x="920.0" y="149.0" class="small" text-anchor="middle">rule IDs · JSON · SARIF</text>
+  <rect x="830" y="176" width="180" height="54" rx="6" class="box native"/>
+  <text x="920.0" y="200.0" class="label" text-anchor="middle">graph · search · index</text>
+  <text x="920.0" y="215.0" class="small" text-anchor="middle">BM25 · backlinks · index.md</text>
+  <rect x="830" y="242" width="180" height="54" rx="6" class="box native"/>
+  <text x="920.0" y="266.0" class="label" text-anchor="middle">Turtle · JSON-LD</text>
+  <text x="920.0" y="281.0" class="small" text-anchor="middle">N-Triples · same triples</text>
+  <rect x="830" y="308" width="180" height="54" rx="6" class="box native"/>
+  <text x="920.0" y="332.0" class="label" text-anchor="middle">SPARQL 1.1</text>
+  <text x="920.0" y="347.0" class="small" text-anchor="middle">Oxigraph · Grafeo</text>
+  <rect x="830" y="374" width="180" height="54" rx="6" class="box native"/>
+  <text x="920.0" y="398.0" class="label" text-anchor="middle">SHACL Core</text>
+  <text x="920.0" y="413.0" class="small" text-anchor="middle">Grafeo → concept IDs</text>
+  <rect x="830" y="460" width="180" height="54" rx="6" class="box native"/>
+  <text x="920.0" y="484.0" class="label" text-anchor="middle">schema artifacts</text>
+  <text x="920.0" y="499.0" class="small" text-anchor="middle">JSON Schema · SHACL · OWL</text>
+  <rect x="830" y="526" width="180" height="54" rx="6" class="box native"/>
+  <text x="920.0" y="550.0" class="label" text-anchor="middle">JSON-LD @context</text>
+  <text x="920.0" y="565.0" class="small" text-anchor="middle">generated from LinkML</text>
+  <path d="M240,152 L298,142" class="line" marker-end="url(#arrow)"/>
+  <path d="M400,174 L400,218" class="line" marker-end="url(#arrow)"/>
+  <path d="M240,392 L298,392" class="line" marker-end="url(#arrow)"/>
+  <path d="M240,492 L298,492" class="line" marker-end="url(#arrow)"/>
+  <path d="M500,150 C545,150 545,290 568,290" class="line dash" marker-end="url(#arrow)"/>
+  <path d="M500,252 C540,252 540,305 568,305" class="line" marker-end="url(#arrow)"/>
+  <path d="M500,392 C540,392 540,330 568,330" class="line" marker-end="url(#arrow)"/>
+  <path d="M500,492 C550,492 600,420 640,356" class="line" marker-end="url(#arrow)"/>
+  <path d="M500,128 C650,128 700,137 828,137" class="line" marker-end="url(#arrow)"/>
+  <path d="M500,142 C650,142 700,203 828,203" class="line" marker-end="url(#arrow)"/>
+  <path d="M780,312 C805,312 805,269 828,269" class="line" marker-end="url(#arrow)"/>
+  <path d="M780,312 C805,312 805,335 828,335" class="line" marker-end="url(#arrow)"/>
+  <path d="M780,312 C805,312 805,401 828,401" class="line" marker-end="url(#arrow)"/>
+  <path d="M500,404 C640,404 700,487 828,487" class="line" marker-end="url(#arrow)"/>
+  <path d="M500,414 C620,414 660,553 828,553" class="line" marker-end="url(#arrow)"/>
+  <rect x="40" y="590" width="970" height="0" class="frame"/>
+  <text x="525" y="606" class="label" text-anchor="middle">consumed by:  akb (CLI)  ·  akb mcp (agents)  ·  akb-server (/akb/v1, reports)  ·  akb-wasm (browser, Node)</text>
+</svg>

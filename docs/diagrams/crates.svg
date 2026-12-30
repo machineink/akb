@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="880" viewBox="0 0 1000 880" role="img" aria-labelledby="t d">
+  <title id="t">akb crate dependency graph</title>
+  <desc id="d">Workspace crates and their direct internal dependencies (transitive reduction). Blue crates are WASM-safe, yellow are binaries, grey are native libraries.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .title { font: 600 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .sub { font: 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #59636e; }
+    .name { font: 600 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328; }
+    .desc { font: 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #59636e; }
+    .ext { font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #59636e; }
+    .label { font: 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .small { font: 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #59636e; }
+    .group { font: 600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; fill: #59636e; letter-spacing: .04em; }
+    .wasm { fill: #ddf4ff; stroke: #0969da; }
+    .native { fill: #f6f8fa; stroke: #8c959f; }
+    .bin { fill: #fff8c5; stroke: #9a6700; }
+    .store { fill: #dafbe1; stroke: #1a7f37; }
+    .edge { fill: #fbefff; stroke: #8250df; }
+    .frame { fill: none; stroke: #d1d9e0; stroke-dasharray: 5 4; }
+    .box { stroke-width: 1.5; }
+    .line { stroke: #59636e; stroke-width: 1.5; fill: none; }
+    .line.strong { stroke: #1f2328; }
+    .line.dash { stroke-dasharray: 5 4; }
+    .arrow { fill: #59636e; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .title, .name, .label { fill: #f0f6fc; }
+      .sub, .desc, .ext, .small, .group { fill: #9198a1; }
+      .wasm { fill: #0c2d6b; stroke: #4493f8; }
+      .native { fill: #151b23; stroke: #656c76; }
+      .bin { fill: #3d2e00; stroke: #d29922; }
+      .store { fill: #0f2d1a; stroke: #3fb950; }
+      .edge { fill: #2a1745; stroke: #a371f7; }
+      .frame { stroke: #3d444d; }
+      .line { stroke: #9198a1; }
+      .line.strong { stroke: #f0f6fc; }
+      .arrow { fill: #9198a1; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="100%" height="100%"/>
+  <text x="40" y="40" class="title" text-anchor="start">akb workspace: crates and dependencies</text>
+  <text x="40" y="62" class="sub" text-anchor="start">An arrow means “uses directly” (transitive edges omitted). Main external crates in grey monospace.</text>
+  <path d="M256,127.0 C326,127.0 332,257.0 400,257.0" class="line" marker-end="url(#arrow)"/>
+  <path d="M158.0,162 C158.0,192.0 158.0,192.0 158.0,220" class="line" marker-end="url(#arrow)"/>
+  <path d="M500.0,162 C500.0,192.0 500.0,192.0 500.0,220" class="line" marker-end="url(#arrow)"/>
+  <path d="M872.0,162 C872.0,422 710.0,452 710.0,610" class="line" marker-end="url(#arrow)"/>
+  <path d="M812.0,162 C812.0,492 562,639.0 504,639.0" class="line" marker-end="url(#arrow)"/>
+  <path d="M118.0,292 C118.0,452 138.0,452 138.0,610" class="line" marker-end="url(#arrow)"/>
+  <path d="M178.0,292 C178.0,332 334,312 334,350" class="line" marker-end="url(#arrow)"/>
+  <path d="M218.0,292 C218.0,592 276,657.0 304,657.0" class="line" marker-end="url(#arrow)"/>
+  <path d="M530,292 C530,460 464.0,492 464.0,610" class="line" marker-end="url(#arrow)"/>
+  <path d="M470,292 C470,322 414,322 414,350" class="line" marker-end="url(#arrow)"/>
+  <path d="M374.0,422 C374.0,452.0 374.0,452.0 374.0,480" class="line" marker-end="url(#arrow)"/>
+  <path d="M472,517.0 C542,517.0 502,647.0 570,647.0" class="line" marker-end="url(#arrow)"/>
+  <path d="M404.0,682 C404.0,712.0 404.0,712.0 404.0,740" class="line" marker-end="url(#arrow)"/>
+  <path d="M670.0,682 C670.0,712.0 404.0,712.0 404.0,740" class="line" marker-end="url(#arrow)"/>
+  <path d="M138.0,682 C138.0,712.0 404.0,712.0 404.0,740" class="line" marker-end="url(#arrow)"/>
+  <rect x="60" y="92" width="196" height="70" rx="8" class="box bin"/>
+  <text x="158.0" y="115.0" class="name" text-anchor="middle">akb</text>
+  <text x="158.0" y="133.0" class="desc" text-anchor="middle">CLI binary</text>
+  <text x="158.0" y="148.0" class="ext" text-anchor="middle">clap · tokio</text>
+  <rect x="402" y="92" width="196" height="70" rx="8" class="box bin"/>
+  <text x="500.0" y="115.0" class="name" text-anchor="middle">akb-server</text>
+  <text x="500.0" y="133.0" class="desc" text-anchor="middle">OCI registry binary</text>
+  <text x="500.0" y="148.0" class="ext" text-anchor="middle">axum · object_store · otel</text>
+  <rect x="744" y="92" width="196" height="70" rx="8" class="box wasm"/>
+  <text x="842.0" y="115.0" class="name" text-anchor="middle">akb-wasm</text>
+  <text x="842.0" y="133.0" class="desc" text-anchor="middle">WebAssembly bindings</text>
+  <text x="842.0" y="148.0" class="ext" text-anchor="middle">wasm-bindgen</text>
+  <rect x="60" y="222" width="196" height="70" rx="8" class="box native"/>
+  <text x="158.0" y="245.0" class="name" text-anchor="middle">akb-mcp</text>
+  <text x="158.0" y="263.0" class="desc" text-anchor="middle">MCP server tools</text>
+  <text x="158.0" y="278.0" class="ext" text-anchor="middle">rmcp</text>
+  <rect x="402" y="222" width="196" height="70" rx="8" class="box native"/>
+  <text x="500.0" y="245.0" class="name" text-anchor="middle">akb-oci</text>
+  <text x="500.0" y="263.0" class="desc" text-anchor="middle">OCI artifacts, client, referrers</text>
+  <text x="500.0" y="278.0" class="ext" text-anchor="middle">reqwest · tar · flate2</text>
+  <rect x="276" y="352" width="196" height="70" rx="8" class="box native"/>
+  <text x="374.0" y="375.0" class="name" text-anchor="middle">akb-ontology</text>
+  <text x="374.0" y="393.0" class="desc" text-anchor="middle">registry, mapping, coverage</text>
+  <text x="374.0" y="408.0" class="ext" text-anchor="middle">oxttl</text>
+  <rect x="276" y="482" width="196" height="70" rx="8" class="box native"/>
+  <text x="374.0" y="505.0" class="name" text-anchor="middle">akb-rdf</text>
+  <text x="374.0" y="523.0" class="desc" text-anchor="middle">RDF, JSON-LD, SPARQL, SHACL</text>
+  <text x="374.0" y="538.0" class="ext" text-anchor="middle">oxigraph · grafeo</text>
+  <rect x="40" y="612" width="196" height="70" rx="8" class="box native"/>
+  <text x="138.0" y="642.5" class="name" text-anchor="middle">akb-memory</text>
+  <text x="138.0" y="660.5" class="desc" text-anchor="middle">agent memory store</text>
+  <rect x="306" y="612" width="196" height="70" rx="8" class="box wasm"/>
+  <text x="404.0" y="635.0" class="name" text-anchor="middle">akb-aixf</text>
+  <text x="404.0" y="653.0" class="desc" text-anchor="middle">AI-XF: ids, links, federation</text>
+  <text x="404.0" y="668.0" class="ext" text-anchor="middle">sha2</text>
+  <rect x="572" y="612" width="196" height="70" rx="8" class="box wasm"/>
+  <text x="670.0" y="642.5" class="name" text-anchor="middle">akb-linkml</text>
+  <text x="670.0" y="660.5" class="desc" text-anchor="middle">schemas, validation, generators</text>
+  <rect x="306" y="742" width="196" height="70" rx="8" class="box wasm"/>
+  <text x="404.0" y="765.0" class="name" text-anchor="middle">akb-okf</text>
+  <text x="404.0" y="783.0" class="desc" text-anchor="middle">OKF v0.3 core</text>
+  <text x="404.0" y="798.0" class="ext" text-anchor="middle">saphyr · pulldown-cmark</text>
+  <rect x="600" y="760" width="22" height="16" rx="4" class="box bin"/>
+  <text x="632" y="772.5" class="label" text-anchor="start">binary</text>
+  <rect x="600" y="786" width="22" height="16" rx="4" class="box wasm"/>
+  <text x="632" y="798.5" class="label" text-anchor="start">WASM-safe library (no fs / clock without the fs feature)</text>
+  <rect x="600" y="812" width="22" height="16" rx="4" class="box native"/>
+  <text x="632" y="824.5" class="label" text-anchor="start">native library</text>
+</svg>
