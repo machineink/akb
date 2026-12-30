@@ -1,0 +1,53 @@
+name: verify-install
+# Post-release check of the public install channels for a published version:
+# the Homebrew tap (machineink/homebrew-tap) on macOS and Linux, and the GitHub Release archives
+# with SHA256SUMS. Run it by hand after a release: gh workflow run verify-install -f version=0.1.0
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Released version to verify (without the leading v)
+        required: true
+        default: "0.1.0"
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_ANALYTICS: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+
+jobs:
+  homebrew:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: Homebrew/actions/setup-homebrew@main
+      - name: brew install machineink/tap/akb
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          brew tap machineink/tap
+          if brew commands --quiet | grep -qx trust; then brew trust machineink/tap; fi
+          brew install machineink/tap/akb
+          akb version | tee version.json
+          grep -q "\"version\": \"$VERSION\"" version.json
+          brew test machineink/tap/akb
+          akb-server --help | head -1
+
+  release-archives:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download v${{ inputs.version }} and verify SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY"
+          sha256sum -c SHA256SUMS
+          tar xzf "akb-$VERSION-x86_64-unknown-linux-musl.tar.gz"
+          "./akb-$VERSION-x86_64-unknown-linux-musl/akb" version | grep -q "\"version\": \"$VERSION\""
