@@ -26,6 +26,7 @@ pub mod gen_owl;
 pub mod gen_shacl;
 pub mod load;
 pub mod model;
+pub mod okf_bundle;
 pub mod rdf;
 pub mod validate;
 pub mod view;
@@ -43,6 +44,7 @@ pub use model::{
     Annotations, AnonymousSlotExpression, ClassDefinition, EnumDefinition, NamedMap,
     PermissibleValue, SchemaDefinition, SlotDefinition, TypeDefinition,
 };
+pub use okf_bundle::{register_rules, validate_bundle, view_for};
 pub use rdf::{Term, Triple, project_instance, to_ntriples};
 pub use validate::{Issue, Severity, is_absent, validate_instance, validate_okf_frontmatter};
 pub use view::{BaseType, RangeKind, SchemaView};

@@ -21,6 +21,7 @@ serde_json.workspace = true
 clap.workspace = true
 rusalka-mcp.workspace = true
 rusalka-memory.workspace = true
+rusalka-linkml.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

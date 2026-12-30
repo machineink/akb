@@ -24,3 +24,10 @@ if (okf.aixfLevel) {
   assert.ok(level.level === null || typeof level.level === 'number');
 }
 console.log('wasm smoke test: ok');
+const lv = b.linkmlValidate('okf');
+assert.strictEqual(lv.valid, true);
+const fmv = okf.linkmlValidateFrontmatter({ type: 'Attested Computation', title: 'x' });
+assert.strictEqual(fmv.class, 'AttestedComputation');
+assert.ok(fmv.issues.some(i => i.slot === 'runtime'));
+assert.ok(okf.linkmlGenerate('shacl').includes('sh:NodeShape'));
+console.log('wasm linkml: ok');

@@ -12,12 +12,33 @@ fn todo(what: &str) -> CmdResult {
     Err(OkfError::internal(format!("{what} is not available in this build yet")))
 }
 
-pub fn register_extension_rules() {}
+pub fn register_extension_rules() {
+    rusalka_linkml::register_rules();
+}
 
-pub fn extra_checks(_b: &Bundle, c: &CheckArgs, _opts: validate::Options, _r: &mut validate::Report) -> Result<(), OkfError> {
-    if c.aixf || c.linkml.is_some() || c.shacl.is_some() {
-        return Err(OkfError::internal("extension checks are not available in this build yet"));
+/// Load a LinkML view from `okf`, `aixf` or a file path.
+pub fn linkml_view(spec: &str) -> Result<rusalka_linkml::SchemaView, OkfError> {
+    let text = match spec {
+        "okf" | "aixf" | "ai-xf" => spec.to_string(),
+        path => std::fs::read_to_string(path).map_err(|e| OkfError::io(format!("read schema {path}: {e}")))?,
+    };
+    rusalka_linkml::view_for(&text).map_err(|e| OkfError::validation(format!("LinkML schema {spec}: {e}")))
+}
+
+fn has_manifest(b: &Bundle) -> bool {
+    std::path::Path::new(&b.root).join("manifest.ai-xf.yaml").is_file()
+}
+
+pub fn extra_checks(b: &Bundle, c: &CheckArgs, opts: validate::Options, r: &mut validate::Report) -> Result<(), OkfError> {
+    let v = r.spec_version.unwrap_or_else(|| b.spec_version());
+    if let Some(spec) = &c.linkml {
+        let view = linkml_view(spec)?;
+        r.extend(rusalka_linkml::validate_bundle(&view, b, v));
     }
+    if c.aixf || c.shacl.is_some() {
+        return Err(OkfError::internal("--aixf/--shacl checks are not available in this build yet"));
+    }
+    let _ = opts;
     Ok(())
 }
 
@@ -26,7 +47,48 @@ pub fn typed_edges(_b: &Bundle) -> Result<Vec<Value>, OkfError> {
 }
 
 pub fn aixf(_c: AixfCmd, _now: Instant) -> CmdResult { todo("aixf") }
-pub fn linkml(_c: LinkmlCmd) -> CmdResult { todo("linkml") }
+pub fn linkml(c: LinkmlCmd) -> CmdResult {
+    use serde_json::json;
+    match c {
+        LinkmlCmd::Schema { schema, format, class } => {
+            let view = linkml_view(&schema)?;
+            match format {
+                SchemaFormat::Yaml => crate::out::text(&match schema.as_str() {
+                    "okf" => rusalka_linkml::okf_schema_source().to_string(),
+                    "aixf" | "ai-xf" => rusalka_linkml::aixf_schema_source().to_string(),
+                    p => std::fs::read_to_string(p).map_err(|e| OkfError::io(e.to_string()))?,
+                }),
+                SchemaFormat::JsonSchema => crate::out::json(&rusalka_linkml::to_json_schema(&view, class.as_deref())),
+                SchemaFormat::Shacl => crate::out::text(&rusalka_linkml::to_shacl_turtle(&view)),
+                SchemaFormat::Owl => crate::out::text(&rusalka_linkml::to_owl_turtle(&view)),
+                SchemaFormat::Markdown => crate::out::text(&rusalka_linkml::to_markdown(&view)),
+            }
+        }
+        LinkmlCmd::Classes { schema } => {
+            let view = linkml_view(&schema)?;
+            let classes: Vec<Value> = view
+                .all_classes()
+                .map(|cl| {
+                    let slots: Vec<Value> = view.induced_slots(&cl.name).iter().map(|s| json!({"name": s.name, "range": s.range, "required": s.required, "recommended": s.recommended, "multivalued": s.multivalued})).collect();
+                    json!({"name": cl.name, "description": cl.description, "is_a": cl.is_a, "abstract": cl.abstract_, "uri": view.class_uri(&cl.name), "slots": slots})
+                })
+                .collect();
+            let enums: Vec<Value> = view.all_enums().map(|e| json!({"name": e.name, "values": view.permissible_values(&e.name)})).collect();
+            crate::out::json(&json!({"command": "linkml classes", "schema": schema, "classes": classes, "enums": enums}))
+        }
+        LinkmlCmd::Validate { bundle, schema } => {
+            register_extension_rules();
+            let b = crate::core::load(&bundle)?;
+            let spec = schema.unwrap_or_else(|| if has_manifest(&b) { "aixf".into() } else { "okf".into() });
+            let view = linkml_view(&spec)?;
+            let mut r = rusalka_linkml::validate_bundle(&view, &b, b.spec_version());
+            r.sort();
+            let code = if r.is_valid() { 0 } else { 1 };
+            crate::out::json(&json!({"command": "linkml validate", "bundle": b.root, "schema": spec, "valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}))?;
+            Ok(code)
+        }
+    }
+}
 pub fn rdf(_c: RdfCmd) -> CmdResult { todo("rdf") }
 pub fn sparql(_a: SparqlArgs) -> CmdResult { todo("sparql") }
 pub fn shacl(_a: ShaclArgs) -> CmdResult { todo("shacl") }
