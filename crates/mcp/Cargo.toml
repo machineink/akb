@@ -1,0 +1,22 @@
+[package]
+name = "rusalka-mcp"
+description = "Model Context Protocol server exposing OKF bundles, validation, SPARQL/SHACL, ontology and agent memory tools."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+rusalka-okf = { workspace = true, features = ["fs"] }
+serde.workspace = true
+serde_json.workspace = true
+rmcp.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

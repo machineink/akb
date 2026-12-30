@@ -1,0 +1,411 @@
+//! Transport-agnostic tool registry. Every tool takes a JSON object and returns
+//! JSON; errors are [`OkfError`] envelopes. The rmcp server in [`crate::server`]
+//! is one adapter; tests and other transports call [`Toolbox::call`] directly.
+//!
+//! Following AI-XF §9.8, every concept item carries `namespace`, `id` and
+//! `ref` (`namespace/id`), and `okf_get` returns frontmatter verbatim.
+
+use std::path::PathBuf;
+
+use rusalka_okf::envelope::OkfError;
+use rusalka_okf::{authoring, graph, rules, search, validate, Bundle, Concept, Instant, SpecVersion, TrustTier};
+use serde_json::{json, Map, Value};
+
+/// Server configuration.
+#[derive(Debug, Clone, Default)]
+pub struct Config {
+    /// Default bundle for tools whose `bundle` argument is omitted.
+    pub bundle: Option<PathBuf>,
+    /// Memory bundle (defaults to `bundle`).
+    pub memory: Option<PathBuf>,
+    /// Hide and refuse tools that write files.
+    pub read_only: bool,
+    /// Actor recorded by memory writes.
+    pub actor: String,
+}
+
+/// A tool description.
+#[derive(Debug, Clone)]
+pub struct ToolSpec {
+    /// Name.
+    pub name: &'static str,
+    /// Human title.
+    pub title: &'static str,
+    /// Description for the model.
+    pub description: &'static str,
+    /// JSON Schema of the arguments.
+    pub input_schema: Value,
+    /// Does not modify files.
+    pub read_only: bool,
+}
+
+type Handler = fn(&Toolbox, &Map<String, Value>) -> Result<Value, OkfError>;
+
+pub(crate) struct Entry {
+    pub spec: ToolSpec,
+    pub handler: Handler,
+}
+
+/// The tool registry.
+pub struct Toolbox {
+    /// Configuration.
+    pub config: Config,
+    entries: Vec<Entry>,
+}
+
+/// Schema helper: an object with properties and required keys.
+pub fn obj(props: Value, required: &[&str]) -> Value {
+    json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
+}
+
+/// The optional/required `bundle` property.
+pub fn bundle_prop() -> Value {
+    json!({"type": "string", "description": "Bundle directory. Defaults to the server's configured bundle."})
+}
+
+impl Toolbox {
+    /// Build the registry with every built-in tool.
+    pub fn new(config: Config) -> Self {
+        let mut tb = Toolbox { config, entries: vec![] };
+        tb.entries.extend(core_tools());
+        tb.entries.extend(crate::ext_tools::tools());
+        tb
+    }
+
+    /// Tool specs visible under the configuration.
+    pub fn list(&self) -> Vec<&ToolSpec> {
+        self.entries.iter().map(|e| &e.spec).filter(|s| s.read_only || !self.config.read_only).collect()
+    }
+
+    /// Call a tool.
+    pub fn call(&self, name: &str, args: &Map<String, Value>) -> Result<Value, OkfError> {
+        let e = self.entries.iter().find(|e| e.spec.name == name).ok_or_else(|| OkfError::usage(format!("unknown tool {name:?}")))?;
+        if !e.spec.read_only && self.config.read_only {
+            return Err(OkfError::usage(format!("tool {name} writes files and the server is read-only")));
+        }
+        (e.handler)(self, args)
+    }
+
+    /// Resolve the bundle path from arguments or configuration.
+    pub fn bundle_path(&self, args: &Map<String, Value>) -> Result<PathBuf, OkfError> {
+        match args.get("bundle").and_then(Value::as_str) {
+            Some(p) if !p.trim().is_empty() => Ok(PathBuf::from(p)),
+            _ => self.config.bundle.clone().ok_or_else(|| OkfError::usage("bundle is required (no default bundle configured; start the server with --bundle)")),
+        }
+    }
+
+    /// Resolve the memory bundle path.
+    pub fn memory_path(&self, args: &Map<String, Value>) -> Result<PathBuf, OkfError> {
+        match args.get("bundle").and_then(Value::as_str) {
+            Some(p) if !p.trim().is_empty() => Ok(PathBuf::from(p)),
+            _ => self.config.memory.clone().or_else(|| self.config.bundle.clone()).ok_or_else(|| OkfError::usage("memory bundle is required (start the server with --memory or --bundle)")),
+        }
+    }
+
+    /// Load the bundle named by the arguments.
+    pub fn load(&self, args: &Map<String, Value>) -> Result<Bundle, OkfError> {
+        let p = self.bundle_path(args)?;
+        rusalka_okf::fs::load(&p).map_err(|e| OkfError::io(format!("load bundle {}: {e}", p.display())))
+    }
+}
+
+/// String argument.
+pub fn s(args: &Map<String, Value>, k: &str) -> Option<String> {
+    args.get(k).and_then(|v| v.as_str().map(str::to_string)).filter(|x| !x.trim().is_empty())
+}
+
+/// Required string argument.
+pub fn req(args: &Map<String, Value>, k: &str) -> Result<String, OkfError> {
+    s(args, k).ok_or_else(|| OkfError::usage(format!("argument {k:?} is required")))
+}
+
+/// Boolean argument.
+pub fn flag(args: &Map<String, Value>, k: &str) -> bool {
+    args.get(k).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// Integer argument.
+pub fn num(args: &Map<String, Value>, k: &str, default: usize) -> usize {
+    args.get(k).and_then(Value::as_u64).map_or(default, |n| n as usize)
+}
+
+/// String list argument.
+pub fn list(args: &Map<String, Value>, k: &str) -> Vec<String> {
+    match args.get(k) {
+        Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+        Some(Value::String(x)) if !x.is_empty() => vec![x.clone()],
+        _ => vec![],
+    }
+}
+
+/// `now`, overridable with an `now` argument for reproducibility.
+pub fn now(args: &Map<String, Value>) -> Result<Instant, OkfError> {
+    match s(args, "now") {
+        None => Ok(Instant::now()),
+        Some(n) => Instant::parse_okf(&n).map(|(t, _)| t).map_err(|e| OkfError::usage(format!("now {n:?}: {e}"))),
+    }
+}
+
+/// Bundle namespace: AI-XF manifest namespace if present, else the directory name.
+pub fn namespace(b: &Bundle) -> String {
+    let root = std::path::Path::new(&b.root);
+    if let Ok(text) = std::fs::read_to_string(root.join("manifest.ai-xf.yaml"))
+        && let Ok(v) = rusalka_okf::yaml::parse_value(&text)
+        && let Some(ns) = v.get("namespace").and_then(Value::as_str)
+    {
+        return ns.to_string();
+    }
+    root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+}
+
+/// Identity fields for one concept item.
+pub fn item(ns: &str, c: &Concept) -> Value {
+    let id = c.frontmatter.str("id").unwrap_or_else(|| c.id.clone());
+    json!({
+        "namespace": ns,
+        "id": id,
+        "concept_id": c.id,
+        "ref": format!("{ns}/{id}"),
+        "type": c.type_name(),
+        "title": c.display_title(),
+        "description": c.frontmatter.description(),
+        "status": c.frontmatter.effective_status(),
+        "trust_tier": c.frontmatter.trust_tier(),
+    })
+}
+
+fn find<'a>(b: &'a Bundle, r: &str) -> Option<&'a Concept> {
+    let r = r.strip_prefix("ai-xf://").unwrap_or(r);
+    b.get(r).or_else(|| b.concepts.iter().find(|c| c.frontmatter.str("id").as_deref() == Some(r))).or_else(|| {
+        // namespace/id
+        r.split_once('/').and_then(|(_, id)| b.concepts.iter().find(|c| c.frontmatter.str("id").as_deref() == Some(id)))
+    })
+}
+
+fn filters(args: &Map<String, Value>) -> search::Filters {
+    search::Filters {
+        tag: s(args, "tag"),
+        type_name: s(args, "type"),
+        text: s(args, "text"),
+        status: s(args, "status"),
+        stale: flag(args, "stale"),
+        min_trust: s(args, "min_trust").as_deref().and_then(TrustTier::parse),
+        current: flag(args, "current"),
+        prefix: s(args, "prefix"),
+    }
+}
+
+fn spec_arg(args: &Map<String, Value>) -> Option<SpecVersion> {
+    s(args, "okf_version").as_deref().and_then(SpecVersion::parse)
+}
+
+fn core_tools() -> Vec<Entry> {
+    let b = bundle_prop;
+    vec![
+        Entry {
+            spec: ToolSpec {
+                name: "okf_describe",
+                title: "Describe bundle",
+                description: "Bundle metadata (okf_version, title, description, license) and counts of concepts by type, tag, lifecycle status and trust tier. Start here to learn a bundle's vocabulary.",
+                input_schema: obj(json!({"bundle": b()}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let mut v = serde_json::to_value(authoring::describe(&b)).map_err(|e| OkfError::internal(e.to_string()))?;
+                v["namespace"] = json!(namespace(&b));
+                v["bundle"] = json!(b.root);
+                Ok(v)
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "okf_list",
+                title: "List concepts",
+                description: "List concepts (namespace, id, ref, type, title, description, status, trust tier), optionally filtered by type, tag, status, trust or ID prefix.",
+                input_schema: obj(
+                    json!({"bundle": b(), "type": {"type": "string"}, "tag": {"type": "string"}, "status": {"type": "string", "enum": ["draft", "stable", "deprecated"]}, "min_trust": {"type": "string", "enum": ["unverified", "machine-confirmed", "human-reviewed"]}, "current": {"type": "boolean"}, "prefix": {"type": "string"}, "limit": {"type": "integer", "minimum": 1}}),
+                    &[],
+                ),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let ns = namespace(&b);
+                let now = now(a)?;
+                let f = filters(a);
+                let all: Vec<Value> = search::search(&b, &f, now).into_iter().map(|c| item(&ns, c)).collect();
+                let total = all.len();
+                let items: Vec<Value> = all.into_iter().take(num(a, "limit", usize::MAX)).collect();
+                Ok(json!({"namespace": ns, "items": items, "count": items.len(), "total": total}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "okf_search",
+                title: "Search concepts",
+                description: "Ranked full-text search (BM25 over title, aliases, tags, description and body), boosted for human-reviewed and current concepts and lowered for deprecated or stale ones. Returns namespace/id refs to pass to okf_get.",
+                input_schema: obj(
+                    json!({"bundle": b(), "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "default": 10}, "type": {"type": "string"}, "tag": {"type": "string"}, "current": {"type": "boolean", "description": "only stable/draft concepts"}, "min_trust": {"type": "string", "enum": ["unverified", "machine-confirmed", "human-reviewed"]}}),
+                    &["query"],
+                ),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let ns = namespace(&b);
+                let q = req(a, "query")?;
+                let hits = search::rank(&b, &q, &filters(a), now(a)?, num(a, "limit", 10));
+                let items: Vec<Value> = hits
+                    .iter()
+                    .filter_map(|h| {
+                        b.get(&h.id).map(|c| {
+                            let mut v = item(&ns, c);
+                            v["score"] = json!(h.score);
+                            v
+                        })
+                    })
+                    .collect();
+                Ok(json!({"namespace": ns, "query": q, "items": items, "count": items.len()}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "okf_get",
+                title: "Get concept",
+                description: "Read one concept by concept ID (path without .md), AI-XF id, or namespace/id: verbatim frontmatter, derived trust tier, freshness, successor chain for deprecated concepts, and the markdown body.",
+                input_schema: obj(json!({"bundle": b(), "id": {"type": "string"}}), &["id"]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let ns = namespace(&b);
+                let r = req(a, "id")?;
+                let c = find(&b, &r).ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))?;
+                let fm = &c.frontmatter;
+                let now = now(a)?;
+                let mut v = item(&ns, c);
+                v["path"] = json!(c.path);
+                v["frontmatter"] = Value::Object(fm.raw.clone());
+                v["trust"] = json!(fm.trust());
+                v["freshness"] = json!(fm.freshness(now));
+                v["current"] = json!(fm.is_current());
+                if fm.superseded_by().is_some() {
+                    v["successor_chain"] = json!(graph::successor_chain(&b, &c.id));
+                }
+                v["backlinks"] = json!(graph::backlinks(&b, &c.id).unwrap_or_default());
+                v["body"] = json!(c.body);
+                Ok(v)
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "okf_backlinks",
+                title: "Backlinks",
+                description: "Concepts that reference a concept through body links, frontmatter links or path fields (sources, computation, executor, attester, superseded_by).",
+                input_schema: obj(json!({"bundle": b(), "id": {"type": "string"}}), &["id"]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let r = req(a, "id")?;
+                let c = find(&b, &r).ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))?;
+                let ns = namespace(&b);
+                let items: Vec<Value> = graph::backlinks(&b, &c.id).unwrap_or_default().iter().filter_map(|i| b.get(i)).map(|c| item(&ns, c)).collect();
+                Ok(json!({"concept_id": c.id, "items": items, "count": items.len()}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "okf_graph",
+                title: "Graph",
+                description: "The bundle graph (OKF §6.4): nodes, directed edges with their kinds (link, source, computation, executor, attester, superseded-by), and statistics (isolated nodes, max backlinks, density).",
+                input_schema: obj(json!({"bundle": b()}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let g = graph::build(&b);
+                Ok(json!({"nodes": g.nodes, "edges": g.edges, "stats": g.stats()}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "okf_validate",
+                title: "Validate bundle",
+                description: "Validate against OKF v0.3 (or the declared okf_version). Every finding has a stable rule ID, severity, file path, line and, where available, a suggestion. Use after writing concepts; fix errors first.",
+                input_schema: obj(json!({"bundle": b(), "strict_citations": {"type": "boolean"}, "okf_version": {"type": "string", "enum": ["0.2", "0.3"]}, "aixf": {"type": "boolean", "description": "also run AI-XF checks"}, "path": {"type": "string", "description": "only findings for this file"}}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let opts = validate::Options { now: now(a)?, strict_citations: flag(a, "strict_citations"), spec_version: spec_arg(a) };
+                let mut r = validate::validate(&b, opts);
+                if flag(a, "aixf") {
+                    crate::ext_tools::aixf_checks(&b, opts, &mut r)?;
+                }
+                r.sort();
+                if let Some(p) = s(a, "path") {
+                    r.findings.retain(|f| f.path == p || f.concept_id == p);
+                }
+                Ok(json!({"valid": r.is_valid(), "spec_version": r.spec_version, "errors": r.errors, "warnings": r.warnings, "infos": r.infos, "findings": r.findings}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "okf_template",
+                title: "Concept template",
+                description: "A draft concept in Markdown for a type (Table, Playbook, Metric, Meeting Note, Attested Computation, or any other). Replace placeholders with verified facts.",
+                input_schema: obj(json!({"type": {"type": "string", "default": "Reference"}}), &[]),
+                read_only: true,
+            },
+            handler: |_tb, a| {
+                let t = s(a, "type").unwrap_or_else(|| "Reference".into());
+                let md = authoring::template(&t).map_err(|e| OkfError::usage(e.to_string()))?;
+                Ok(json!({"type": t, "markdown": md}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "okf_schema",
+                title: "Authoring schema and rules",
+                description: "OKF v0.3 authoring conventions (fields, timestamps, actors, citations, Attested Computation contract) and the validation rule catalog with severities and suggestions.",
+                input_schema: obj(json!({"topic": {"type": "string", "enum": ["concept", "rules"], "default": "concept"}}), &[]),
+                read_only: true,
+            },
+            handler: |_tb, a| match s(a, "topic").as_deref() {
+                Some("rules") => Ok(json!({"rules": rules::catalog(SpecVersion::V03)})),
+                _ => Ok(authoring::concept_schema()),
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "okf_write_concept",
+                title: "Write concept",
+                description: "Create or replace a concept file from full Markdown (frontmatter + body), then validate that file. Refuses reserved names and paths outside the bundle. Prefer memory_* tools for agent memories.",
+                input_schema: obj(json!({"bundle": b(), "path": {"type": "string", "description": "bundle-relative path ending in .md"}, "markdown": {"type": "string"}, "overwrite": {"type": "boolean", "default": false}}), &["path", "markdown"]),
+                read_only: false,
+            },
+            handler: |tb, a| {
+                let root = tb.bundle_path(a)?;
+                let path = req(a, "path")?;
+                let md = req(a, "markdown")?;
+                let norm = rusalka_okf::paths::normalize(path.trim_start_matches('/')).filter(|p| p.ends_with(".md") && !p.split('/').any(|seg| seg.starts_with('.'))).ok_or_else(|| OkfError::usage(format!("invalid concept path {path:?}")))?;
+                let name = norm.rsplit('/').next().unwrap_or(&norm).to_lowercase();
+                if rusalka_okf::bundle::RESERVED.contains(&name.as_str()) {
+                    return Err(OkfError::usage(format!("{name} is reserved (OKF §3.1)")));
+                }
+                rusalka_okf::bundle::parse_concept(&norm, &md).map_err(|e| OkfError::validation(format!("not a concept: {}", serde_json::to_string(&e).unwrap_or_default())))?;
+                let full = root.join(&norm);
+                if full.exists() && !flag(a, "overwrite") {
+                    return Err(OkfError::validation(format!("{norm} exists; pass overwrite: true to replace it")));
+                }
+                rusalka_okf::fs::write_file(&root, &norm, &md).map_err(|e| OkfError::io(e.to_string()))?;
+                let b = rusalka_okf::fs::load(&root).map_err(|e| OkfError::io(e.to_string()))?;
+                let mut r = validate::validate(&b, validate::Options::at(now(a)?));
+                r.findings.retain(|f| f.path == norm);
+                Ok(json!({"written": norm, "findings": r.findings}))
+            },
+        },
+    ]
+}

@@ -1,0 +1,13 @@
+//! # rusalka-mcp
+//!
+//! A Model Context Protocol server for OKF bundles. [`tools::Toolbox`] is a
+//! transport-agnostic registry (JSON in, JSON out); [`server`] serves it over
+//! stdio with the official `rmcp` SDK.
+#![warn(missing_docs)]
+
+mod ext_tools;
+pub mod server;
+pub mod tools;
+
+pub use server::{serve_stdio, OkfServer};
+pub use tools::{Config, ToolSpec, Toolbox};

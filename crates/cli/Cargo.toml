@@ -19,6 +19,8 @@ rusalka-okf = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
+rusalka-mcp.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
