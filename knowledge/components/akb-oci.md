@@ -39,6 +39,8 @@ links:
   identical content gives the same manifest digest.
 - Parse `registry/repo:tag@digest` and federation-style `ai-xf://namespace:tag` references.
 - Push and pull with Basic or Bearer auth, verify every digest, unpack safely.
+- sha512 digests by default for bundles; attach and discover referrers, with the referrers-tag
+  fallback; build and verify akb validation reports.
 
 ## Related
 

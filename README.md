@@ -111,12 +111,13 @@ These conventions come from okfcli:
 | `akb list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph |
 | `akb aixf level\|validate\|canon\|hash\|resolve\|federation\|contradictions\|vocab\|stats` | AI-XF |
 | `akb linkml schema\|classes\|validate` | LinkML schemas, generators, validation |
-| `akb rdf export`, `akb sparql`, `akb shacl` | RDF, SPARQL (`--engine oxigraph\|grafeo`), SHACL |
+| `akb rdf export [--format turtle\|ntriples\|jsonld]`, `akb sparql`, `akb shacl` | RDF and JSON-LD (extension keys under `okfx:`), SPARQL (`--engine oxigraph\|grafeo`), SHACL |
 | `akb ontology list\|import\|remove\|show\|terms\|map\|unmap\|suggest\|check\|export\|diff` | Ontology management |
 | `akb memory init\|remember\|recall\|get\|update\|verify\|link\|contradict\|resolve\|forget\|context\|stats\|install` | Agent memory |
 | `akb mcp [--bundle B] [--memory M] [--read-only]` | MCP server on stdio |
-| `akb push <bundle> <ref>` / `akb pull <ref> <dir>` | OCI push/pull of bundles (`host/repo:tag[@digest]` or `ai-xf://namespace:tag`) |
-| `akb federation pull <federation.ai-xf.yaml\|URL>` | Pull every `source: oci` bundle of a federation, verifying digests, for offline resolution |
+| `akb push <bundle> <ref> [--attach-report]` / `akb pull <ref> <dir> [--force]` | OCI push/pull of bundles with sha512 digests (`host/repo:tag[@digest]` or `ai-xf://namespace:tag`); `--force` mirrors exactly |
+| `akb attach <ref> --artifact-type T <file>…` / `akb discover <ref>` | OCI referrers (reports, signatures, SBOMs), with referrers-tag fallback |
+| `akb federation pull <federation.ai-xf.yaml\|URL> [--require-report]` | Pull every `source: oci` bundle of a federation, verifying digests (and optionally validation reports), for offline resolution |
 | `akb get ai-xf://<ns>/<id> --registry URL` | Fetch a concept from an akb-server federation |
 
 ## OKF v0.3 behaviour (and where it differs from okfcli)
@@ -145,19 +146,34 @@ All four upstream reference bundles (acme_retail, crypto_bitcoin, ga4, stackover
 akb-server --storage ./registry --public-url http://localhost:5000      # listens on 127.0.0.1:5000
 
 export AKB_REGISTRY=localhost:5000
-akb push knowledge ai-xf://akb:0.1.0 --insecure      # → localhost:5000/kb/akb:0.1.0@sha256:…
+akb push knowledge ai-xf://akb:0.1.0 --insecure --attach-report   # → localhost:5000/kb/akb:0.1.0@sha512:…
 akb pull ai-xf://akb:0.1.0 ./copy --insecure         # digest-verified, byte-identical files
 
 curl localhost:5000/akb/v1/federation > federation.ai-xf.yaml
 akb federation pull federation.ai-xf.yaml --insecure # pulls every source: oci entry into .akb/oci/
 akb aixf resolve federation.ai-xf.yaml --from akb orders-table   # offline, §9.2 order + warnings
 akb get ai-xf://akb/trust-tier --registry http://localhost:5000
+akb discover ai-xf://akb:0.1.0 --insecure            # referrers: validation reports, signatures, SBOMs
+akb federation pull federation.ai-xf.yaml --insecure --require-report --max-errors 0
+curl -H 'Accept: application/ld+json' localhost:5000/akb/v1/concepts/akb/trust-tier
 ```
 
 **Bundles as OCI artifacts** (AI-XF Appendix C):
 - **Layout:** `artifactType: application/vnd.ai-xf.bundle.v1`, the empty config, and one deterministic `application/vnd.ai-xf.bundle.layer.v1+tar+gzip` layer (sorted entries, mtime 0, uid/gid 0).
 - **Annotations:** title, namespace, `ai-xf`/`okf_version`, bundle version, and `org.opencontainers.image.created` pinned to the bundle's `generated` timestamp. Re-pushing identical content therefore gives the same digest.
 - **Federation-style references:** `ai-xf://<namespace>[:tag|@digest]` maps to `<registry>/kb/<namespace>`. Both the registry (`AKB_REGISTRY`) and the prefix (`--repo-prefix`) are configurable.
+- **sha512 digests:** `akb push` addresses the layer, config and manifest by `sha512:` digest by default. akb-server requires sha512 for AI-XF bundles (`--bundle-digest sha512`, the default; `any` to accept sha256), while generic OCI artifacts can still use sha256. Federation manifests pin bundles by `sha512:`, and the pull cache lives in `.akb/oci/sha512/`. `akb push --digest-algorithm sha256` is there for registries that lack sha512. The AI-XF canonical content hash remains `sha256:`, as the AI-XF spec requires.
+
+**Referrers** (OCI v1.1):
+- **Commands:** `akb attach <ref> --artifact-type T <file>…` and `akb discover <ref> [--artifact-type T]`. When a registry lacks the referrers API, both fall back to the referrers tag schema (`<alg>-<hex>` index tags).
+- **Validation reports:** `akb push --attach-report`, or `akb-server --attach-reports`, stores an `application/vnd.akb.validation-report.v1+json` referrer holding the OKF, AI-XF, LinkML and SHACL findings and the AI-XF level. The report is evaluated at the bundle's `generated` timestamp, so the same bundle always gives the same report.
+- **Gating:** `akb federation pull --require-report [--max-errors N] [--min-level N]` refuses bundles without a passing, digest-verified report.
+
+**JSON-LD and schemas:**
+- `/akb/v1/concepts/<ns>/<id>` and `/akb/v1/bundles/<ns>` return `application/ld+json` when `Accept` asks for it. `@type` includes the ontology-mapped classes, e.g. `schema:SoftwareSourceCode`.
+- `/akb/v1/schemas/{okf,aixf}` serves the LinkML YAML, with suffix variants `.jsonld` (`@context`), `.json` (JSON Schema) and `.shacl.ttl`.
+- The CLI has the same: `akb show --format jsonld`, `akb rdf export --format jsonld` and `akb linkml schema --format jsonld-context`.
+- JSON-LD output round-trips to exactly the same triples as Turtle.
 
 **Routes:**
 
@@ -169,23 +185,35 @@ akb get ai-xf://akb/trust-tier --registry http://localhost:5000
 | `/akb/v1/resolve?from=&ref=` | resolution in the exact §9.2 order, with the explain trace |
 | `/akb/v1/concepts/<ns>/<id>` | the `ai-xf://ns/id` concept (frontmatter verbatim) with OCI provenance (§9.8) |
 | `/akb/v1/search?q=&namespace=` | BM25 across bundles; hits carry `namespace`, `id`, `ref` (§9.7) |
+| `/akb/v1/schemas/{okf,aixf}[.jsonld\|.json\|.shacl.ttl]` | LinkML schema, JSON-LD context, JSON Schema, SHACL shapes |
+| `/akb/v1/token` | Docker/oras token exchange, scoped per repository |
 | `/metrics`, `/healthz`, `/readyz` | Prometheus metrics and probes |
 
 **Push-time policy** for AI-XF bundles:
 - `--namespace-policy match` (the default) requires `kb/<ns>` to declare namespace `<ns>`.
 - `--require-level N` and `--reject-invalid` gate pushes on conformance and validation.
-- `--token` (or `AKB_SERVER_TOKENS`) protects writes. `--private` also protects reads.
+- `--bundle-digest sha512|any` sets the digest policy for AI-XF bundles.
+- Push tokens:
+  - `--token` (or `AKB_SERVER_TOKENS`) protects writes.
+  - Scoped tokens come from `--tokens-file`, or `--tokens-json`/`AKB_SERVER_TOKENS_JSON`, as `[{token, push: [patterns], pull: [patterns]}]`. The token flow issues tokens limited to the requested scopes.
+  - `--private` also protects reads.
 - `--read-only` refuses all writes.
 
 **Operations:**
 - Built on tokio and axum.
 - tracing with `--log-format json|pretty`.
 - OpenTelemetry traces over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` (or `--otlp-endpoint`) is set.
-- Prometheus metrics, graceful shutdown, and filesystem (`--storage`) or in-memory (`--memory`) storage.
+- Prometheus metrics (optionally behind `--metrics-token`), graceful shutdown.
+- **Storage:** filesystem (`--storage <dir>`), in-memory (`--memory`), or S3-compatible object storage (`--storage s3://bucket[/prefix]` or `r2://bucket[/prefix]` for Cloudflare R2, via `object_store`).
+- **Garbage collection:** `akb-server gc [--dry-run] [--grace 1h]`, or periodically with `--gc-interval`. A grace period protects blobs uploaded but not yet referenced by a manifest. Abandoned upload sessions expire after `--upload-ttl` (default 24h).
+- **Content negotiation:** `Accept` is honoured for manifests; a stored type the client won't accept returns 404 `MANIFEST_UNKNOWN`.
+- **Proxies:** `--trust-forwarded-headers` derives public URLs from `X-Forwarded-*` behind a proxy such as the Cloudflare Worker.
+
+**Deploying:** see [docs/DEPLOY-CLOUDFLARE.md](docs/DEPLOY-CLOUDFLARE.md) for Cloudflare Containers with R2 storage. It covers the Dockerfile, the Worker, wrangler config, a secrets-gated deploy workflow, and `scripts/smoke-test.sh` for checking any deployment.
 
 **Compliance:**
-- `scripts/oci-conformance.sh` runs the official distribution-spec conformance suite: pull, push, content discovery and content management all pass.
-- `scripts/oras-interop.sh` checks push and pull in both directions with `oras`.
+- `scripts/oci-conformance.sh` runs the official distribution-spec conformance suite: pull, push, content discovery and content management all pass, including sha512 digests. It runs against filesystem storage, and against S3 with `AKB_CONFORMANCE_STORAGE=s3` using `scripts/s3-emulator.sh` (moto).
+- `scripts/oras-interop.sh` checks push, pull, copy, attach and discover in both directions with `oras`, including referrers-tag mode.
 - Both run in CI.
 
 ## MCP server

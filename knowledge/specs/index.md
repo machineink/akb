@@ -3,6 +3,7 @@ Directory: `specs/`
 # Specification
 
 * [AI-XF v0.6.2](ai-xf-v0-6-2.md) - AI eXchange Format: a strict superset of OKF v0.3 adding stable ids, typed links, contradictions, federation and a canonical form.
+* [JSON-LD 1.1](json-ld-1-1.md) - The W3C JSON-based serialisation of Linked Data, used for concept and bundle documents and the generated @context.
 * [LinkML](linkml.md) - The Linked Data Modeling Language, used for the OKF and AI-XF frontmatter schemas.
 * [Model Context Protocol](mcp.md) - The protocol agents use to call tools; akb mcp serves OKF, memory, RDF and ontology tools over stdio.
 * [OCI Distribution Specification v1.1](oci-distribution-v1-1.md) - The HTTP API for pushing and pulling content-addressed artifacts to and from registries.

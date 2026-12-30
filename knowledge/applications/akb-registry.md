@@ -18,6 +18,10 @@ links:
     to: oci-distribution-v1-1
     by: pi-agent/claude-opus-5-5
     at: 2026-12-30T00:00:00Z
+  - rel: depends-on
+    to: cloudflare-r2
+    by: pi-agent/claude-opus-5-5
+    at: 2026-12-30T00:00:00Z
 ---
 
 # Endpoints
@@ -40,3 +44,4 @@ Pushes to `kb/<namespace>` must declare that namespace in their manifest; `--req
 
 - part-of: [akb-server](../components/akb-server.md)
 - derived-from: [OCI Distribution Specification v1.1](../specs/oci-distribution-v1-1.md)
+- depends-on: [Cloudflare R2](../platforms/cloudflare-r2.md)

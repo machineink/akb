@@ -22,7 +22,7 @@
     {
       "name": "Design Decision",
       "definition": "A Claim in Schema.org represents a specific, factually-oriented claim that could be the itemReviewed in a ClaimReview.",
-      "count": 6,
+      "count": 7,
       "class": "schema:Claim"
     },
     {
@@ -32,9 +32,15 @@
       "class": "schema:Organization"
     },
     {
+      "name": "Platform",
+      "definition": "A service provided by an organization, e.g. delivery service, print services, etc.",
+      "count": 2,
+      "class": "schema:Service"
+    },
+    {
       "name": "Playbook",
       "definition": "Instructions that explain how to achieve a result by performing a sequence of steps.",
-      "count": 7,
+      "count": 8,
       "class": "schema:HowTo"
     },
     {
@@ -46,13 +52,13 @@
     {
       "name": "Specification",
       "definition": "A reference point against which other things can be evaluated or compared.",
-      "count": 10,
+      "count": 11,
       "class": "dcterms:Standard"
     },
     {
       "name": "Term",
       "definition": "An idea or notion; a unit of thought.",
-      "count": 8,
+      "count": 11,
       "class": "skos:Concept"
     }
   ]

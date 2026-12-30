@@ -43,6 +43,10 @@ links:
   repository, and apply the conformance-level policy.
 - Federation API under `/akb/v1/`: the federation manifest, §9.2 resolution,
   `ai-xf://namespace/id` concepts with provenance, and federated search.
+- Storage on the filesystem, in memory, or S3-compatible object storage including Cloudflare R2;
+  mark-and-sweep GC with a grace period; upload-session expiry.
+- Scoped push and pull tokens (file or inline JSON), the sha512 policy for bundles,
+  validation-report referrers on push, JSON-LD responses and schema endpoints.
 - tokio and axum; tracing with JSON logs, OpenTelemetry OTLP traces, Prometheus metrics at
   `/metrics`, health probes and graceful shutdown.
 

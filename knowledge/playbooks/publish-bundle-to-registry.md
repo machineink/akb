@@ -25,8 +25,10 @@ links:
    (any OCI registry works for push and pull; the federation API needs akb-server).
 2. `akb push ./bundle ai-xf://<namespace>:<version>` with `AKB_REGISTRY=kb.example.com`
    (or a full `host/kb/<namespace>:<version>` reference). It prints the manifest digest.
-3. Consumers pin the digest: `akb pull host/kb/<namespace>@sha256:... ./dir`.
-4. Optional: sign the digest with cosign; consumers verify by digest, not by tag.
+3. Consumers pin the digest: `akb pull host/kb/<namespace>@sha512:... ./dir`.
+4. Attach evidence: `akb push ... --attach-report` stores a validation report referrer;
+   `akb discover` lists it and `akb federation pull --require-report` enforces it.
+5. Optional: sign the digest with cosign; consumers verify by digest, not by tag.
 
 ## Related
 

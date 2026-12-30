@@ -60,7 +60,24 @@ akb federation pull ──► .akb/oci/sha256/<hex>/ ──► Federation::load 
 
 - **`akb-server` is a standard OCI registry first.** The AI-XF layer runs only for manifests whose `artifactType` is `application/vnd.ai-xf.bundle.v1`; every other artifact is stored and served as-is.
 - **Federations pin by digest.** The federation manifest names each bundle by `ref` *and* manifest `digest`, and `akb federation pull` refuses content whose digest differs. Tags are mutable; digests are not (AI-XF E6).
+- **Digests:** sha512 for akb bundles, sha256 for everything else. `akb-oci` computes every digest with a selectable algorithm; akb bundles default to sha512 for the layer, config and manifest, and akb-server's `--bundle-digest` policy enforces it only for `artifactType: application/vnd.ai-xf.bundle.v1`. So generic OCI clients and the conformance suite keep working with sha256.
+- **Referrers carry evidence about a bundle.** Validation reports (`application/vnd.akb.validation-report.v1+json`), signatures and SBOMs are OCI artifacts whose `subject` is the bundle manifest. Discovery uses the v1.1 referrers API, or the referrers tag schema on registries without it. `akb federation pull --require-report` turns that evidence into a gate.
+- **Storage is a trait.** It has filesystem, in-memory and S3-compatible (`object_store`; Cloudflare R2 via `r2://`) backends. All three pass the same storage test suite and the full conformance suite. GC is mark-and-sweep over every manifest, including referrers and index children, with a grace period for blobs not yet referenced.
 - **Resolution is the same code everywhere.** The server's `/akb/v1/resolve`, the offline `akb aixf resolve` and the library all call `akb_aixf::federation::Federation::resolve`.
+
+## RDF, JSON-LD and schemas
+
+- **One projection, several surfaces.** `akb-rdf` projects a bundle once, using the LinkML schema for frontmatter, `okf:linksTo` sub-properties for graph edges and `aixfrel:` for typed links. Extension keys (`x-*`, at any nesting level) become `okfx:` properties (`https://w3id.org/okf/ext#<percent-encoded key>`). Turtle, N-Triples, JSON-LD, SPARQL and SHACL all read that same projection.
+- **The JSON-LD `@context` is generated from LinkML.** Terms are scoped to each class, because keys such as `type` mean different things per class. Tests require the JSON-LD output to parse (oxjsonld) to a graph isomorphic to the Turtle output.
+- **Ontology mappings add classes.** `.okf/ontology.yaml` mappings add `rdf:type` and JSON-LD `@type` values such as `schema:SoftwareSourceCode` to the projection, the CLI's `show --format jsonld` and the server's `application/ld+json` responses.
+
+## Deployment
+
+`docs/DEPLOY-CLOUDFLARE.md` runs akb-server as a Cloudflare Container:
+
+- **Layout:** a routing Worker fronts a single Durable Object container instance, with R2 as storage.
+- **Configuration:** passed only through environment variables, including scoped tokens as `AKB_SERVER_TOKENS_JSON`.
+- **Delivery:** the deploy workflow runs only when Cloudflare secrets exist, and `scripts/smoke-test.sh` verifies any deployment end to end.
 
 ## Data flow: `akb validate --aixf --linkml okf --shacl`
 

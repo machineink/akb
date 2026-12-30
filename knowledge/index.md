@@ -13,9 +13,10 @@ What akb is and how it is built: the specifications it implements, its crates an
 * [applications/](applications/) - 3 concepts
 * [components/](components/) - 11 concepts
 * [computations/](computations/) - 1 concept
-* [concepts/](concepts/) - 8 concepts
+* [concepts/](concepts/) - 11 concepts
 * [datasets/](datasets/) - 3 concepts
-* [decisions/](decisions/) - 6 concepts
+* [decisions/](decisions/) - 7 concepts
 * [organizations/](organizations/) - 1 concept
-* [playbooks/](playbooks/) - 7 concepts
-* [specs/](specs/) - 10 concepts
+* [platforms/](platforms/) - 2 concepts
+* [playbooks/](playbooks/) - 8 concepts
+* [specs/](specs/) - 11 concepts

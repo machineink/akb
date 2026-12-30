@@ -47,6 +47,7 @@ type_map:
   Dataset: dcat:Dataset
   Design Decision: schema:Claim
   Organization: schema:Organization
+  Platform: schema:Service
   Playbook: schema:HowTo
   Software Component: schema:SoftwareSourceCode
   Specification: dcterms:Standard

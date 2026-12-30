@@ -32,7 +32,7 @@ q init "$K" \
   --description "What akb is and how it is built: the specifications it implements, its crates and applications, test data, terms, design decisions and playbooks. Use it to learn or change akb." \
   --license Apache-2.0 \
   --dir organizations --dir specs --dir components --dir applications --dir datasets \
-  --dir concepts --dir decisions --dir playbooks --dir computations \
+  --dir concepts --dir decisions --dir playbooks --dir computations --dir platforms \
   --log --aixf akb --bundle-version 0.1.0
 
 # --- organizations ----------------------------------------------------------
@@ -151,6 +151,33 @@ new specs/oci-image-v1-1.md --type Specification --title "OCI Image Format Speci
 A bundle is an artifact manifest with \`artifactType: application/vnd.ai-xf.bundle.v1\`, the empty
 config descriptor and one \`application/vnd.ai-xf.bundle.layer.v1+tar+gzip\` layer."
 
+new specs/json-ld-1-1.md --type Specification --title "JSON-LD 1.1" \
+  --description "The W3C JSON-based serialisation of Linked Data, used for concept and bundle documents and the generated @context." \
+  --tag rdf --tag spec --resource https://www.w3.org/TR/json-ld11/ \
+  --body "# Use in akb
+
+The \`@context\` is generated from the LinkML schemas with class-scoped terms. \`akb show --format
+jsonld\`, \`akb rdf export --format jsonld\` and akb-server's \`application/ld+json\` responses use
+it, and the output parses to the same triples as the Turtle projection."
+
+new platforms/cloudflare-containers.md --type Platform --title "Cloudflare Containers" \
+  --description "Cloudflare's container runtime, driven by a Durable Object from a Worker; akb-server's deployment target." \
+  --tag cloudflare --tag deployment --resource https://developers.cloudflare.com/containers/ \
+  --body "# Use in akb
+
+A routing Worker forwards every request to one named Durable Object, which starts the akb-server
+image (linux/amd64) with configuration passed as environment variables. Disk is ephemeral, so all
+registry state lives in R2."
+
+new platforms/cloudflare-r2.md --type Platform --title "Cloudflare R2" \
+  --description "S3-compatible object storage without egress fees; akb-server's storage backend on Cloudflare (r2://bucket)." \
+  --tag cloudflare --tag storage --resource https://developers.cloudflare.com/r2/ \
+  --body "# Use in akb
+
+\`akb-server --storage r2://<bucket>[/<prefix>]\` stores blobs, manifests, tags, referrers and
+upload sessions through the S3 API (equal-size multipart parts). The same backend runs against any
+S3-compatible service and passes the OCI conformance suite against an emulator."
+
 # --- components (crates) ----------------------------------------------------
 new components/akb-okf.md --type "Software Component" --title "akb-okf" \
   --description "Core OKF crate: YAML 1.2 reader, bundle discovery, link resolution, trust and freshness, validation rules, graph, search and index generation." \
@@ -243,7 +270,9 @@ new components/akb-oci.md --type "Software Component" --title "akb-oci" \
   \`org.opencontainers.image.created\` pinned to the bundle's \`generated\` so re-pushing
   identical content gives the same manifest digest.
 - Parse \`registry/repo:tag@digest\` and federation-style \`ai-xf://namespace:tag\` references.
-- Push and pull with Basic or Bearer auth, verify every digest, unpack safely."
+- Push and pull with Basic or Bearer auth, verify every digest, unpack safely.
+- sha512 digests by default for bundles; attach and discover referrers, with the referrers-tag
+  fallback; build and verify akb validation reports."
 
 new components/akb-server.md --type "Software Component" --title "akb-server" \
   --description "The akb-server binary (bins/akb-server): an OCI Distribution v1.1 registry that also serves the bundles it holds as an AI-XF federation." \
@@ -259,6 +288,10 @@ new components/akb-server.md --type "Software Component" --title "akb-server" \
   repository, and apply the conformance-level policy.
 - Federation API under \`/akb/v1/\`: the federation manifest, §9.2 resolution,
   \`ai-xf://namespace/id\` concepts with provenance, and federated search.
+- Storage on the filesystem, in memory, or S3-compatible object storage including Cloudflare R2;
+  mark-and-sweep GC with a grace period; upload-session expiry.
+- Scoped push and pull tokens (file or inline JSON), the sha512 policy for bundles,
+  validation-report referrers on push, JSON-LD responses and schema endpoints.
 - tokio and axum; tracing with JSON logs, OpenTelemetry OTLP traces, Prometheus metrics at
   \`/metrics\`, health probes and graceful shutdown."
 
@@ -307,7 +340,7 @@ new applications/akb-mcp-server.md --type Application --title "akb MCP server" \
 new applications/akb-registry.md --type Application --title "akb registry" \
   --description "A running akb-server: push and pull bundles with any OCI client, and query them as one AI-XF federation." \
   --tag oci --tag federation \
-  --link part-of:akb-server --link derived-from:oci-distribution-v1-1 \
+  --link part-of:akb-server --link derived-from:oci-distribution-v1-1 --link depends-on:cloudflare-r2 \
   --body "# Endpoints
 
 | Route | Purpose |
@@ -410,6 +443,33 @@ new concepts/oci-artifact.md --type Term --title "OCI artifact" \
 A tag can be moved; a digest cannot. A federation records each bundle's \`ref\` and manifest
 \`digest\`, so a consumer gets exactly the content the federation names (AI-XF §9.5)."
 
+new concepts/sha512-digest.md --type Term --title "sha512 digest" \
+  --description "The content address akb uses for bundle artifacts: sha512 over the exact bytes of a layer, config or manifest." \
+  --tag glossary --tag oci --link describes:oci-image-v1-1 --link relates-to:oci-artifact \
+  --body "# Definition
+
+Written \`sha512:<128 hex>\`. akb push addresses every part of a bundle artifact with it, akb-server
+requires it for AI-XF bundles by default, and federation manifests pin bundles by it. Distinct from
+the AI-XF canonical content hash (\`sha256:\`), which identifies one concept's canonical text."
+
+new concepts/referrer.md --type Term --title "Referrer" \
+  --description "An OCI artifact whose subject field names another manifest, such as a validation report, signature or SBOM about a bundle." \
+  --tag glossary --tag oci --link describes:oci-distribution-v1-1 --link relates-to:oci-artifact \
+  --body "# Definition
+
+Registries list referrers through \`GET /v2/<name>/referrers/<digest>\`; registries without that API
+use an index tag named after the subject digest. akb attaches validation reports
+(\`application/vnd.akb.validation-report.v1+json\`) as referrers, and consumers can require them."
+
+new concepts/jsonld-context.md --type Term --title "JSON-LD context" \
+  --description "The @context that maps frontmatter keys to the OKF, AI-XF and extension IRIs, generated from the LinkML schemas." \
+  --tag glossary --tag rdf --link describes:json-ld-1-1 --link derived-from:linkml \
+  --body "# Definition
+
+Served at \`/akb/v1/schemas/okf.jsonld\` and \`/akb/v1/schemas/aixf.jsonld\`, and printed by
+\`akb linkml schema --format jsonld-context\`. Terms are scoped to each class; unknown keys fall back
+to the \`okfx:\` extension namespace."
+
 new concepts/knowledge-bundle.md --type Term --title "Knowledge bundle" \
   --description "A self-contained directory of OKF concepts, reserved files and assets: the unit of distribution." \
   --tag glossary --link describes:okf-v0-3 --link relates-to:concept \
@@ -491,6 +551,22 @@ federation manifest it serves names each bundle by \`ref\` and \`digest\` (§9.5
 - Any OCI client (oras, crane, regctl) can push and pull bundles.
 - \`akb federation pull\` verifies digests and works offline afterwards."
 
+new decisions/sha512-for-akb-bundles.md --type "Design Decision" \
+  --title "akb bundle artifacts are addressed by sha512" \
+  --description "akb push uses sha512 digests for bundle layers, configs and manifests, and akb-server requires them for AI-XF bundles by default." \
+  --tag decision --tag oci \
+  --link relates-to:akb-oci --link relates-to:akb-server --link supports:sha512-digest \
+  --body "# Decision
+
+Bundles are long-lived knowledge pinned by digest in federation manifests, so akb uses the
+stronger digest for them. The policy applies only to AI-XF bundle artifacts
+(\`--bundle-digest sha512\`); other OCI artifacts keep sha256, so akb-server stays an ordinary,
+fully conformant registry. \`akb push --digest-algorithm sha256\` covers registries without sha512.
+
+# Not changed
+
+The AI-XF canonical content hash stays \`sha256:\`, because it is normative in the AI-XF spec."
+
 # --- playbooks --------------------------------------------------------------
 new playbooks/validate-in-ci.md --type Playbook --title "Validate a bundle in CI" \
   --description "Fail pull requests on OKF errors and upload findings to GitHub code scanning." \
@@ -541,8 +617,10 @@ new playbooks/publish-bundle-to-registry.md --type Playbook --title "Publish a b
    (any OCI registry works for push and pull; the federation API needs akb-server).
 2. `akb push ./bundle ai-xf://<namespace>:<version>` with `AKB_REGISTRY=kb.example.com`
    (or a full `host/kb/<namespace>:<version>` reference). It prints the manifest digest.
-3. Consumers pin the digest: `akb pull host/kb/<namespace>@sha256:... ./dir`.
-4. Optional: sign the digest with cosign; consumers verify by digest, not by tag.'
+3. Consumers pin the digest: `akb pull host/kb/<namespace>@sha512:... ./dir`.
+4. Attach evidence: `akb push ... --attach-report` stores a validation report referrer;
+   `akb discover` lists it and `akb federation pull --require-report` enforces it.
+5. Optional: sign the digest with cosign; consumers verify by digest, not by tag.'
 
 new playbooks/federate-bundles-from-a-registry.md --type Playbook --title "Federate bundles from a registry" \
   --description "Pull every bundle a registry holds as one AI-XF federation and resolve references offline." \
@@ -557,6 +635,23 @@ new playbooks/federate-bundles-from-a-registry.md --type Playbook --title "Feder
    warning whenever a reference crosses a bundle boundary unqualified.
 4. Online alternatives: `akb get ai-xf://<ns>/<id> --registry https://kb.example.com`, or
    `/akb/v1/search?q=` for federated search.'
+
+new playbooks/deploy-to-cloudflare.md --type Playbook --title "Deploy akb-server to Cloudflare" \
+  --description "Run akb-server as a Cloudflare Container with R2 storage, then verify it with the smoke test." \
+  --tag deployment --tag cloudflare \
+  --link references:akb-registry --link references:cloudflare-containers --link references:cloudflare-r2 \
+  --body '# Steps
+
+1. Create an R2 bucket and an R2 API token with Object Read & Write on that bucket.
+2. In `deploy/cloudflare`: `npm ci`, then set secrets with `wrangler secret put` for
+   `AKB_SERVER_S3_ACCESS_KEY_ID`, `AKB_SERVER_S3_SECRET_ACCESS_KEY` and the push tokens
+   (`AKB_SERVER_TOKENS` or scoped `AKB_SERVER_TOKENS_JSON`).
+3. Set `AKB_SERVER_STORAGE=r2://<bucket>`, `AKB_SERVER_R2_ACCOUNT_ID` and `AKB_SERVER_PUBLIC_URL`
+   in `wrangler.jsonc`, then `npx wrangler deploy` (builds the linux/amd64 image).
+4. Verify: `scripts/smoke-test.sh https://<host> <token>` pushes, pulls, federates, checks sha512
+   digests, report referrers and JSON-LD.
+5. Or let CI do it: add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets and run
+   the `deploy-cloudflare` workflow. See docs/DEPLOY-CLOUDFLARE.md.'
 
 new playbooks/rebuild-this-bundle.md --type Playbook --title "Rebuild this knowledge bundle" \
   --description "Regenerate knowledge/ from scripts/build-knowledge.sh and confirm it reaches AI-XF Level 3 with full ontology coverage." \
@@ -625,6 +720,7 @@ q ontology map "$K" "Term" skos:Concept
 q ontology map "$K" "Design Decision" schema:Claim
 q ontology map "$K" "Playbook" schema:HowTo
 q ontology map "$K" "Attested Computation" okf:AttestedComputation
+q ontology map "$K" "Platform" schema:Service
 
 mkdir -p "$K/ontology"
 "$AKB" ontology export "$K" --format owl > "$K/ontology/akb-types.owl.ttl"

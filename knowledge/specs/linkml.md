@@ -14,6 +14,6 @@ generated:
 
 # Use in akb
 
-`schemas/okf.linkml.yaml` and `schemas/aixf.linkml.yaml` are the single source of the
+`crates/linkml/schemas/okf.linkml.yaml` and `crates/linkml/schemas/aixf.linkml.yaml` are the single source of the
 frontmatter model. JSON Schema, SHACL shapes, OWL, Markdown docs and the RDF projection are
 generated from them.

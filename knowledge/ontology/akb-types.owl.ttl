@@ -29,7 +29,7 @@ bundle:type\/Dataset a owl:Class ;
 	rdfs:subClassOf dcat:Dataset .
 bundle:type\/Design\%20Decision a owl:Class ;
 	rdfs:label "Design Decision" ;
-	rdfs:comment "OKF type `Design Decision` (6 concepts)" ;
+	rdfs:comment "OKF type `Design Decision` (7 concepts)" ;
 	rdfs:isDefinedBy bundle:ontology ;
 	rdfs:subClassOf schema:Claim .
 bundle:type\/Organization a owl:Class ;
@@ -37,9 +37,14 @@ bundle:type\/Organization a owl:Class ;
 	rdfs:comment "OKF type `Organization` (1 concepts)" ;
 	rdfs:isDefinedBy bundle:ontology ;
 	rdfs:subClassOf schema:Organization .
+bundle:type\/Platform a owl:Class ;
+	rdfs:label "Platform" ;
+	rdfs:comment "OKF type `Platform` (2 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf schema:Service .
 bundle:type\/Playbook a owl:Class ;
 	rdfs:label "Playbook" ;
-	rdfs:comment "OKF type `Playbook` (7 concepts)" ;
+	rdfs:comment "OKF type `Playbook` (8 concepts)" ;
 	rdfs:isDefinedBy bundle:ontology ;
 	rdfs:subClassOf schema:HowTo .
 bundle:type\/Software\%20Component a owl:Class ;
@@ -49,11 +54,11 @@ bundle:type\/Software\%20Component a owl:Class ;
 	rdfs:subClassOf schema:SoftwareSourceCode .
 bundle:type\/Specification a owl:Class ;
 	rdfs:label "Specification" ;
-	rdfs:comment "OKF type `Specification` (10 concepts)" ;
+	rdfs:comment "OKF type `Specification` (11 concepts)" ;
 	rdfs:isDefinedBy bundle:ontology ;
 	rdfs:subClassOf dcterms:Standard .
 bundle:type\/Term a owl:Class ;
 	rdfs:label "Term" ;
-	rdfs:comment "OKF type `Term` (8 concepts)" ;
+	rdfs:comment "OKF type `Term` (11 concepts)" ;
 	rdfs:isDefinedBy bundle:ontology ;
 	rdfs:subClassOf skos:Concept .
