@@ -6,9 +6,9 @@ name: release
 #
 # - Tag pushes (v<version>, matching the Cargo.toml workspace version) also create the GitHub
 #   Release and then publish: nuget.org when the NUGET_API_KEY secret is set, the Homebrew tap
-#   (machineink/homebrew-tap) when HOMEBREW_TAP_TOKEN is set, npm (@machineink/akb-wasm and
-#   @machineink/pi-akb-memory, which pi.dev/packages lists) when NPM_TOKEN is set. Without a
-#   secret that step is a notice and succeeds. GitHub Packages (the npm packages on
+#   (machineink/homebrew-tap) when HOMEBREW_TAP_TOKEN is set. Without a secret that step is a
+#   notice and succeeds. npm (@machineink/akb-wasm and @machineink/pi-akb-memory, which
+#   pi.dev/packages lists) uses trusted publishing (OIDC, `npm` environment), no secret. GitHub Packages (the npm packages on
 #   npm.pkg.github.com and the ghcr.io/machineink/akb and akb-server images) use the workflow
 #   token and always publish.
 # - Manual runs (workflow_dispatch) are dry runs: everything is built and tested and uploaded as
@@ -610,41 +610,37 @@ jobs:
           git push origin HEAD:main
 
   # npm: @machineink/akb-wasm and @machineink/pi-akb-memory (the `pi-package` keyword lists the
-  # latter on pi.dev/packages). Needs the NPM_TOKEN secret (an npm automation token with publish
-  # rights on the @machineink scope); publishes with provenance.
+  # latter on pi.dev/packages), by npm trusted publishing: no token. Each package trusts this
+  # workflow file (release.yml) in machineink/akb with the `npm` environment; npm exchanges the
+  # job's GitHub OIDC token for a short-lived publish token and adds provenance automatically.
+  # One-time setup: scripts/npm-trusted-publishing.sh (packaging/README.md).
   publish-npm:
     needs: [meta, release]
     if: needs.meta.outputs.publish == 'true'
     runs-on: ubuntu-24.04
+    environment:
+      name: npm
+      url: https://www.npmjs.com/org/machineink
     permissions:
       contents: read
       id-token: write
     env:
       VERSION: ${{ needs.meta.outputs.version }}
     steps:
-      - name: Gate on NPM_TOKEN
-        id: gate
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -n "$NPM_TOKEN" ]; then echo "enabled=true" >> "$GITHUB_OUTPUT"; else
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=npm publish skipped::Set the NPM_TOKEN repository secret to publish @machineink/akb-wasm and @machineink/pi-akb-memory to npm (packaging/README.md)."
-          fi
       - uses: actions/download-artifact@v8
-        if: steps.gate.outputs.enabled == 'true'
         with:
           name: release-assets
           path: assets
       - uses: actions/setup-node@v7
-        if: steps.gate.outputs.enabled == 'true'
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: npm publish --provenance
-        if: steps.gate.outputs.enabled == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          package-manager-cache: false
+      - name: npm 11.5.1 or later (trusted publishing)
+        run: |
+          npm install -g npm@^11.15.0
+          npm --version
+      - name: npm publish (OIDC trusted publishing, provenance)
         run: |
           tag=latest
           case "$VERSION" in *-*) tag=next ;; esac
@@ -652,6 +648,7 @@ jobs:
             name=$(tar -xzOf "$t" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).name')
             if npm view "$name@$VERSION" version > /dev/null 2>&1; then echo "::notice::$name@$VERSION is already published"; continue; fi
             npm publish "$t" --access public --provenance --tag "$tag"
+            echo "::notice title=npm::published $name@$VERSION (dist-tag $tag)"
           done
 
   # GitHub Packages (npm.pkg.github.com) with the workflow token: always publishes on a release.

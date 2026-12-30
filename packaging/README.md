@@ -218,10 +218,10 @@ The tag push runs `release.yml`:
 6. **release** creates the GitHub Release `v<version>` with every asset (versions with a
    `-suffix` are marked pre-release).
 7. **publish-nuget** pushes the packages to nuget.org, **publish-homebrew** commits
-   `Formula/akb.rb` as `akb <version>` to the tap, and **publish-npm** publishes
-   `@machineink/akb-wasm` and `@machineink/pi-akb-memory` to npm with provenance. Each runs only
-   when its secret is set; otherwise it prints a notice and succeeds, and it can be re-run from
-   the Actions UI after the secret is added.
+   `Formula/akb.rb` as `akb <version>` to the tap, each only when its secret is set
+   (otherwise a notice; re-run from the Actions UI after adding the secret).
+   **publish-npm** publishes `@machineink/akb-wasm` and `@machineink/pi-akb-memory` to npm by
+   trusted publishing (below), with provenance.
 8. **images** pushes the ghcr.io images, and **publish-github-packages** publishes both npm
    packages to GitHub Packages. Both use the workflow token (`packages: write`) and need no
    secret.
@@ -232,11 +232,37 @@ The tag push runs `release.yml`:
 |---|---|---|
 | `NUGET_API_KEY` | `dotnet nuget push` of `akb`, `akb.<rid>` and `Akb.Native` to nuget.org | nuget.org → API keys: scope *Push new packages and package versions*, glob `akb*` and `Akb.Native` |
 | `HOMEBREW_TAP_TOKEN` | the commit to machineink/homebrew-tap | a fine-grained personal access token with **Contents: read and write** on `machineink/homebrew-tap` only |
-| `NPM_TOKEN` | `npm publish` of `@machineink/akb-wasm` and `@machineink/pi-akb-memory` (and so the pi.dev listing) | npmjs.com → Access Tokens: a granular token with read and write on the `@machineink` scope (the scope's org must exist) |
 
 Add them under Settings → Secrets and variables → Actions of machineink/akb. The workflow itself
 only has `contents: read`, plus `contents: write` in the release job, `packages: write` in the
-images and GitHub Packages jobs, and `id-token: write` (npm provenance) in publish-npm.
+images and GitHub Packages jobs, and `id-token: write` (npm trusted publishing) in publish-npm.
+
+### npm trusted publishing
+
+The npm packages are published without a token. Each package on npmjs.com trusts
+`.github/workflows/release.yml` in `machineink/akb` with the GitHub environment `npm`. The
+publish-npm job runs in that environment with `id-token: write`, and npm (11.5.1 or later)
+exchanges the job's OIDC token for a short-lived publish token and attaches provenance.
+
+- **GitHub:** the `npm` environment exists and only allows deployments from `v*` tags, so
+  only release tags can publish. Add required reviewers to it for a manual approval step.
+- **npm, once:** a trusted publisher can only be attached to an existing package, and an
+  unused one expires after 2 days. Shortly before pushing the first release tag, an owner of
+  the `@machineink` org runs:
+
+  ```bash
+  npm install -g npm@^11.15.0
+  npm login
+  scripts/npm-trusted-publishing.sh            # --dry-run to preview
+  ```
+
+  It publishes a deprecated placeholder `0.0.0` of each package that does not exist yet, then
+  runs `npm trust github <pkg> --repo machineink/akb --file release.yml --env npm
+  --allow-publish`.
+- **After the first trusted publish:** on each package, Settings → Publishing access →
+  *Require two-factor authentication and disallow tokens*.
+- `package.json` `repository.url` must stay `git+https://github.com/machineink/akb.git`;
+  npm checks it against the workflow's repository.
 
 ### Dry runs
 

@@ -110,7 +110,7 @@ relevant and when none are, the budget, and session end.
 
 ## Release
 
-The akb release workflow publishes this package with the akb version: to npm (with
-provenance, when the `NPM_TOKEN` secret is set), which lists it on
+The akb release workflow publishes this package with the akb version: to npm by
+trusted publishing (OIDC, with provenance), which lists it on
 [pi.dev/packages](https://pi.dev/packages) through the `pi-package` keyword, and to GitHub
 Packages (`npm.pkg.github.com`).
