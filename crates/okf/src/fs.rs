@@ -205,23 +205,204 @@ pub fn safe_path(root: impl AsRef<Path>, rel: &str) -> io::Result<PathBuf> {
 
 /// Write `contents` to `root/rel` atomically (temp file + rename), creating parent
 /// directories, through [`safe_path`].
+///
+/// The temp file name is unique per process and call, so concurrent writers never share
+/// one; the file is fsync'd before the rename and the directory after it.
 pub fn write_file(root: impl AsRef<Path>, rel: &str, contents: &str) -> io::Result<PathBuf> {
-    let p = safe_path(&root, rel)?;
+    let p = prepare(&root, rel)?;
+    let tmp = write_temp(&p, contents)?;
+    std::fs::rename(&tmp, &p).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })?;
+    sync_parent(&p);
+    Ok(p)
+}
+
+/// Create `root/rel` with `contents`, failing with [`io::ErrorKind::AlreadyExists`] when it
+/// exists. Readers never see a partial file: the content is written to a temp file and then
+/// hard-linked into place (or, where hard links are unsupported, the name is reserved with
+/// `create_new` and the temp file renamed over it).
+pub fn create_file(root: impl AsRef<Path>, rel: &str, contents: &str) -> io::Result<PathBuf> {
+    let p = prepare(&root, rel)?;
+    let tmp = write_temp(&p, contents)?;
+    let res = match std::fs::hard_link(&tmp, &p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
+        Err(_) => std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&p)
+            .and_then(|_| std::fs::rename(&tmp, &p)),
+    };
+    let _ = std::fs::remove_file(&tmp);
+    res?;
+    sync_parent(&p);
+    Ok(p)
+}
+
+fn prepare(root: &impl AsRef<Path>, rel: &str) -> io::Result<PathBuf> {
+    let p = safe_path(root, rel)?;
     if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent)?;
     }
     // Re-check after creating directories: nothing on the way may be a link.
-    let p = safe_path(&root, rel)?;
+    safe_path(root, rel)
+}
+
+/// Suffix of temp files written by this module (git-ignore `*.okf-tmp`).
+pub const TEMP_SUFFIX: &str = ".okf-tmp";
+
+fn write_temp(p: &Path, contents: &str) -> io::Result<PathBuf> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
     let name = p
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
-    let tmp = p.with_file_name(format!(".{name}.okf-tmp"));
-    std::fs::write(&tmp, contents)?;
-    std::fs::rename(&tmp, &p).inspect_err(|_| {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    let tmp = p.with_file_name(format!(
+        ".{name}.{}.{nanos:x}{:x}{TEMP_SUFFIX}",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)?;
+    let res = f.write_all(contents.as_bytes()).and_then(|_| f.sync_all());
+    if let Err(e) = res {
         let _ = std::fs::remove_file(&tmp);
-    })?;
-    Ok(p)
+        return Err(e);
+    }
+    Ok(tmp)
+}
+
+/// Make a rename durable (best effort; directories cannot be opened on Windows).
+fn sync_parent(p: &Path) {
+    #[cfg(unix)]
+    if let Some(dir) = p.parent()
+        && let Ok(d) = std::fs::File::open(dir)
+    {
+        let _ = d.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = p;
+}
+
+/// Directory, inside a bundle, for akb's coordination state (dot-prefixed, so the loader
+/// skips it; git-ignore it).
+pub const STATE_DIR: &str = ".akb";
+
+/// An exclusive, advisory, per-bundle write lock (`<bundle>/.akb/lock`), held until dropped.
+///
+/// Every writer that follows the protocol (CLI, MCP server, daemon) holds it for a whole
+/// operation (load, check, write files, append the log, bump the generation). Readers do
+/// not lock; atomic renames keep files whole. Uses `flock` on Unix and `LockFileEx` on
+/// Windows; locks are per open file, so threads of one process exclude each other too.
+/// Advisory locks are unreliable on network filesystems.
+#[derive(Debug)]
+pub struct BundleLock {
+    file: std::fs::File,
+    dir: PathBuf,
+}
+
+/// The current generation of a bundle: incremented under [`BundleLock`] after every committed
+/// write; `0` when the bundle has never been written under the protocol.
+pub fn generation(root: impl AsRef<Path>) -> u64 {
+    std::fs::read_to_string(root.as_ref().join(STATE_DIR).join("generation"))
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+impl BundleLock {
+    /// Acquire the lock, waiting up to `timeout`. On timeout the error kind is
+    /// [`io::ErrorKind::WouldBlock`] and the message names the holder when known.
+    /// `holder` is recorded in `.akb/lock.json` for diagnostics.
+    pub fn acquire(
+        root: impl AsRef<Path>,
+        holder: &str,
+        timeout: std::time::Duration,
+    ) -> io::Result<Self> {
+        let root = root.as_ref();
+        let canon = std::fs::canonicalize(root)?;
+        let dir = canon.join(STATE_DIR);
+        if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(denied(format!("{} is a symbolic link", dir.display())));
+        }
+        std::fs::create_dir_all(&dir)?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join("lock"))?;
+        let start = std::time::Instant::now();
+        let mut wait = std::time::Duration::from_millis(1);
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    if start.elapsed() >= timeout {
+                        let who =
+                            std::fs::read_to_string(dir.join("lock.json")).unwrap_or_default();
+                        return Err(io::Error::new(
+                            io::ErrorKind::WouldBlock,
+                            format!(
+                                "bundle {} is locked by another writer (waited {} ms){}",
+                                root.display(),
+                                timeout.as_millis(),
+                                if who.trim().is_empty() {
+                                    String::new()
+                                } else {
+                                    format!("; holder: {}", who.trim())
+                                }
+                            ),
+                        ));
+                    }
+                    std::thread::sleep(wait);
+                    wait = (wait * 2).min(std::time::Duration::from_millis(25));
+                }
+                Err(std::fs::TryLockError::Error(e)) => return Err(e),
+            }
+        }
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let info = serde_json::json!({"pid": std::process::id(), "holder": holder, "since": since});
+        let _ = std::fs::write(dir.join("lock.json"), format!("{info}\n"));
+        Ok(Self { file, dir })
+    }
+
+    /// The generation as of now (stable while the lock is held).
+    pub fn generation(&self) -> u64 {
+        std::fs::read_to_string(self.dir.join("generation"))
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// Increment the generation after a committed write; returns the new value.
+    pub fn bump(&self) -> io::Result<u64> {
+        let g = self.generation() + 1;
+        let p = self.dir.join("generation");
+        let tmp = write_temp(&p, &format!("{g}\n"))?;
+        std::fs::rename(&tmp, &p).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })?;
+        Ok(g)
+    }
+}
+
+impl Drop for BundleLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 /// Remove `root/rel` through [`safe_path`].
@@ -310,6 +491,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bundle_lock_excludes_and_counts() {
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().to_path_buf();
+        assert_eq!(generation(&root), 0);
+        let held = BundleLock::acquire(&root, "test", Duration::from_secs(1)).unwrap();
+        let e = BundleLock::acquire(&root, "other", Duration::from_millis(20)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::WouldBlock);
+        assert!(e.to_string().contains("holder"), "{e}");
+        assert_eq!(held.bump().unwrap(), 1);
+        drop(held);
+        // A read-modify-write counter under the lock loses no increments.
+        let counter = root.join("n");
+        std::fs::write(&counter, "0").unwrap();
+        let order = Arc::new(Mutex::new(0));
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let (root, counter, order) = (root.clone(), counter.clone(), order.clone());
+                std::thread::spawn(move || {
+                    for _ in 0..25 {
+                        let l = BundleLock::acquire(&root, "t", Duration::from_secs(30)).unwrap();
+                        let n: u64 = std::fs::read_to_string(&counter).unwrap().parse().unwrap();
+                        std::thread::yield_now();
+                        write_file(&root, "n", &(n + 1).to_string()).unwrap();
+                        l.bump().unwrap();
+                        *order.lock().unwrap() += 1;
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&counter).unwrap(), "200");
+        assert_eq!(generation(&root), 201);
+        // The loader ignores the state directory.
+        assert!(load(&root).unwrap().concepts.is_empty());
+    }
+
+    #[test]
     fn safe_paths() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path();
@@ -318,6 +540,18 @@ mod tests {
             assert!(safe_path(root, bad).is_err(), "{bad}");
         }
         write_file(root, "t/x.md", "x").unwrap();
+        assert_eq!(
+            create_file(root, "t/x.md", "y").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        create_file(root, "t/y.md", "y").unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("t/y.md")).unwrap(), "y");
+        let leftovers: Vec<_> = std::fs::read_dir(root.join("t"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().ends_with(TEMP_SUFFIX))
+            .collect();
+        assert!(leftovers.is_empty());
         #[cfg(unix)]
         {
             let outside = tempfile::tempdir().unwrap();

@@ -405,6 +405,9 @@ pub enum MemoryCmd {
         /// Actor.
         #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Record a verification event (use a human:<id> actor for human review).
     Verify {
@@ -415,6 +418,9 @@ pub enum MemoryCmd {
         /// Verifying actor.
         #[arg(long, env = "AKB_ACTOR")]
         by: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Add a typed relationship (with its body mirror link).
     Link {
@@ -432,6 +438,9 @@ pub enum MemoryCmd {
         /// Actor.
         #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Record an open contradiction between two memories.
     Contradict {
@@ -447,6 +456,9 @@ pub enum MemoryCmd {
         /// Actor.
         #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Resolve a contradiction.
     Resolve {
@@ -462,6 +474,9 @@ pub enum MemoryCmd {
         /// Resolving actor.
         #[arg(long, env = "AKB_ACTOR")]
         by: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Retire a memory as a tombstone (never deletes the file).
     Forget {
@@ -481,6 +496,9 @@ pub enum MemoryCmd {
         /// Actor.
         #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Markdown digest to inject into an agent's context (session start hooks).
     Context {

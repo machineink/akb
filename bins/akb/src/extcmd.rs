@@ -602,6 +602,7 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             title,
             tags,
             actor,
+            if_match,
         } => {
             let u = Update {
                 content: content.map(read_content).transpose()?,
@@ -611,11 +612,16 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
                 description: None,
             };
             out(
-                &json!({"command": "memory update", "memory": open(&bundle, &actor)?.update(&id, &u, now)?}),
+                &json!({"command": "memory update", "memory": open(&bundle, &actor)?.with_if_match(if_match).update(&id, &u, now)?}),
             )
         }
-        MemoryCmd::Verify { bundle, id, by } => out(
-            &json!({"command": "memory verify", "memory": open(&bundle, &by)?.verify(&id, &by, now)?}),
+        MemoryCmd::Verify {
+            bundle,
+            id,
+            by,
+            if_match,
+        } => out(
+            &json!({"command": "memory verify", "memory": open(&bundle, &by)?.with_if_match(if_match).verify(&id, &by, now)?}),
         ),
         MemoryCmd::Link {
             bundle,
@@ -624,8 +630,9 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             to,
             note,
             actor,
+            if_match,
         } => out(
-            &json!({"command": "memory link", "memory": open(&bundle, &actor)?.link(&from, &rel, &to, note.as_deref(), now)?}),
+            &json!({"command": "memory link", "memory": open(&bundle, &actor)?.with_if_match(if_match).link(&from, &rel, &to, note.as_deref(), now)?}),
         ),
         MemoryCmd::Contradict {
             bundle,
@@ -633,8 +640,9 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             b,
             note,
             actor,
+            if_match,
         } => out(
-            &json!({"command": "memory contradict", "memory": open(&bundle, &actor)?.contradict(&a, &b, note.as_deref(), now)?}),
+            &json!({"command": "memory contradict", "memory": open(&bundle, &actor)?.with_if_match(if_match).contradict(&a, &b, note.as_deref(), now)?}),
         ),
         MemoryCmd::Resolve {
             bundle,
@@ -642,8 +650,9 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             b,
             outcome,
             by,
+            if_match,
         } => out(
-            &json!({"command": "memory resolve", "memory": open(&bundle, &by)?.resolve(&a, &b, &outcome, &by, now)?}),
+            &json!({"command": "memory resolve", "memory": open(&bundle, &by)?.with_if_match(if_match).resolve(&a, &b, &outcome, &by, now)?}),
         ),
         MemoryCmd::Forget {
             bundle,
@@ -652,8 +661,9 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             successor,
             merged,
             actor,
+            if_match,
         } => out(
-            &json!({"command": "memory forget", "memory": open(&bundle, &actor)?.forget(&id, reason.as_deref(), successor.as_deref(), merged, now)?}),
+            &json!({"command": "memory forget", "memory": open(&bundle, &actor)?.with_if_match(if_match).forget(&id, reason.as_deref(), successor.as_deref(), merged, now)?}),
         ),
         MemoryCmd::Context {
             bundle,

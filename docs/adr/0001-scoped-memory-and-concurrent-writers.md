@@ -41,7 +41,7 @@ boundary controls: ownership, retention, write permission and sharing.
 |---|---|---|---|---|---|---|
 | `global` | Org/system facts and policy | `/etc/akb/memory` or configured; may be an OCI-pulled bundle | `global` (or configured) | Permanent | **No one.** Humans via CLI only | Everyone |
 | `user` | A person's preferences, conventions, context | `$XDG_DATA_HOME/akb/memory/user` | `user-<name>` | Long | Any of the user's agents, low trust until a human verifies | All of the user's agents |
-| `agent` | What a stable agent identity has learned | `$XDG_DATA_HOME/akb/memory/agents/<agent>` | `agent-<agent>` | Long | That agent only | That agent; other agents only for memories marked `shared: true` |
+| `agent` | What a stable agent identity has learned | `$XDG_DATA_HOME/akb/memory/agents/<agent>` | `agent-<agent>` | Long | That agent only | That agent; other agents only for memories marked `x-akb-shared: true` |
 | `session` | Working notes, scratch facts, in-progress decisions | `$XDG_STATE_HOME/akb/sessions/<session>` | `session-<session>` | One session, then archived | That session (and its child sessions via promote) | That session and its child sessions |
 
 Rules:
@@ -63,13 +63,13 @@ Rules:
 frontmatter on a memory in any scope:
 
 ```yaml
-applies-to:
+x-akb-applies-to:
   - project:github.com/machineink/akb   # normalized git remote, else repo root path
   - lang:rust
 ```
 
 `recall` and `context` filter by the caller's current applicability (derived from the cwd's git
-remote or passed as `--project`). Memories without `applies-to` apply everywhere. This avoids a
+remote or passed as `--project`). Memories without `x-akb-applies-to` apply everywhere. This avoids a
 bundle per (holder × project) combination.
 
 A repository may still *ship* a committed bundle (`<repo>/.akb/memory`). It is mounted as an
@@ -136,7 +136,7 @@ already skips it; added to the bundle's `.gitignore`):
 - A write operation holds the lock across *load → check → write memory file(s) → append
   log.md → bump generation*. Readers never take the lock (atomic renames keep files whole).
 - Lock acquisition has a bounded wait (default 5 s) and then fails with a retryable
-  `OkfError` (`busy`), never blocks a harness indefinitely.
+  `OkfError` (`busy`, exit code 6), never blocks a harness indefinitely.
 - The lock lives in `akb-okf` behind the `fs` feature (`okf::fs::BundleLock`), so the WASM-safe
   core is unaffected. Implementation: `fs4`/`fd-lock` (flock on Unix, `LockFileEx` on Windows).
 - Advisory locks are unreliable on NFS/SMB and do not span machines. Layers on network
@@ -153,14 +153,14 @@ under the lock; on `AlreadyExists` it advances the `-n` suffix. No `exists()`-th
 read-modify-write *within* one call, but an agent typically reads at t0, reasons, and writes at
 t1. Every `Record` therefore carries an `etag`: the AI-XF canonical content hash
 (`akb_aixf::canonical::content_hash`) of the memory. Mutating tools accept `if_match`; under the
-lock the store recomputes the hash and returns a `conflict` error with the current record when
+lock the store recomputes the hash and returns a `conflict` error (exit code 5) when
 it differs. `if_match` is optional for compatibility, but harness instructions tell agents to
 pass it on `update`.
 
 **6.5 Idempotent init.** `init` runs under the lock and writes reserved files with
 `create_new`, so concurrent first use converges on one bundle.
 
-**6.6 Version safety.** The manifest gains `akb-memory: {protocol: 1}`. Binaries that implement
+**6.6 Version safety.** The manifest gains `x-akb-memory: {protocol: 1}`. Binaries that implement
 this ADR refuse to write a bundle declaring a higher protocol and upgrade older bundles in
 place. Binaries older than this ADR do not lock; the release notes and `doctor` call out the
 minimum safe version for shared layers.
@@ -258,8 +258,8 @@ scopes).
 |---|---|
 | `akb-okf` (`fs` feature) | `BundleLock` (acquire with timeout, generation bump); unique durable temp names in `write_file`; `create_new` helper. Core stays I/O-free. |
 | `akb-aixf` | Federation accepts an explicit precedence for memory scopes; qualified refs in `superseded_by` and `links.to` across bundles (already modeled; verify resolution and validation). |
-| `akb-memory` | `MemoryStore` becomes one layer; new `MemoryFederation` (load layers, merged `recall`/`context`, routing, `promote`, session archive). Every mutation runs inside `BundleLock` with `if_match` checks and `create_new`. `Record` gains `etag`, `scope`, qualified `ref`. `applies-to` field and filter. Namespace required on `init`. |
-| `akb-linkml` schemas | `applies-to`, `shared`, and the manifest `akb-memory.protocol` slot, so JSON Schema/SHACL stay generated from one source. |
+| `akb-memory` | `MemoryStore` becomes one layer; new `MemoryFederation` (load layers, merged `recall`/`context`, routing, `promote`, session archive). Every mutation runs inside `BundleLock` with `if_match` checks and `create_new`. `Record` gains `etag`, `scope`, qualified `ref`. `x-akb-applies-to` field and filter. Namespace required on `init`. |
+| `akb-linkml` schemas | `x-akb-applies-to`, `x-akb-shared`, and the manifest `x-akb-memory.protocol` slot, so JSON Schema/SHACL stay generated from one source. |
 | `akb-mcp` | `memory_*` tools gain `scope`, `if_match`, `applies_to`, `archived`; new `memory_promote`. `Config` gains layers, agent, session. New proxy client for the daemon with direct-mode fallback. |
 | `akb` binary | `akb memory serve`, `akb memory promote`, `akb memory session end`, `akb memory doctor`; `--session`, `--parent-session`, `--agent` and `memory.yaml` loading; `akb mcp` proxy/direct selection. |
 | Harness snippets (`harness.rs`) | Pass `AKB_SESSION`/`AKB_AGENT` from native env (`PI_SESSION_ID`, Orca ids, …); add a session-end hook where the harness has one; instructions mention `scope`, `if_match` and promotion. |
@@ -322,7 +322,22 @@ Each step is independently releasable; steps 2–4 depend on step 1.
 ## Open questions
 
 - Should `agent`-scope memories be readable by other agents of the same user by default
-  (currently opt-in per memory via `shared: true`)?
+  (currently opt-in per memory via `x-akb-shared: true`)?
 - Retention for archived sessions: keep forever, or a human-run prune after N days?
 - Should the daemon also front the non-memory `okf_*` tools (shared bundle cache), or stay
   memory-only?
+
+## Implementation notes
+
+Changes made while implementing this ADR:
+
+- **Extension key names.** OKF v0.3 §4.1 and AI-XF §2 ask producers to prefix their own
+  keys `x-<producer>-`. The keys are therefore `x-akb-memory` (manifest),
+  `x-akb-applies-to` and `x-akb-shared` (frontmatter), not the unprefixed names in an earlier
+  draft.
+- **New error kinds.** `OkfError` gains `conflict` (HTTP 409, exit code 5) and `busy`
+  (HTTP 503, exit code 6). Both appear in `akb schema`.
+- **Lock implementation.** The lock uses `std::fs::File::lock`/`try_lock` (flock on Unix,
+  LockFileEx on Windows), so no new dependency. `AKB_LOCK_TIMEOUT_MS` overrides the 5 s wait.
+- **`if_match`.** The CLI and MCP tools take `if_match` per call. On `link`/`contradict` it
+  applies to the source memory, and on `resolve` to the first memory.

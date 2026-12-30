@@ -676,3 +676,57 @@ fn jsonld_show_rdf_export_and_linkml_context() {
     let (_, v, _) = akb(&["schema", "rdf export"]);
     assert_eq!(v["stdout"], "turtle|ntriples|jsonld");
 }
+
+#[test]
+fn memory_concurrent_processes_and_if_match() {
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("mem").display().to_string();
+    let (code, _, _) = akb(&["memory", "init", &m, "--namespace", "t"]);
+    assert_eq!(code, 0);
+    // Separate processes race for the same id and the same log.
+    let procs: Vec<_> = (0..8)
+        .map(|i| {
+            Command::new(env!("CARGO_BIN_EXE_akb"))
+                .args([
+                    "memory",
+                    "remember",
+                    &m,
+                    "--title",
+                    "Same claim",
+                    "--content",
+                    &format!("from process {i}"),
+                ])
+                .env("AKB_NOW", NOW)
+                .env("AKB_LOCK_TIMEOUT_MS", "60000")
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let mut ids = std::collections::HashSet::new();
+    for p in procs {
+        let out = p.wait_with_output().unwrap();
+        assert!(out.status.success());
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        ids.insert(v["memory"]["id"].as_str().unwrap().to_string());
+    }
+    assert_eq!(ids.len(), 8, "duplicate ids: {ids:?}");
+    let log = std::fs::read_to_string(Path::new(&m).join("log.md")).unwrap();
+    assert_eq!(log.matches("* **Creation**").count(), 8);
+
+    let (_, v, _) = akb(&["memory", "get", &m, "same-claim"]);
+    let etag = v["memory"]["etag"].as_str().unwrap().to_string();
+    let (code, _, _) = akb(&["memory", "update", &m, "same-claim", "--append", "x"]);
+    assert_eq!(code, 0);
+    let (code, v, _) = akb(&[
+        "memory",
+        "update",
+        &m,
+        "same-claim",
+        "--append",
+        "y",
+        "--if-match",
+        &etag,
+    ]);
+    assert_eq!((code, v["error"]["kind"].as_str()), (5, Some("conflict")));
+}

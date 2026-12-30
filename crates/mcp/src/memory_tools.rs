@@ -10,11 +10,16 @@ fn store(tb: &Toolbox, a: &Map<String, Value>, create: bool) -> Result<MemorySto
     let root = tb.memory_path(a)?;
     let actor = s(a, "actor").unwrap_or_else(|| tb.config.actor.clone());
     tb.check_actor(&actor)?;
-    if create {
+    let st = if create {
         MemoryStore::open_or_init(root, actor, None, write_now())
     } else {
         MemoryStore::open(root, actor)
-    }
+    }?;
+    Ok(st.with_if_match(s(a, "if_match")))
+}
+
+fn im() -> Value {
+    json!({"type": "string", "description": "etag from memory_get or a previous write; the call fails with a conflict if the memory changed since"})
 }
 
 fn mb() -> Value {
@@ -135,7 +140,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 title: "Update memory",
                 description: "Replace or append content, or change title/tags/description. Moves generated.at, so earlier verifications stop counting toward trust (a human must re-verify).",
                 input_schema: obj(
-                    json!({"bundle": mb(), "id": {"type": "string"}, "content": {"type": "string"}, "append": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "actor": {"type": "string"}}),
+                    json!({"bundle": mb(), "if_match": im(), "id": {"type": "string"}, "content": {"type": "string"}, "append": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "actor": {"type": "string"}}),
                     &["id"],
                 ),
                 read_only: false,
@@ -161,7 +166,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 title: "Verify memory",
                 description: "Record a verification event. Only record one when the content was actually checked; a human:<id> actor makes the memory human-reviewed.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "id": {"type": "string"}, "by": {"type": "string", "description": "actor, e.g. human:jane or process:nightly-check"}}),
+                    json!({"bundle": mb(), "if_match": im(), "id": {"type": "string"}, "by": {"type": "string", "description": "actor, e.g. human:jane or process:nightly-check"}}),
                     &["id", "by"],
                 ),
                 read_only: false,
@@ -182,7 +187,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 title: "Link memories",
                 description: "Add a typed AI-XF relationship from one memory to another (depends-on, supports, references, derived-from, part-of, relates-to, describes, …) with a body mirror link.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "from": {"type": "string"}, "rel": {"type": "string"}, "to": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}),
+                    json!({"bundle": mb(), "if_match": im(), "from": {"type": "string"}, "rel": {"type": "string"}, "to": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}),
                     &["from", "rel", "to"],
                 ),
                 read_only: false,
@@ -203,7 +208,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 title: "Record contradiction",
                 description: "Record that two memories disagree (an open contradicts edge). Do not rewrite either memory to make them agree; a person resolves it.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "a": {"type": "string"}, "b": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}),
+                    json!({"bundle": mb(), "if_match": im(), "a": {"type": "string"}, "b": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}),
                     &["a", "b"],
                 ),
                 read_only: false,
@@ -223,7 +228,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 title: "Resolve contradiction",
                 description: "Resolve a contradiction with an outcome: superseded (then retire the loser with memory_forget), reconciled, or both-stand.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "a": {"type": "string"}, "b": {"type": "string"}, "outcome": {"type": "string", "enum": ["superseded", "reconciled", "both-stand"]}, "by": {"type": "string"}}),
+                    json!({"bundle": mb(), "if_match": im(), "a": {"type": "string"}, "b": {"type": "string"}, "outcome": {"type": "string", "enum": ["superseded", "reconciled", "both-stand"]}, "by": {"type": "string"}}),
                     &["a", "b", "outcome", "by"],
                 ),
                 read_only: false,
@@ -246,7 +251,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 title: "Retire memory",
                 description: "Retire a memory as a tombstone (status: deprecated, optional successor via superseded_by and a superseded-by/merged-into edge, log entry). Files are never deleted.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "id": {"type": "string"}, "reason": {"type": "string"}, "successor": {"type": "string"}, "merged": {"type": "boolean"}, "actor": {"type": "string"}}),
+                    json!({"bundle": mb(), "if_match": im(), "id": {"type": "string"}, "reason": {"type": "string"}, "successor": {"type": "string"}, "merged": {"type": "boolean"}, "actor": {"type": "string"}}),
                     &["id"],
                 ),
                 read_only: false,

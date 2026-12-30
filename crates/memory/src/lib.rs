@@ -26,6 +26,9 @@ use akb_okf::{Bundle, Concept, Instant, TrustTier, edit, fs as okffs, graph, pat
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+/// `.gitignore` for memory bundles: coordination state and temp files.
+const GITIGNORE: &str = ".akb/\n*.okf-tmp\n";
+
 /// Default directory for memory files inside the bundle.
 pub const MEMORY_DIR: &str = "memories";
 
@@ -37,6 +40,50 @@ pub struct MemoryStore {
     pub actor: String,
     /// Directory (bundle-relative) for new memories.
     pub dir: String,
+    /// Expected `etag` of the memory the next write targets (`if_match`).
+    pub if_match: Option<String>,
+    /// How long to wait for the bundle lock (default: `AKB_LOCK_TIMEOUT_MS` or 5 s).
+    pub lock_timeout: Option<std::time::Duration>,
+}
+
+/// Memory write protocol implemented by this crate (manifest `x-akb-memory.protocol`).
+pub const PROTOCOL: u64 = 1;
+
+/// Default wait for the bundle lock; override with `AKB_LOCK_TIMEOUT_MS`.
+pub const DEFAULT_LOCK_TIMEOUT_MS: u64 = 5000;
+
+fn lock_timeout() -> std::time::Duration {
+    std::time::Duration::from_millis(
+        std::env::var("AKB_LOCK_TIMEOUT_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(DEFAULT_LOCK_TIMEOUT_MS),
+    )
+}
+
+fn lock(
+    root: &Path,
+    holder: &str,
+    timeout: Option<std::time::Duration>,
+) -> Result<okffs::BundleLock, OkfError> {
+    okffs::BundleLock::acquire(root, holder, timeout.unwrap_or_else(lock_timeout)).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::WouldBlock {
+            OkfError::busy(e.to_string()).with_hint("another writer holds the bundle lock; retry")
+        } else {
+            io(e)
+        }
+    })
+}
+
+/// The `etag` of a memory file: its AI-XF canonical content hash (Appendix D), or a hash of
+/// the raw text when it does not parse.
+pub fn etag(text: &str) -> String {
+    akb_aixf::canonical::content_hash_text(text).unwrap_or_else(|_| {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut h);
+        format!("raw:{:016x}", h.finish())
+    })
 }
 
 /// A request to store a memory.
@@ -162,6 +209,8 @@ pub struct Record {
     pub trust_tier: TrustTier,
     /// Effective status.
     pub status: String,
+    /// Content hash of the file; pass it back as `if_match` to detect concurrent edits.
+    pub etag: String,
 }
 
 fn io(e: impl std::fmt::Display) -> OkfError {
@@ -264,6 +313,8 @@ impl MemoryStore {
             root,
             actor: actor.into(),
             dir: MEMORY_DIR.into(),
+            if_match: None,
+            lock_timeout: None,
         })
     }
 
@@ -288,6 +339,8 @@ impl MemoryStore {
         now: Instant,
     ) -> Result<Vec<String>, OkfError> {
         std::fs::create_dir_all(root.join(MEMORY_DIR)).map_err(io)?;
+        // Concurrent first use converges: reserved files are created exclusively under the lock.
+        let _lock = lock(root, "memory init", None)?;
         let ns = namespace.map(str::to_string).unwrap_or_else(|| {
             slugify(
                 &root
@@ -298,10 +351,10 @@ impl MemoryStore {
         });
         let mut written = vec![];
         let mut put = |rel: &str, text: String| -> Result<(), OkfError> {
-            let p = root.join(rel);
-            if !p.exists() {
-                okffs::write_file(root, rel, &text).map_err(io)?;
-                written.push(rel.to_string());
+            match okffs::create_file(root, rel, &text) {
+                Ok(_) => written.push(rel.to_string()),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(io(e)),
             }
             Ok(())
         };
@@ -315,7 +368,7 @@ impl MemoryStore {
         put(
             "manifest.ai-xf.yaml",
             format!(
-                "ai-xf: \"0.6\"\nname: {ns}\nnamespace: {ns}\ndescription: Agent memory.\nproducer: akb-memory/{}\ngenerated: \"{}\"\nconformance: 2\n",
+                "ai-xf: \"0.6\"\nname: {ns}\nnamespace: {ns}\ndescription: Agent memory.\nproducer: akb-memory/{}\ngenerated: \"{}\"\nconformance: 2\nx-akb-memory:\n  protocol: {PROTOCOL}\n",
                 env!("CARGO_PKG_VERSION"),
                 now.to_rfc3339()
             ),
@@ -327,7 +380,7 @@ impl MemoryStore {
                 now.to_date_string()
             ),
         )?;
-        put(".gitignore", "*.md.tmp\n".into())?;
+        put(".gitignore", GITIGNORE.into())?;
         Ok(written)
     }
 
@@ -401,6 +454,7 @@ impl MemoryStore {
     fn record(&self, c: &Concept) -> Record {
         let id = Self::memory_id(c);
         Record {
+            etag: etag(&std::fs::read_to_string(self.root.join(&c.path)).unwrap_or_default()),
             reference: format!("{}/{id}", self.namespace()),
             id,
             path: c.path.clone(),
@@ -409,6 +463,98 @@ impl MemoryStore {
             trust_tier: c.frontmatter.trust_tier(),
             status: c.frontmatter.effective_status(),
         }
+    }
+
+    /// Expect the next write's target memory to have this `etag` (optimistic concurrency).
+    pub fn with_if_match(mut self, etag: Option<String>) -> Self {
+        self.if_match = etag.filter(|e| !e.trim().is_empty());
+        self
+    }
+
+    /// Wait at most `timeout` for the bundle lock before failing with `busy`.
+    pub fn with_lock_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.lock_timeout = Some(timeout);
+        self
+    }
+
+    /// Fail with a conflict when `if_match` is set and the memory's file changed.
+    fn check_if_match(&self, c: &Concept) -> Result<(), OkfError> {
+        let Some(want) = &self.if_match else {
+            return Ok(());
+        };
+        let have = etag(&self.read_doc(c)?);
+        if &have != want {
+            return Err(OkfError::conflict(format!(
+                "memory {} changed since it was read (etag {have}, expected {want})",
+                Self::memory_id(c)
+            ))
+            .with_hint("memory_get it again, reapply your change, and pass the new etag"));
+        }
+        Ok(())
+    }
+
+    /// Run one write operation under the bundle lock: check the protocol, apply, bump the
+    /// generation. Every public mutation goes through here; inner steps never re-lock.
+    fn write<T>(
+        &self,
+        op: &str,
+        f: impl FnOnce(&Self) -> Result<T, OkfError>,
+    ) -> Result<T, OkfError> {
+        let l = lock(
+            &self.root,
+            &format!("memory {op} by {}", self.actor),
+            self.lock_timeout,
+        )?;
+        self.check_protocol()?;
+        let out = f(self)?;
+        l.bump().map_err(io)?;
+        Ok(out)
+    }
+
+    /// The bundle's declared memory protocol (`x-akb-memory.protocol`), if any.
+    pub fn protocol(&self) -> Option<u64> {
+        std::fs::read_to_string(self.root.join("manifest.ai-xf.yaml"))
+            .ok()
+            .and_then(|t| akb_okf::yaml::parse_value(&t).ok())
+            .and_then(|v| v.get("x-akb-memory")?.get("protocol")?.as_u64())
+    }
+
+    /// Refuse bundles from a newer protocol; upgrade older ones in place (under the lock).
+    fn check_protocol(&self) -> Result<(), OkfError> {
+        match self.protocol() {
+            Some(p) if p > PROTOCOL => {
+                return Err(OkfError::usage(format!(
+                    "memory bundle {} uses write protocol {p}; this akb implements {PROTOCOL}",
+                    self.root.display()
+                ))
+                .with_hint("upgrade akb before writing to this bundle"));
+            }
+            Some(_) => {}
+            None => {
+                let m = self.root.join("manifest.ai-xf.yaml");
+                if let Ok(text) = std::fs::read_to_string(&m) {
+                    let mut text = text.trim_end().to_string();
+                    text.push_str(&format!("\nx-akb-memory:\n  protocol: {PROTOCOL}\n"));
+                    atomic_write(&self.root, "manifest.ai-xf.yaml", &text)?;
+                }
+            }
+        }
+        let gi = self.root.join(".gitignore");
+        let cur = std::fs::read_to_string(&gi).unwrap_or_default();
+        let missing: Vec<&str> = GITIGNORE
+            .lines()
+            .filter(|l| !cur.lines().any(|c| c.trim() == *l))
+            .collect();
+        if !missing.is_empty() {
+            let mut t = cur.trim_end().to_string();
+            if !t.is_empty() {
+                t.push('\n');
+            }
+            t.push_str(&missing.join("\n"));
+            t.push('\n');
+            atomic_write(&self.root, ".gitignore", &t)?;
+        }
+        Ok(())
     }
 
     fn read_doc(&self, c: &Concept) -> Result<String, OkfError> {
@@ -493,6 +639,14 @@ impl MemoryStore {
         if req.title.trim().is_empty() {
             return Err(OkfError::usage("title is required"));
         }
+        self.write("remember", |s| s.remember_locked(req, now))
+    }
+
+    fn remember_locked(
+        &self,
+        req: &Remember,
+        now: Instant,
+    ) -> Result<(Record, Vec<Hit>), OkfError> {
         let b = self.bundle()?;
         let similar = self.similar(&b, &format!("{} {}", req.title, req.content), now, 5);
         let base = req
@@ -502,9 +656,12 @@ impl MemoryStore {
             .unwrap_or_else(|| slugify(&req.title));
         let mut id = base.clone();
         let mut n = 2;
-        while self.find(&b, &id).is_some()
-            || self.root.join(&self.dir).join(format!("{id}.md")).exists()
-        {
+        loop {
+            let taken = self.find(&b, &id).is_some()
+                || self.root.join(&self.dir).join(format!("{id}.md")).exists();
+            if !taken {
+                break;
+            }
             if req.id.is_some() {
                 return Err(OkfError::validation(format!(
                     "memory id {id} already exists; use memory_update"
@@ -605,11 +762,19 @@ impl MemoryStore {
             fm.insert("links".into(), Value::Array(links));
             body.push_str(&format!("\n\n## Related\n\n{}\n", mirrors.join("\n")));
         }
-        atomic_write(
+        // Exclusive creation: a writer outside the lock protocol cannot be overwritten.
+        okffs::create_file(
             &self.root,
             &path,
             &edit::render(&edit::emit_mapping(&fm), &body),
-        )?;
+        )
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                OkfError::conflict(format!("{path} was created concurrently; retry"))
+            } else {
+                io(e)
+            }
+        })?;
         self.log(
             now,
             "Creation",
@@ -645,8 +810,13 @@ impl MemoryStore {
 
     /// Change content or metadata. Moves `generated.at`, so earlier verifications stop counting (OKF §5.3).
     pub fn update(&self, r: &str, u: &Update, now: Instant) -> Result<Record, OkfError> {
+        self.write("update", |s| s.update_locked(r, u, now))
+    }
+
+    fn update_locked(&self, r: &str, u: &Update, now: Instant) -> Result<Record, OkfError> {
         let b = self.bundle()?;
         let c = self.require(&b, r)?;
+        self.check_if_match(c)?;
         let mut doc = self.read_doc(c)?;
         let ed = |e: edit::EditError| OkfError::validation(e.to_string());
         if let Some(t) = &u.title {
@@ -699,8 +869,15 @@ impl MemoryStore {
                 "{by:?} is not an actor: use <producer>/<version> or <scheme>:<id> such as human:<id> (OKF §7)"
             )));
         }
-        let b = self.bundle()?;
-        let c = self.require(&b, r)?;
+        self.write("verify", |s| {
+            let b = s.bundle()?;
+            let c = s.require(&b, r)?;
+            s.check_if_match(c)?;
+            s.verify_locked(c, by, now)
+        })
+    }
+
+    fn verify_locked(&self, c: &Concept, by: &str, now: Instant) -> Result<Record, OkfError> {
         let mut events: Vec<Value> = list_items(c.frontmatter.get("verified"))
             .into_iter()
             .cloned()
@@ -754,6 +931,17 @@ impl MemoryStore {
         note: Option<&str>,
         now: Instant,
     ) -> Result<Record, OkfError> {
+        self.write("link", |s| s.link_locked(from, rel, to, note, now))
+    }
+
+    fn link_locked(
+        &self,
+        from: &str,
+        rel: &str,
+        to: &str,
+        note: Option<&str>,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
         let rel = rel.trim();
         if rel.is_empty() || !rel.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
             return Err(OkfError::usage(
@@ -762,6 +950,7 @@ impl MemoryStore {
         }
         let b = self.bundle()?;
         let f = self.require(&b, from)?;
+        self.check_if_match(f)?;
         let t = self.require(&b, to)?;
         let mut e = Map::new();
         e.insert("rel".into(), json!(rel));
@@ -786,7 +975,17 @@ impl MemoryStore {
         note: Option<&str>,
         now: Instant,
     ) -> Result<Record, OkfError> {
-        let rec = self.link(a, "contradicts", b_ref, note, now)?;
+        self.write("contradict", |s| s.contradict_locked(a, b_ref, note, now))
+    }
+
+    fn contradict_locked(
+        &self,
+        a: &str,
+        b_ref: &str,
+        note: Option<&str>,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
+        let rec = self.link_locked(a, "contradicts", b_ref, note, now)?;
         let b = self.bundle()?;
         let other = self.require(&b, b_ref)?;
         self.log(
@@ -816,8 +1015,20 @@ impl MemoryStore {
                 "outcome must be superseded, reconciled or both-stand",
             ));
         }
+        self.write("resolve", |s| s.resolve_locked(a, b_ref, outcome, by, now))
+    }
+
+    fn resolve_locked(
+        &self,
+        a: &str,
+        b_ref: &str,
+        outcome: &str,
+        by: &str,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
         let b = self.bundle()?;
         let ca = self.require(&b, a)?;
+        self.check_if_match(ca)?;
         let cb = self.require(&b, b_ref)?;
         for (decl, other) in [(ca, cb), (cb, ca)] {
             let other_id = Self::memory_id(other);
@@ -866,8 +1077,22 @@ impl MemoryStore {
         merged: bool,
         now: Instant,
     ) -> Result<Record, OkfError> {
+        self.write("forget", |s| {
+            s.forget_locked(r, reason, successor, merged, now)
+        })
+    }
+
+    fn forget_locked(
+        &self,
+        r: &str,
+        reason: Option<&str>,
+        successor: Option<&str>,
+        merged: bool,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
         let b = self.bundle()?;
         let c = self.require(&b, r)?;
+        self.check_if_match(c)?;
         let ed = |e: edit::EditError| OkfError::validation(e.to_string());
         let mut doc =
             edit::set_key(&self.read_doc(c)?, "status", &json!("deprecated")).map_err(ed)?;
