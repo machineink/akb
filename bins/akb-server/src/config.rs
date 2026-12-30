@@ -293,6 +293,53 @@ pub struct Config {
     /// Timeout in seconds for `/akb/v1/` requests.
     #[arg(long, env = "AKB_SERVER_API_TIMEOUT", default_value_t = 30)]
     pub api_timeout: u64,
+    /// Without --public-url, take the public scheme and host (token realms, absolute
+    /// `Location` headers, federation refs) from `X-Forwarded-Proto` / `X-Forwarded-Host`
+    /// (else `Host`). Only behind a proxy that sets them.
+    #[arg(long, env = "AKB_SERVER_TRUST_FORWARDED_HEADERS")]
+    pub trust_forwarded_headers: bool,
+    /// Require `Authorization: Bearer <token>` on `/metrics` (open when unset).
+    #[arg(
+        long,
+        env = "AKB_SERVER_METRICS_TOKEN",
+        hide_env_values = true,
+        value_parser = MetricsToken::parse
+    )]
+    pub metrics_token: Option<MetricsToken>,
+    /// On a push of an AI-XF bundle, generate its validation report (OKF, AI-XF, LinkML and
+    /// SHACL findings) and store it as a referrer of the bundle manifest, produced by
+    /// `akb-server`.
+    #[arg(long, env = "AKB_SERVER_ATTACH_REPORTS")]
+    pub attach_reports: bool,
+    /// Answer `404` on the referrers API and omit `OCI-Subject`, like a registry without the
+    /// referrers API (clients then use the referrers tag schema). For interoperability tests.
+    #[arg(long, env = "AKB_SERVER_DISABLE_REFERRERS_API")]
+    pub disable_referrers_api: bool,
+}
+
+/// The `/metrics` bearer token; `Debug` never shows it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MetricsToken(String);
+
+impl MetricsToken {
+    fn parse(s: &str) -> Result<MetricsToken, String> {
+        if s.is_empty() {
+            return Err("the metrics token is empty".into());
+        }
+        Ok(MetricsToken(s.to_string()))
+    }
+
+    /// `true` when `presented` is the token (constant-time comparison).
+    pub fn matches(&self, presented: &str) -> bool {
+        let (a, b) = (self.0.as_bytes(), presented.as_bytes());
+        a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    }
+}
+
+impl std::fmt::Debug for MetricsToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MetricsToken(<redacted>)")
+    }
 }
 
 /// `akb-server gc`: one mark-and-sweep garbage collection.
@@ -393,6 +440,17 @@ mod tests {
         assert!(spec(&["--storage", "s3://"]).unwrap().is_err());
         assert!(spec(&["--storage", "x", "--memory"]).is_err());
         assert!(spec(&[]).unwrap().is_err());
+    }
+
+    #[test]
+    fn metrics_tokens_compare_and_never_print() {
+        let c = Config::try_parse_from(["akb-server", "--memory", "--metrics-token", "m3tr1cs"])
+            .unwrap();
+        let t = c.metrics_token.clone().unwrap();
+        assert!(t.matches("m3tr1cs"));
+        assert!(!t.matches("m3tr1c") && !t.matches("m3tr1cs!") && !t.matches(""));
+        assert!(!format!("{c:?}").contains("m3tr1cs"));
+        assert!(Config::try_parse_from(["akb-server", "--memory", "--metrics-token", ""]).is_err());
     }
 
     #[test]

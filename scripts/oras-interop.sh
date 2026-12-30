@@ -10,8 +10,14 @@
 #      pulls it (the layer is saved as <namespace>.tar.gz) and the unpacked files equal the
 #      source; oras sees the AI-XF artifact type and annotations; `oras copy` to a new tag
 #      keeps the sha512 digest; `akb push --digest-algorithm sha256` is the opt-out.
-#   3. oras attaches a signature-like artifact to the akb-pushed (sha512) bundle;
-#      `oras discover` lists it through the referrers API.
+#   3. referrers: oras attaches a signature-like artifact to the akb-pushed (sha512) bundle;
+#      `oras discover` and `akb discover` list it through the referrers API; `akb push
+#      --attach-report` attaches a validation report that `oras discover` lists and `oras pull`
+#      fetches (it names the bundle digest).
+#   5. the referrers tag schema: against a server started with --disable-referrers-api,
+#      `oras attach --distribution-spec v1.1-referrers-tag` and `akb attach` both maintain the
+#      `sha512-<hex>` index tag, and `akb discover` / `oras discover` (tag mode and
+#      auto-detected) see each other's artifacts.
 #   4. scoped tokens through the Docker token flow (`oras -u/-p`): a second, private server
 #      with a push token for kb/* and a pull token for one repository; each works inside its
 #      scope and is refused outside it.
@@ -27,6 +33,7 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/akb-oras-interop.XXXXXX")
 SERVER_PID=
 ANY_PID=
 SCOPED_PID=
+NOREF_PID=
 NOW=2026-12-30T00:00:00Z
 ARTIFACT_TYPE=application/vnd.ai-xf.bundle.v1
 LAYER_TYPE=application/vnd.ai-xf.bundle.layer.v1+tar+gzip
@@ -35,6 +42,7 @@ cleanup() {
   if [ -n "$SERVER_PID" ]; then kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; fi
   if [ -n "$SCOPED_PID" ]; then kill "$SCOPED_PID" 2>/dev/null || true; wait "$SCOPED_PID" 2>/dev/null || true; fi
   if [ -n "$ANY_PID" ]; then kill "$ANY_PID" 2>/dev/null || true; wait "$ANY_PID" 2>/dev/null || true; fi
+  if [ -n "$NOREF_PID" ]; then kill "$NOREF_PID" 2>/dev/null || true; wait "$NOREF_PID" 2>/dev/null || true; fi
   if [ "${KEEP:-0}" = 1 ]; then echo "work directory kept: $WORK" >&2; else rm -rf "$WORK"; fi
 }
 trap cleanup EXIT
@@ -158,6 +166,30 @@ import json,sys; v=json.load(sys.stdin)
 refs = v.get(\"referrers\") or v.get(\"manifests\") or []
 assert any(r.get(\"artifactType\") == \"application/vnd.example.signature\" for r in refs), v'"
 
+REPORT_TYPE=application/vnd.akb.validation-report.v1+json
+check "akb discover lists the oras-attached signature (referrers API)" bash -c "
+  '$AKB' discover '$ADDR/kb/household@$AKB_DIGEST' --artifact-type application/vnd.example.signature | python3 -c '
+import json,sys; v=json.load(sys.stdin)
+assert v[\"source\"] == \"referrers-api\" and v[\"count\"] == 1, v'"
+check "akb push --attach-report attaches a validation report" bash -c "
+  '$AKB' push '$SRC_HH' '$ADDR/kb/household:akb' --revision 0123abc --attach-report > '$WORK/akb-report.json' &&
+  python3 -c '
+import json,sys; v=json.load(open(sys.argv[1]))
+assert v[\"digest\"] == \"$AKB_DIGEST\", v
+assert v[\"report\"][\"artifactType\"] == \"$REPORT_TYPE\" and v[\"report\"][\"digest\"].startswith(\"sha512:\"), v' '$WORK/akb-report.json'"
+REPORT_DIGEST=$(json "v['report']['digest']" <"$WORK/akb-report.json" 2>/dev/null || true)
+check "oras discover lists the akb-attached report" bash -c "
+  '$ORAS' discover --plain-http --format json --artifact-type '$REPORT_TYPE' '$ADDR/kb/household@$AKB_DIGEST' | python3 -c '
+import json,sys; v=json.load(sys.stdin)
+refs = v.get(\"referrers\") or v.get(\"manifests\") or []
+assert [r[\"digest\"] for r in refs] == [\"$REPORT_DIGEST\"], v
+assert refs[0][\"annotations\"][\"vnd.akb.report.producer\"] == \"akb\", v'"
+check "oras pull of the report referrer gives a report naming the bundle digest" bash -c "
+  '$ORAS' pull --plain-http '$ADDR/kb/household@$REPORT_DIGEST' -o '$WORK/report' >/dev/null &&
+  python3 -c '
+import json,sys; v=json.load(open(sys.argv[1]))
+assert v[\"schema\"] == \"$REPORT_TYPE\" and v[\"bundle\"][\"digest\"] == \"$AKB_DIGEST\", v' '$WORK/report/validation-report.json'"
+
 echo "4. scoped tokens: oras through the token flow"
 RUST_LOG=${RUST_LOG:-warn,akb_server=info} "$BIN/akb-server" --memory --listen 127.0.0.1:0 --private \
   --token 'ci:s3cret:push:kb/*,reader:r:pull:kb/scoped' >"$WORK/scoped.log" 2>&1 &
@@ -182,6 +214,48 @@ check "the pulled file is intact" diff "$WORK/scoped.txt" "$WORK/scoped-pull/sco
 check "pull token cannot push" fails oras_as reader r push "$SADDR/kb/scoped:v2" scoped.txt
 check "anonymous pulls of a private registry are refused" fails bash -c "cd '$WORK' && '$ORAS' pull --plain-http '$SADDR/kb/scoped:v1' -o '$WORK/anon'"
 check "a wrong password gets no token" fails oras_as ci wrong pull "$SADDR/kb/scoped:v1" -o "$WORK/wrong"
+
+echo "5. referrers tag schema: a registry without the referrers API"
+RUST_LOG=${RUST_LOG:-warn,akb_server=info} "$BIN/akb-server" --memory --disable-referrers-api --listen 127.0.0.1:0 >"$WORK/noref.log" 2>&1 &
+NOREF_PID=$!
+NOREF=
+for _ in $(seq 1 100); do
+  NOREF=$(grep -o 'listening addr=[0-9.:]*' "$WORK/noref.log" | head -1 | cut -d= -f2 || true)
+  if [ -n "$NOREF" ] && curl -fsS "http://$NOREF/v2/" >/dev/null 2>&1; then break; fi
+  sleep 0.1
+done
+[ -n "$NOREF" ] || { echo "akb-server (--disable-referrers-api) did not start" >&2; cat "$WORK/noref.log" >&2; exit 1; }
+"$AKB" push "$SRC_HH" "$NOREF/kb/household:v1" >"$WORK/noref-push.json"
+NOREF_DIGEST=$(json "v['digest']" <"$WORK/noref-push.json")
+NOREF_TAG=sha512-$(echo "${NOREF_DIGEST#sha512:}" | cut -c1-64)
+check "the referrers API answers 404" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://$NOREF/v2/kb/household/referrers/$NOREF_DIGEST)\" = 404 ]"
+check "oras attach --distribution-spec v1.1-referrers-tag" bash -c "cd '$WORK' && '$ORAS' attach --plain-http --distribution-spec v1.1-referrers-tag --artifact-type application/vnd.example.signature '$NOREF/kb/household@$NOREF_DIGEST' sig.txt >/dev/null"
+check "oras maintains the $NOREF_TAG index tag" bash -c "'$ORAS' repo tags --plain-http '$NOREF/kb/household' | grep -qx '$NOREF_TAG'"
+check "akb discover falls back to the tag and sees the oras artifact" bash -c "
+  '$AKB' discover '$NOREF/kb/household:v1' | python3 -c '
+import json,sys; v=json.load(sys.stdin)
+assert v[\"source\"] == \"referrers-tag\", v
+assert [r[\"artifactType\"] for r in v[\"referrers\"]] == [\"application/vnd.example.signature\"], v'"
+check "akb push --attach-report updates the same tag index" bash -c "
+  '$AKB' push '$SRC_HH' '$NOREF/kb/household:v1' --attach-report > '$WORK/noref-report.json' &&
+  python3 -c '
+import json,sys; v=json.load(open(sys.argv[1]))
+assert v[\"report\"][\"source\"] == \"referrers-tag\" and v[\"report\"][\"referrers_tag\"] == \"$NOREF_TAG\", v' '$WORK/noref-report.json'"
+oras_discover_types() { # oras_discover_types <extra oras flags...>
+  "$ORAS" discover --plain-http --format json "$@" "$NOREF/kb/household@$NOREF_DIGEST" |
+    python3 -c 'import json,sys; v=json.load(sys.stdin); print(" ".join(sorted(r["artifactType"] for r in (v.get("referrers") or v.get("manifests") or []))))'
+}
+WANT_TYPES="$REPORT_TYPE application/vnd.example.signature"
+sees_both() { [ "$(oras_discover_types "$@")" = "$WANT_TYPES" ]; }
+check "oras discover --distribution-spec v1.1-referrers-tag sees the akb report and the oras signature" \
+  sees_both --distribution-spec v1.1-referrers-tag
+check "oras discover (auto-detected fallback) sees both" sees_both
+check "akb attach (tag schema) is seen by oras discover" bash -c "
+  echo sbom > '$WORK/sbom.json' &&
+  '$AKB' attach '$NOREF/kb/household:v1' --artifact-type application/spdx+json '$WORK/sbom.json:application/spdx+json' >/dev/null &&
+  '$ORAS' discover --plain-http --format json --distribution-spec v1.1-referrers-tag --artifact-type application/spdx+json '$NOREF/kb/household@$NOREF_DIGEST' | python3 -c '
+import json,sys; v=json.load(sys.stdin)
+assert len(v.get(\"referrers\") or v.get(\"manifests\") or []) == 1, v'"
 
 echo
 echo "oras interop: $PASS passed, $FAIL failed"

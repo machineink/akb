@@ -87,6 +87,52 @@ of the requested and allowed scopes (Docker token flow, used by oras and docker)
 again); `403 DENIED … error="insufficient_scope"` for a configured secret lacking it. Token
 values are never logged.
 
+## Public URL behind a proxy
+
+Federation refs, token realms (`WWW-Authenticate`) and `Location` headers name the public
+base URL: `--public-url` (`AKB_SERVER_PUBLIC_URL`) when set. Otherwise
+`--trust-forwarded-headers` (`AKB_SERVER_TRUST_FORWARDED_HEADERS`) takes the scheme from
+`X-Forwarded-Proto` (`http` or `https`, else `http`) and the host from `X-Forwarded-Host`
+(else `Host`); the first value of a comma-separated list is used, and `Location` headers
+become absolute (`<scheme>://<host>/v2/…`). Without either, the base is `http://<Host>` and
+`Location` headers are relative. Set the flag only behind a proxy that overwrites these
+headers (the Cloudflare Worker does).
+
+## Metrics
+
+`GET /metrics` serves Prometheus text. With `--metrics-token` (`AKB_SERVER_METRICS_TOKEN`) it
+requires `Authorization: Bearer <token>` and answers `401` otherwise; unset, it is open. The
+token is never logged or shown by `--help`.
+
+## Referrers and validation reports
+
+`GET /v2/<name>/referrers/<digest>` (with the `artifactType` filter) lists every manifest
+whose `subject` is the digest, and a push of such a manifest is answered with `OCI-Subject`.
+`--disable-referrers-api` (`AKB_SERVER_DISABLE_REFERRERS_API`, for interoperability tests)
+makes the server behave like a registry without the API: the endpoint answers `404` and
+`OCI-Subject` is omitted, so clients (`akb attach`, `oras attach`) maintain the referrers tag
+schema (`sha512-<first 64 hex>` tags holding an image index) and `akb discover` /
+`oras discover` read it.
+
+With `--attach-reports` (`AKB_SERVER_ATTACH_REPORTS`), every pushed AI-XF bundle gets a
+validation report referrer (`application/vnd.akb.validation-report.v1+json`, sha512 like the
+bundle) before the push is answered: OKF, AI-XF, LinkML and SHACL findings, the conformance
+level, the bundle digest, evaluated at the bundle's `generated` (the same document
+`akb push --attach-report` attaches). Its annotations are `vnd.akb.report.producer:
+akb-server`, `vnd.akb.report.errors`, `vnd.akb.report.warnings`, `vnd.akb.report.aixf-level`
+and `org.opencontainers.image.created`. A bundle that already has a server report is not
+reported again. Under `--disable-referrers-api` the server also updates the referrers tag.
+
+`GET /akb/v1/bundles` and `/akb/v1/bundles/<namespace>` list, per held bundle:
+
+- `referrers`: `[{digest, artifactType, annotations}]` (reports, signatures, SBOMs, …);
+- `report`: the validation report referrer's summary `{digest, producer, created, errors,
+  warnings, aixf_level}` (the server's own when there are several), or `null`.
+
+On `/akb/v1/bundles/<namespace>`, the server's own OKF + AI-XF findings, which were
+previously returned as `report`, are now returned as `validation`:
+`{findings, errors, warnings, infos, spec_version}`.
+
 ## Manifest content negotiation
 
 Manifests are served as pushed. When the request's `Accept` excludes the stored media type
@@ -113,5 +159,5 @@ cargo test -p akb-server                          # now also against S3
 scripts/s3-emulator.sh stop
 scripts/oci-conformance.sh                        # distribution-spec suite, filesystem storage
 AKB_CONFORMANCE_STORAGE=s3 scripts/oci-conformance.sh   # the same on the S3 emulator
-scripts/oras-interop.sh                           # oras <-> akb, sha512 bundles, scoped tokens
+scripts/oras-interop.sh                           # oras <-> akb, sha512 bundles, referrers (API and tag schema), scoped tokens
 ```

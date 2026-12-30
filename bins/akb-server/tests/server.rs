@@ -1,7 +1,9 @@
 //! akb-server end to end: OCI push/pull of AI-XF bundles with the akb-oci client, the
 //! federation API (§9.5 manifest, §9.2 resolution, §9.7 search, §9.8 concepts), push policy,
-//! auth (scoped tokens and the token flow), referrers, chunked uploads, upload expiry, garbage
-//! collection, manifest content negotiation and tag pagination, on in-memory, filesystem and
+//! auth (scoped tokens and the token flow), referrers (`attach`/`discover` with the referrers
+//! API and the referrers tag schema, `--attach-reports`), forwarded headers, the metrics token,
+//! chunked uploads, upload expiry, garbage collection, manifest content negotiation and tag
+//! pagination, on in-memory, filesystem and
 //! S3 storage (the S3 variants run when `AKB_TEST_S3_ENDPOINT` is set, e.g. by
 //! `eval "$(scripts/s3-emulator.sh start)"`, and are skipped otherwise).
 
@@ -17,7 +19,12 @@ use akb_oci::client::{ClientOptions, Credentials, RegistryClient};
 use akb_oci::digest::Algorithm;
 use akb_oci::digest::Digest;
 use akb_oci::reference::Reference;
-use akb_oci::types::{Descriptor, EMPTY_JSON, ImageManifest, MEDIA_TYPE_IMAGE_MANIFEST};
+use akb_oci::referrers::{ArtifactFile, AttachRequest, ReferrersSource, referrers_tag};
+use akb_oci::report::{ReportTool, build_report, fetch_validation_report};
+use akb_oci::types::{
+    ARTIFACT_TYPE_VALIDATION_REPORT, Descriptor, EMPTY_JSON, ImageIndex, ImageManifest,
+    MEDIA_TYPE_IMAGE_INDEX, MEDIA_TYPE_IMAGE_MANIFEST, annotations,
+};
 use akb_oci::{OciError, pack_bundle_with};
 use akb_okf::Instant;
 use akb_okf::validate::{self, Options};
@@ -1802,5 +1809,458 @@ async fn bundle_digest_policy_requires_sha512_for_aixf_bundles() {
         v["bundles"][0]["digest"],
         json!(pushed.manifest_digest.to_string())
     );
+    s.shutdown().await.unwrap();
+}
+
+const SIGNATURE_TYPE: &str = "application/vnd.example.signature";
+
+fn signature_request(content: &'static [u8]) -> AttachRequest {
+    AttachRequest {
+        artifact_type: SIGNATURE_TYPE.into(),
+        files: vec![ArtifactFile {
+            name: "sig.txt".into(),
+            media_type: "application/octet-stream".into(),
+            bytes: Bytes::from_static(content),
+        }],
+        annotations: BTreeMap::from([("org.example.signer".to_string(), "ci".to_string())]),
+    }
+}
+
+/// `attach` and `discover` of the akb-oci client, through the referrers API or (with
+/// `--disable-referrers-api`) the referrers tag schema the client maintains.
+async fn attach_and_discover(args: &[&str], api: bool) {
+    let s = start(args).await;
+    let dir = workspace("testdata/aixf-federation/data-eng");
+    let pushed = push(&s, &dir, "kb/data-eng:v1").await.unwrap();
+    let r = reference(&s, "kb/data-eng:v1");
+    let client = RegistryClient::new(ClientOptions::default()).unwrap();
+    // Nothing attached yet: an empty list either way.
+    let d = client.discover(&r, None).await.unwrap();
+    assert!(d.referrers.is_empty());
+    assert_eq!(d.subject, pushed.manifest_digest);
+    let want = if api {
+        ReferrersSource::ReferrersApi
+    } else {
+        ReferrersSource::ReferrersTag
+    };
+    assert_eq!(d.source, want);
+
+    let a = client
+        .attach(&r, &signature_request(b"signature"))
+        .await
+        .unwrap();
+    assert_eq!(a.source, want);
+    assert_eq!(a.subject.digest, pushed.manifest_digest);
+    // The referrer of a sha512 bundle is sha512 (manifest and layer).
+    assert_eq!(a.descriptor.digest.algorithm(), Algorithm::Sha512);
+    assert_eq!(a.descriptor.artifact_type.as_deref(), Some(SIGNATURE_TYPE));
+    assert_eq!(a.descriptor.annotation("org.example.signer"), Some("ci"));
+    let fetched = client
+        .fetch_artifact(&r, &a.descriptor.digest)
+        .await
+        .unwrap();
+    assert_eq!(fetched.layers[0].0.digest.algorithm(), Algorithm::Sha512);
+    assert_eq!(fetched.layers[0].1.as_ref(), b"signature");
+    assert_eq!(
+        fetched.manifest.subject.as_ref().map(|s| &s.digest),
+        Some(&pushed.manifest_digest)
+    );
+
+    let api_url = format!(
+        "{}/v2/kb/data-eng/referrers/{}",
+        s.url(),
+        pushed.manifest_digest
+    );
+    let resp = reqwest::get(&api_url).await.unwrap();
+    let tag = referrers_tag(&pushed.manifest_digest);
+    if api {
+        assert_eq!(resp.status(), 200);
+        assert!(a.referrers_tag.is_none());
+    } else {
+        assert_eq!(resp.status(), 404);
+        assert_eq!(a.referrers_tag.as_deref(), Some(tag.as_str()));
+        // The tag holds an image index whose entry copies artifactType and annotations.
+        let ix = client.pull_manifest(&r, &tag).await.unwrap();
+        assert_eq!(ix.media_type, MEDIA_TYPE_IMAGE_INDEX);
+        let ix: ImageIndex = serde_json::from_slice(&ix.bytes).unwrap();
+        assert_eq!(ix.manifests, vec![a.descriptor.clone()]);
+        assert!(client.list_tags(&r).await.unwrap().contains(&tag));
+    }
+
+    // A second artifact, a re-attach (no duplicate), and type filters.
+    let b = client
+        .attach(
+            &r,
+            &AttachRequest {
+                artifact_type: "application/vnd.example.sbom".into(),
+                files: vec![],
+                annotations: BTreeMap::new(),
+            },
+        )
+        .await
+        .unwrap();
+    let again = client
+        .attach(&r, &signature_request(b"signature"))
+        .await
+        .unwrap();
+    assert_eq!(again.descriptor, a.descriptor);
+    let all = client.discover(&r, None).await.unwrap();
+    let mut got: Vec<&Digest> = all.referrers.iter().map(|d| &d.digest).collect();
+    got.sort();
+    let mut want_digests = vec![&a.descriptor.digest, &b.descriptor.digest];
+    want_digests.sort();
+    assert_eq!(got, want_digests);
+    let sigs = client.discover(&r, Some(SIGNATURE_TYPE)).await.unwrap();
+    assert_eq!(sigs.referrers, vec![a.descriptor.clone()]);
+    assert!(
+        client
+            .discover(&r, Some("application/vnd.other"))
+            .await
+            .unwrap()
+            .referrers
+            .is_empty()
+    );
+    // No files: the empty descriptor is the single layer.
+    let sbom = client
+        .fetch_artifact(&r, &b.descriptor.digest)
+        .await
+        .unwrap();
+    assert_eq!(sbom.manifest.layers, vec![Descriptor::empty()]);
+
+    // A sha256 subject gets sha256 referrers.
+    let blob = Bytes::from_static(b"plain");
+    let blob_d = Digest::sha256(&blob);
+    let plain = reference(&s, "kb/plain:v1");
+    client
+        .push_blob(&plain, &blob_d, blob.clone(), None)
+        .await
+        .unwrap();
+    client
+        .push_blob(
+            &plain,
+            &Digest::sha256(EMPTY_JSON),
+            Bytes::from_static(EMPTY_JSON),
+            None,
+        )
+        .await
+        .unwrap();
+    let m = ImageManifest {
+        schema_version: 2,
+        media_type: Some(MEDIA_TYPE_IMAGE_MANIFEST.into()),
+        artifact_type: Some("application/vnd.example.plain".into()),
+        config: Descriptor::empty(),
+        layers: vec![Descriptor::new("text/plain", blob_d, blob.len() as u64)],
+        subject: None,
+        annotations: None,
+    };
+    client
+        .push_manifest(
+            &plain,
+            "v1",
+            MEDIA_TYPE_IMAGE_MANIFEST,
+            Bytes::from(serde_json::to_vec(&m).unwrap()),
+        )
+        .await
+        .unwrap();
+    let p = client
+        .attach(&plain, &signature_request(b"plain signature"))
+        .await
+        .unwrap();
+    assert_eq!(p.descriptor.digest.algorithm(), Algorithm::Sha256);
+    assert_eq!(
+        client.discover(&plain, None).await.unwrap().referrers,
+        vec![p.descriptor]
+    );
+    // The bundle API lists the held bundle's referrers; no report without one.
+    let (_, v) = get_json(&format!("{}/akb/v1/bundles/data-eng", s.url())).await;
+    assert_eq!(v["referrers"].as_array().unwrap().len(), 2, "{v}");
+    assert!(v["report"].is_null(), "{v}");
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attach_and_discover_through_the_referrers_api() {
+    attach_and_discover(&["--memory"], true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attach_and_discover_fall_back_to_the_referrers_tag_schema() {
+    attach_and_discover(&["--memory", "--disable-referrers-api"], false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn referrers_api_can_be_disabled_for_tests() {
+    let s = start(&["--memory", "--disable-referrers-api"]).await;
+    let pushed = push(
+        &s,
+        &workspace("testdata/aixf-federation/household"),
+        "kb/household:v1",
+    )
+    .await
+    .unwrap();
+    let r = reference(&s, "kb/household:v1");
+    let client = RegistryClient::new(ClientOptions::default()).unwrap();
+    assert!(
+        client
+            .referrers_api(&r, &pushed.manifest_digest, None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // A manifest with a subject is stored, but the registry does not confirm the subject.
+    let built = akb_oci::build_artifact(
+        &client.resolve_subject(&r).await.unwrap(),
+        &signature_request(b"sig"),
+    )
+    .unwrap();
+    for (l, b) in &built.blobs {
+        client
+            .push_blob(&r, &l.digest, b.clone(), None)
+            .await
+            .unwrap();
+    }
+    client
+        .push_blob(
+            &r,
+            &Digest::sha256(EMPTY_JSON),
+            Bytes::from_static(EMPTY_JSON),
+            None,
+        )
+        .await
+        .unwrap();
+    let confirmed = client
+        .push_manifest_with_subject(&r, &built.digest, MEDIA_TYPE_IMAGE_MANIFEST, built.bytes)
+        .await
+        .unwrap();
+    assert_eq!(confirmed, None);
+    s.shutdown().await.unwrap();
+}
+
+/// `--attach-reports`: every pushed AI-XF bundle gets a report referrer produced by the server.
+async fn server_attaches_reports(args: &[&str]) {
+    let s = start(args).await;
+    let dir = workspace("testdata/aixf-federation/household");
+    let pushed = push(&s, &dir, "kb/household:v1").await.unwrap();
+    let r = reference(&s, "kb/household:v1");
+    let pinned = r.with_digest(pushed.manifest_digest.clone());
+    let client = RegistryClient::new(ClientOptions::default()).unwrap();
+    let found = client
+        .discover(&r, Some(ARTIFACT_TYPE_VALIDATION_REPORT))
+        .await
+        .unwrap();
+    assert_eq!(found.referrers.len(), 1, "{found:?}");
+    let desc = &found.referrers[0];
+    assert_eq!(
+        desc.annotation(annotations::REPORT_PRODUCER),
+        Some("akb-server")
+    );
+    assert_eq!(
+        desc.annotation(annotations::CREATED),
+        Some("2026-09-26T09:00:00Z")
+    );
+    let verdict = fetch_validation_report(&client, &pinned, desc)
+        .await
+        .unwrap();
+    assert_eq!(verdict.bundle.digest, pushed.manifest_digest);
+    assert_eq!(verdict.bundle.namespace.as_deref(), Some("household"));
+    assert_eq!(verdict.tool.name, "akb-server");
+    assert_eq!(verdict.aixf_level, Some(3));
+    // The stored report is the one the library builds for this bundle (deterministic).
+    let want = build_report(
+        &dir,
+        &pushed.manifest_digest,
+        ReportTool {
+            name: "akb-server".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+        },
+        Instant::now(),
+    )
+    .unwrap();
+    let fetched = client.fetch_artifact(&r, &desc.digest).await.unwrap();
+    assert_eq!(fetched.layers[0].1.as_ref(), want.to_bytes().as_slice());
+    assert_eq!(fetched.digest.algorithm(), Algorithm::Sha512);
+    // The bundle API lists the referrer and summarises the report.
+    let (_, v) = get_json(&format!("{}/akb/v1/bundles/household", s.url())).await;
+    assert_eq!(v["referrers"][0]["digest"], json!(desc.digest), "{v}");
+    assert_eq!(
+        v["referrers"][0]["artifactType"],
+        ARTIFACT_TYPE_VALIDATION_REPORT
+    );
+    assert_eq!(v["report"]["producer"], "akb-server");
+    assert_eq!(v["report"]["digest"], json!(desc.digest));
+    assert_eq!(v["report"]["errors"], json!(want.summary.counts.errors));
+    assert_eq!(v["report"]["aixf_level"], "3");
+    assert!(v["validation"]["findings"].is_array(), "{v}");
+    let (_, list) = get_json(&format!("{}/akb/v1/bundles", s.url())).await;
+    assert_eq!(list["bundles"][0]["report"], v["report"]);
+    // Pushing the same bundle again does not add a second report.
+    push(&s, &dir, "kb/household:v2").await.unwrap();
+    let again = client
+        .discover(&r, Some(ARTIFACT_TYPE_VALIDATION_REPORT))
+        .await
+        .unwrap();
+    assert_eq!(again.referrers.len(), 1);
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attach_reports_stores_server_reports_as_referrers() {
+    server_attaches_reports(&["--memory", "--attach-reports"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn attach_reports_without_the_referrers_api_use_the_tag_schema() {
+    server_attaches_reports(&["--memory", "--attach-reports", "--disable-referrers-api"]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forwarded_headers_shape_realms_locations_and_refs() {
+    let s = start(&["--memory", "--trust-forwarded-headers", "--token", "sekret"]).await;
+    let http = reqwest::Client::new();
+    let fwd = |r: reqwest::RequestBuilder| {
+        r.header("x-forwarded-proto", "https")
+            .header("x-forwarded-host", "kb.example.com")
+    };
+    let resp = fwd(http.post(format!("{}/v2/kb/x/blobs/uploads/", s.url())))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 401);
+    assert!(
+        www_authenticate(&resp).contains(r#"realm="https://kb.example.com/akb/v1/token""#),
+        "{}",
+        www_authenticate(&resp)
+    );
+    let resp = fwd(http.post(format!("{}/v2/kb/x/blobs/uploads/", s.url())))
+        .bearer_auth("sekret")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 202);
+    let loc = resp.headers()["location"].to_str().unwrap();
+    assert!(
+        loc.starts_with("https://kb.example.com/v2/kb/x/blobs/uploads/"),
+        "{loc}"
+    );
+    // Without forwarded headers: the Host header, still absolute.
+    let resp = http
+        .post(format!("{}/v2/kb/x/blobs/uploads/", s.url()))
+        .bearer_auth("sekret")
+        .send()
+        .await
+        .unwrap();
+    let loc = resp.headers()["location"].to_str().unwrap();
+    assert!(loc.starts_with(&format!("{}/v2/kb/x/", s.url())), "{loc}");
+    // A forwarded host that is not a plain host falls back to Host.
+    let resp = http
+        .post(format!("{}/v2/kb/x/blobs/uploads/", s.url()))
+        .header("x-forwarded-host", "evil.example/path")
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        www_authenticate(&resp).contains(&format!("realm=\"{}/akb/v1/token\"", s.url())),
+        "{}",
+        www_authenticate(&resp)
+    );
+    // A client push follows the absolute Locations; federation refs use the forwarded host.
+    let opts = PushOptions {
+        client: ClientOptions {
+            credentials: Credentials::Token("sekret".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    push_bundle(
+        &workspace("testdata/aixf-federation/data-eng"),
+        &reference(&s, "kb/data-eng:v1"),
+        &opts,
+    )
+    .await
+    .unwrap();
+    let v: Value = fwd(http.get(format!("{}/akb/v1/federation", s.url())))
+        .header("accept", "application/json")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        v["bundles"][0]["ref"], "kb.example.com/kb/data-eng:v1",
+        "{v}"
+    );
+    s.shutdown().await.unwrap();
+
+    // Without the flag the headers are ignored; --public-url wins over them.
+    for (args, realm) in [
+        (vec!["--memory", "--token", "sekret"], None),
+        (
+            vec![
+                "--memory",
+                "--token",
+                "sekret",
+                "--trust-forwarded-headers",
+                "--public-url",
+                "https://pub.example.com",
+            ],
+            Some("https://pub.example.com"),
+        ),
+    ] {
+        let s = start(&args).await;
+        let resp = fwd(http.post(format!("{}/v2/kb/x/blobs/uploads/", s.url())))
+            .send()
+            .await
+            .unwrap();
+        let realm = realm.map_or_else(|| s.url(), str::to_string);
+        assert!(
+            www_authenticate(&resp).contains(&format!("realm=\"{realm}/akb/v1/token\"")),
+            "{}",
+            www_authenticate(&resp)
+        );
+        let resp = fwd(http.post(format!("{}/v2/kb/x/blobs/uploads/", s.url())))
+            .bearer_auth("sekret")
+            .send()
+            .await
+            .unwrap();
+        assert!(
+            resp.headers()["location"]
+                .to_str()
+                .unwrap()
+                .starts_with("/v2/kb/x/blobs/uploads/")
+        );
+        s.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn metrics_token_guards_metrics() {
+    let s = start(&["--memory", "--metrics-token", "m3tr1cs"]).await;
+    let http = reqwest::Client::new();
+    let url = format!("{}/metrics", s.url());
+    let r = http.get(&url).send().await.unwrap();
+    assert_eq!(r.status(), 401);
+    assert!(www_authenticate(&r).starts_with("Bearer"));
+    let r = http.get(&url).bearer_auth("wrong").send().await.unwrap();
+    assert_eq!(r.status(), 401);
+    let r = http
+        .get(&url)
+        .basic_auth("x", Some("m3tr1cs"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    let r = http.get(&url).bearer_auth("m3tr1cs").send().await.unwrap();
+    assert_eq!(r.status(), 200);
+    assert!(!r.text().await.unwrap().contains("m3tr1cs"));
+    s.shutdown().await.unwrap();
+    // Unset: open as before.
+    let s = start(&["--memory"]).await;
+    let r = http
+        .get(format!("{}/metrics", s.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
     s.shutdown().await.unwrap();
 }

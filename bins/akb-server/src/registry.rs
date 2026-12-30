@@ -182,6 +182,17 @@ pub async fn handle(
         "docker-distribution-api-version",
         HeaderValue::from_static(API_VERSION),
     );
+    // Behind a proxy (--trust-forwarded-headers), Locations name the public URL.
+    if auth::uses_forwarded_base(&state)
+        && let Some(path) = resp
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .filter(|l| l.starts_with('/'))
+    {
+        let absolute = format!("{}{path}", auth::base_url(&state, &headers));
+        resp.headers_mut().insert(header::LOCATION, hv(&absolute));
+    }
     let status = resp.status().as_u16().to_string();
     metrics::counter!("akb_http_requests_total", "route" => label, "method" => method.to_string(), "status" => status.clone()).increment(1);
     metrics::histogram!("akb_http_request_duration_seconds", "route" => label, "method" => method.to_string(), "status" => status)
@@ -671,6 +682,18 @@ async fn manifest_put(
     if let Some(c) = candidate {
         state.federation.commit(state.storage.as_ref(), c).await;
     }
+    if aixf.is_some() && state.config.attach_reports {
+        let subject = Descriptor::new(media_type.clone(), digest.clone(), bytes.len() as u64);
+        match crate::reports::attach_report(state, name, &subject).await {
+            Ok(Some(d)) => {
+                tracing::info!(repository = %name, subject = %digest, report = %d, "validation report attached")
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!(repository = %name, subject = %digest, error = %e, "validation report not attached")
+            }
+        }
+    }
     metrics::counter!("akb_manifest_pushes_total").increment(1);
     metrics::counter!("akb_blob_bytes_in_total").increment(bytes.len() as u64);
     let mut resp = StatusCode::CREATED.into_response();
@@ -680,7 +703,7 @@ async fn manifest_put(
         hv(&format!("/v2/{name}/manifests/{digest}")),
     );
     h.insert("docker-content-digest", hv(&digest.to_string()));
-    if let Some(s) = subject {
+    if let Some(s) = subject.filter(|_| !state.config.disable_referrers_api) {
         h.insert("oci-subject", hv(&s.to_string()));
     }
     if by_digest && !tag_params.is_empty() {
@@ -1261,37 +1284,55 @@ async fn upload_cancel(state: &AppState, name: &str, id: &str) -> Result<Respons
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// The referrers of `subject` in `repo` as referrers-list descriptors (`artifactType`, else
+/// the config media type; the manifest's annotations), optionally of one artifact type.
+pub async fn referrer_list(
+    state: &AppState,
+    repo: &str,
+    subject: &Digest,
+    artifact_type: Option<&str>,
+) -> std::io::Result<Vec<Descriptor>> {
+    let mut out = vec![];
+    for d in state.storage.referrers(repo, subject).await? {
+        let Some((media_type, bytes)) = state.storage.manifest_get(repo, &d).await? else {
+            continue;
+        };
+        let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        let found_type = v
+            .get("artifactType")
+            .and_then(Value::as_str)
+            .or_else(|| v.get("config")?.get("mediaType")?.as_str())
+            .map(str::to_string);
+        if let Some(f) = artifact_type
+            && found_type.as_deref() != Some(f)
+        {
+            continue;
+        }
+        let mut desc = Descriptor::new(media_type, d.clone(), bytes.len() as u64);
+        desc.artifact_type = found_type;
+        desc.annotations = v
+            .get("annotations")
+            .and_then(|a| serde_json::from_value(a.clone()).ok());
+        out.push(desc);
+    }
+    Ok(out)
+}
+
 async fn referrers(
     state: &AppState,
     name: &str,
     digest: &str,
     q: &HashMap<String, String>,
 ) -> Result<Response> {
+    if state.config.disable_referrers_api {
+        return Err(not_found(
+            Code::Unsupported,
+            "the referrers API is disabled (--disable-referrers-api); use the referrers tag schema",
+        ));
+    }
     let subject = parse_digest(digest)?;
     let filter = q.get("artifactType").filter(|t| !t.is_empty());
-    let mut out = vec![];
-    for d in state.storage.referrers(name, &subject).await? {
-        let Some((media_type, bytes)) = state.storage.manifest_get(name, &d).await? else {
-            continue;
-        };
-        let v: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-        let artifact_type = v
-            .get("artifactType")
-            .and_then(Value::as_str)
-            .or_else(|| v.get("config")?.get("mediaType")?.as_str())
-            .map(str::to_string);
-        if let Some(f) = filter
-            && artifact_type.as_deref() != Some(f.as_str())
-        {
-            continue;
-        }
-        let mut desc = Descriptor::new(media_type, d.clone(), bytes.len() as u64);
-        desc.artifact_type = artifact_type;
-        desc.annotations = v
-            .get("annotations")
-            .and_then(|a| serde_json::from_value(a.clone()).ok());
-        out.push(desc);
-    }
+    let out = referrer_list(state, name, &subject, filter.map(String::as_str)).await?;
     let body = serde_json::to_vec(&ImageIndex::of(out)).map_err(RegistryError::internal)?;
     let mut resp = Response::new(Body::from(body));
     resp.headers_mut().insert(

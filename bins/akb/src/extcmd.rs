@@ -1141,18 +1141,38 @@ fn resolve_remote(server: &str, from: &str, reference: &str) -> CmdResult {
     }))
 }
 
-/// `akb push`.
-pub fn push(a: PushArgs) -> CmdResult {
-    use serde_json::json;
-    let reference = parse_reference(&a.reference, &a.registry)?;
+/// `key=value` annotations of `--annotation`.
+fn parse_annotations(
+    kvs: &[String],
+) -> Result<std::collections::BTreeMap<String, String>, OkfError> {
     let mut annotations = std::collections::BTreeMap::new();
-    for kv in &a.annotations {
+    for kv in kvs {
         let (k, v) = kv
             .split_once('=')
             .filter(|(k, _)| !k.is_empty())
             .ok_or_else(|| OkfError::usage(format!("--annotation {kv:?}: expected key=value")))?;
         annotations.insert(k.to_string(), v.to_string());
     }
+    Ok(annotations)
+}
+
+/// The report's referrer as CLI output.
+fn attached_json(a: &akb_oci::Attached) -> Value {
+    serde_json::json!({
+        "reference": a.reference,
+        "digest": a.descriptor.digest,
+        "artifactType": a.descriptor.artifact_type,
+        "annotations": a.descriptor.annotations,
+        "source": a.source,
+        "referrers_tag": a.referrers_tag,
+    })
+}
+
+/// `akb push`.
+pub fn push(a: PushArgs, now: Instant) -> CmdResult {
+    use serde_json::json;
+    let reference = parse_reference(&a.reference, &a.registry)?;
+    let annotations = parse_annotations(&a.annotations)?;
     if !std::path::Path::new(&a.bundle).is_dir() {
         return Err(OkfError::io(format!(
             "bundle {} is not a directory",
@@ -1173,9 +1193,33 @@ pub fn push(a: PushArgs) -> CmdResult {
         source: a.source,
         mount_from: None,
     };
-    let r = runtime()?
+    let rt = runtime()?;
+    let r = rt
         .block_on(akb_oci::push_bundle(&a.bundle, &reference, &opts))
         .map_err(oci_err)?;
+    let report = if a.attach_report {
+        let report = akb_oci::build_report(
+            &a.bundle,
+            &r.manifest_digest,
+            akb_oci::ReportTool {
+                name: "akb".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+            },
+            now,
+        )
+        .map_err(|e| OkfError::validation(format!("validation report: {e}")))?;
+        let client = akb_oci::RegistryClient::new(opts.client.clone()).map_err(oci_err)?;
+        let pinned = reference.with_digest(r.manifest_digest.clone());
+        let attached = rt
+            .block_on(client.attach(&pinned, &report.attach_request()))
+            .map_err(oci_err)?;
+        let mut v = attached_json(&attached);
+        v["summary"] = json!(report.summary);
+        v["aixf_level"] = json!(report.aixf_level);
+        v
+    } else {
+        Value::Null
+    };
     crate::out::json(&json!({
         "command": "push",
         "bundle": a.bundle,
@@ -1187,6 +1231,75 @@ pub fn push(a: PushArgs) -> CmdResult {
         "layer_uploaded": r.layer_uploaded,
         "skipped_symlinks": r.skipped_symlinks,
         "annotations": r.annotations,
+        "report": report,
+    }))
+}
+
+/// `akb attach`.
+pub fn attach(a: AttachArgs) -> CmdResult {
+    use serde_json::json;
+    let reference = parse_reference(&a.reference, &a.registry)?;
+    let annotations = parse_annotations(&a.annotations)?;
+    let mut files = vec![];
+    for f in &a.files {
+        let (path, media_type) = match f.rsplit_once(':') {
+            Some((p, mt)) if !p.is_empty() && mt.contains('/') => (p, mt),
+            _ => (f.as_str(), akb_oci::types::MEDIA_TYPE_ATTACHED_FILE),
+        };
+        let bytes = std::fs::read(path).map_err(|e| OkfError::io(format!("read {path}: {e}")))?;
+        let name = std::path::Path::new(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| path.to_string());
+        files.push(akb_oci::ArtifactFile {
+            name,
+            media_type: media_type.to_string(),
+            bytes: bytes.into(),
+        });
+    }
+    let request = akb_oci::AttachRequest {
+        artifact_type: a.artifact_type.clone(),
+        files,
+        annotations,
+    };
+    let client = akb_oci::RegistryClient::new(client_options(&a.registry)).map_err(oci_err)?;
+    let attached = runtime()?
+        .block_on(client.attach(&reference, &request))
+        .map_err(oci_err)?;
+    let mut v = attached_json(&attached);
+    v["command"] = json!("attach");
+    v["subject"] = json!({
+        "reference": reference.with_digest(attached.subject.digest.clone()).to_string(),
+        "digest": attached.subject.digest,
+        "mediaType": attached.subject.media_type,
+        "size": attached.subject.size,
+    });
+    v["files"] = json!(
+        request
+            .files
+            .iter()
+            .map(|f| json!({"name": f.name, "mediaType": f.media_type, "size": f.bytes.len()}))
+            .collect::<Vec<_>>()
+    );
+    crate::out::json(&v)
+}
+
+/// `akb discover`.
+pub fn discover(a: DiscoverArgs) -> CmdResult {
+    use serde_json::json;
+    let reference = parse_reference(&a.reference, &a.registry)?;
+    let client = akb_oci::RegistryClient::new(client_options(&a.registry)).map_err(oci_err)?;
+    let d = runtime()?
+        .block_on(client.discover(&reference, a.artifact_type.as_deref()))
+        .map_err(oci_err)?;
+    crate::out::json(&json!({
+        "command": "discover",
+        "reference": d.reference,
+        "subject": d.subject,
+        "artifactType": a.artifact_type,
+        "source": d.source,
+        "referrers": d.referrers,
+        "count": d.referrers.len(),
     }))
 }
 
@@ -1221,12 +1334,100 @@ pub fn federation(c: FederationCmd) -> CmdResult {
         FederationCmd::Pull {
             manifest,
             cache,
+            require_report,
+            max_errors,
+            min_level,
             registry,
-        } => federation_pull(&manifest, cache.as_deref(), &registry),
+        } => {
+            let policy = require_report.then_some(ReportPolicy {
+                max_errors,
+                min_level,
+            });
+            federation_pull(&manifest, cache.as_deref(), policy, &registry)
+        }
     }
 }
 
-fn federation_pull(source: &str, cache: Option<&str>, reg: &RegistryArgs) -> CmdResult {
+/// `akb federation pull --require-report [--max-errors N] [--min-level N]`.
+#[derive(Debug, Clone, Copy)]
+struct ReportPolicy {
+    max_errors: Option<usize>,
+    min_level: Option<u8>,
+}
+
+/// The outcome of [`check_reports`] for one bundle.
+enum ReportCheck {
+    /// At least one verified report, and every verified report passes the thresholds.
+    Passed(Vec<Value>),
+    /// Refused: why, the verified reports, and the referrers that failed verification.
+    Refused {
+        reason: String,
+        reports: Vec<Value>,
+        invalid: Vec<Value>,
+    },
+    /// The registry could not be asked.
+    Unreachable(String),
+}
+
+/// Discover the validation reports of `pinned`, verify each and apply the thresholds.
+fn check_reports(
+    rt: &tokio::runtime::Runtime,
+    client: &akb_oci::RegistryClient,
+    pinned: &akb_oci::Reference,
+    policy: ReportPolicy,
+) -> ReportCheck {
+    use akb_oci::types::ARTIFACT_TYPE_VALIDATION_REPORT;
+    use serde_json::json;
+    let found = match rt.block_on(client.discover(pinned, Some(ARTIFACT_TYPE_VALIDATION_REPORT))) {
+        Ok(f) => f,
+        Err(e) => return ReportCheck::Unreachable(e.to_string()),
+    };
+    let (mut reports, mut invalid, mut failures) = (vec![], vec![], vec![]);
+    for r in &found.referrers {
+        match rt.block_on(akb_oci::report::fetch_validation_report(client, pinned, r)) {
+            Ok(v) => {
+                let fails = v.failures(policy.max_errors, policy.min_level);
+                failures.extend(fails.iter().map(|f| format!("{}: {f}", r.digest)));
+                reports.push(json!({
+                    "digest": r.digest,
+                    "producer": v.tool.name,
+                    "tool_version": v.tool.version,
+                    "errors": v.summary.counts.errors,
+                    "warnings": v.summary.counts.warnings,
+                    "aixf_level": v.aixf_level,
+                    "passes": fails.is_empty(),
+                }));
+            }
+            Err(e) => invalid.push(json!({"digest": r.digest, "error": e.to_string()})),
+        }
+    }
+    let reason = if found.referrers.is_empty() {
+        Some(format!(
+            "no {ARTIFACT_TYPE_VALIDATION_REPORT} referrer (attach one with `akb push --attach-report`, or run akb-server --attach-reports)"
+        ))
+    } else if reports.is_empty() {
+        Some("no validation report referrer could be verified".to_string())
+    } else if !failures.is_empty() {
+        Some(failures.join("; "))
+    } else {
+        None
+    };
+    match reason {
+        Some(reason) => ReportCheck::Refused {
+            reason,
+            reports,
+            invalid,
+        },
+        None => ReportCheck::Passed(reports),
+    }
+}
+
+fn federation_pull(
+    source: &str,
+    cache: Option<&str>,
+    report_policy: Option<ReportPolicy>,
+    reg: &RegistryArgs,
+) -> CmdResult {
     use akb_aixf::manifest::{BundleSource, FederationManifest};
     use serde_json::json;
     use std::path::{Path, PathBuf};
@@ -1282,8 +1483,9 @@ fn federation_pull(source: &str, cache: Option<&str>, reg: &RegistryArgs) -> Cmd
         ..Default::default()
     };
     let rt = runtime()?;
+    let client = akb_oci::RegistryClient::new(client_options(reg)).map_err(oci_err)?;
     let mut results = vec![];
-    let (mut pulled, mut cached, mut failed, mut skipped) = (0, 0, 0, 0);
+    let (mut pulled, mut cached, mut failed, mut skipped, mut refused) = (0, 0, 0, 0, 0);
     for e in &manifest.bundles {
         let mut item = json!({"namespace": e.namespace, "source": e.source.as_str(), "ref": e.ref_, "digest": e.digest});
         if e.source != BundleSource::Oci {
@@ -1293,18 +1495,48 @@ fn federation_pull(source: &str, cache: Option<&str>, reg: &RegistryArgs) -> Cmd
             results.push(item);
             continue;
         }
-        let outcome = (|| {
+        let target = (|| {
             let r = e.ref_.as_deref().ok_or_else(|| "no `ref`".to_string())?;
             let d = e.digest.as_deref().ok_or_else(|| {
                 "no `digest`: an OCI entry is pulled and verified by digest (§9.5)".to_string()
             })?;
             let reference = akb_oci::Reference::parse_with(r, &cfg).map_err(|e| e.to_string())?;
             let digest = akb_oci::Digest::parse(d).map_err(|e| e.to_string())?;
+            Ok::<_, String>((reference, digest))
+        })();
+        if let (Some(policy), Ok((reference, digest))) = (report_policy, &target) {
+            match check_reports(&rt, &client, &reference.with_digest(digest.clone()), policy) {
+                ReportCheck::Passed(reports) => item["reports"] = json!(reports),
+                ReportCheck::Refused {
+                    reason,
+                    reports,
+                    invalid,
+                } => {
+                    refused += 1;
+                    item["status"] = json!("refused");
+                    item["reason"] = json!(reason);
+                    item["reports"] = json!(reports);
+                    if !invalid.is_empty() {
+                        item["invalid_reports"] = json!(invalid);
+                    }
+                    results.push(item);
+                    continue;
+                }
+                ReportCheck::Unreachable(msg) => {
+                    failed += 1;
+                    item["status"] = json!("failed");
+                    item["error"] = json!(format!("discover validation reports: {msg}"));
+                    results.push(item);
+                    continue;
+                }
+            }
+        }
+        let outcome = target.and_then(|(reference, digest)| {
             rt.block_on(akb_oci::bundle::pull_to_cache(
                 &reference, &digest, &root, &opts,
             ))
             .map_err(|e| e.to_string())
-        })();
+        });
         match outcome {
             Ok(c) => {
                 if c.cached {
@@ -1345,9 +1577,13 @@ fn federation_pull(source: &str, cache: Option<&str>, reg: &RegistryArgs) -> Cmd
         "cached": cached,
         "failed": failed,
         "skipped": skipped,
+        "refused": refused,
+        "require_report": report_policy.map(|p| json!({"max_errors": p.max_errors, "min_level": p.min_level})),
     }))?;
     Ok(if failed > 0 {
         akb_okf::envelope::exit::IO
+    } else if refused > 0 {
+        akb_okf::envelope::exit::VALIDATION
     } else {
         0
     })

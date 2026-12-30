@@ -582,6 +582,46 @@ pub struct PushArgs {
         value_parser = ["sha256", "sha512"]
     )]
     pub digest_algorithm: String,
+    /// After pushing, build the bundle's validation report (OKF, AI-XF, LinkML and SHACL
+    /// findings, conformance level) and attach it to the pushed manifest as a referrer
+    /// (application/vnd.akb.validation-report.v1+json).
+    #[arg(long)]
+    pub attach_report: bool,
+    /// Registry flags.
+    #[command(flatten)]
+    pub registry: RegistryArgs,
+}
+
+/// `akb attach`.
+#[derive(Debug, Args)]
+pub struct AttachArgs {
+    /// The subject: `host[:port]/repository[:tag][@digest]`, `repository[:tag]` or
+    /// `ai-xf://<namespace>[:tag]`.
+    pub reference: String,
+    /// Files to attach, each one layer: `<file>[:<media type>]` (default media type
+    /// application/vnd.oci.image.layer.v1.tar).
+    #[arg(value_name = "FILE")]
+    pub files: Vec<String>,
+    /// The artifact's type, e.g. application/vnd.example.signature.
+    #[arg(long, value_name = "TYPE")]
+    pub artifact_type: String,
+    /// Manifest annotation `key=value` (repeatable).
+    #[arg(long = "annotation", value_name = "KEY=VALUE")]
+    pub annotations: Vec<String>,
+    /// Registry flags.
+    #[command(flatten)]
+    pub registry: RegistryArgs,
+}
+
+/// `akb discover`.
+#[derive(Debug, Args)]
+pub struct DiscoverArgs {
+    /// The subject: `host[:port]/repository[:tag][@digest]`, `repository[:tag]` or
+    /// `ai-xf://<namespace>[:tag]`.
+    pub reference: String,
+    /// Only referrers of this artifact type.
+    #[arg(long, value_name = "TYPE")]
+    pub artifact_type: Option<String>,
     /// Registry flags.
     #[command(flatten)]
     pub registry: RegistryArgs,
@@ -616,6 +656,22 @@ pub enum FederationCmd {
         /// current directory, where the manifest is saved as federation.ai-xf.yaml).
         #[arg(long, value_name = "DIR")]
         cache: Option<String>,
+        /// Refuse bundles without a verified validation report referrer
+        /// (application/vnd.akb.validation-report.v1+json) describing their digest.
+        #[arg(long)]
+        require_report: bool,
+        /// With --require-report: refuse bundles whose report has more errors than this.
+        #[arg(long, value_name = "N", requires = "require_report")]
+        max_errors: Option<usize>,
+        /// With --require-report: refuse bundles whose report gives a lower AI-XF conformance
+        /// level.
+        #[arg(
+            long,
+            value_name = "LEVEL",
+            requires = "require_report",
+            value_parser = clap::value_parser!(u8).range(0..=3)
+        )]
+        min_level: Option<u8>,
         /// Registry flags.
         #[command(flatten)]
         registry: RegistryArgs,

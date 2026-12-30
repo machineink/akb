@@ -3,7 +3,7 @@
 //! | Route | |
 //! |---|---|
 //! | `GET /akb/v1/federation` | federation manifest (§9.5), YAML or JSON |
-//! | `GET /akb/v1/bundles`, `/akb/v1/bundles/<namespace>` | held bundles |
+//! | `GET /akb/v1/bundles`, `/akb/v1/bundles/<namespace>` | held bundles, their referrers and validation report summary |
 //! | `GET /akb/v1/resolve?from=&ref=[&path=]` | §9.2 resolution over held bundles |
 //! | `GET /akb/v1/concepts/<namespace>/<id>` | one concept with bundle provenance (§9.8) |
 //! | `GET /akb/v1/search?q=[&namespace=][&limit=]` | BM25 across held bundles (§9.7) |
@@ -18,6 +18,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
+
+use akb_oci::types::{ARTIFACT_TYPE_VALIDATION_REPORT, annotations as ann};
 
 use crate::auth;
 use crate::errors::ApiError;
@@ -99,7 +101,12 @@ pub async fn bundles(State(state): State<Arc<AppState>>, headers: HeaderMap) -> 
     guard!(state, headers);
     let host = public_host(&state, &headers);
     let view = state.federation.view();
-    let items: Vec<Value> = view.held.values().map(|h| h.summary(&host)).collect();
+    let mut items: Vec<Value> = vec![];
+    for h in view.held.values() {
+        let mut v = h.summary(&host);
+        add_referrers(&state, h, &mut v).await?;
+        items.push(v);
+    }
     Ok(axum::Json(json!({
         "federation": state.config.federation,
         "order": view.federation.federation_order(None),
@@ -128,7 +135,8 @@ pub async fn bundle(
     let h = held(&view, &ns)?;
     let mut v = h.summary(&host);
     v["unmet"] = json!(h.level.unmet);
-    v["report"] = json!(h.report);
+    v["validation"] = json!(h.report);
+    add_referrers(&state, h, &mut v).await?;
     v["concepts"] = json!(
         h.bundle
             .okf
@@ -138,6 +146,43 @@ pub async fn bundle(
             .collect::<Vec<_>>()
     );
     Ok(axum::Json(v).into_response())
+}
+
+/// `referrers`: every referrer of the held bundle manifest (`{digest, artifactType,
+/// annotations}`: reports, signatures, SBOMs, …); `report`: a summary of its validation
+/// report referrer (this server's own when there are several), else `null`.
+async fn add_referrers(state: &AppState, h: &Held, v: &mut Value) -> Result<(), ApiError> {
+    let subject = akb_oci::Digest::parse(&h.record.manifest_digest)
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let list = crate::registry::referrer_list(state, &h.record.repository, &subject, None)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let reports: Vec<&akb_oci::types::Descriptor> = list
+        .iter()
+        .filter(|d| d.artifact_type.as_deref() == Some(ARTIFACT_TYPE_VALIDATION_REPORT))
+        .collect();
+    let report = reports
+        .iter()
+        .find(|d| d.annotation(ann::REPORT_PRODUCER) == Some(crate::reports::PRODUCER))
+        .or_else(|| reports.first())
+        .map(|d| {
+            let count = |k: &str| d.annotation(k).and_then(|n| n.parse::<u64>().ok());
+            json!({
+                "digest": d.digest,
+                "producer": d.annotation(ann::REPORT_PRODUCER),
+                "created": d.annotation(ann::CREATED),
+                "errors": count(ann::REPORT_ERRORS),
+                "warnings": count(ann::REPORT_WARNINGS),
+                "aixf_level": d.annotation(ann::REPORT_AIXF_LEVEL),
+            })
+        });
+    v["referrers"] = json!(
+        list.iter()
+            .map(|d| json!({"digest": d.digest, "artifactType": d.artifact_type, "annotations": d.annotations}))
+            .collect::<Vec<_>>()
+    );
+    v["report"] = json!(report);
+    Ok(())
 }
 
 /// Identity fields of one concept (§9.8: `namespace`, `id`, `ref`).
@@ -339,8 +384,25 @@ pub async fn readyz(State(state): State<Arc<AppState>>) -> Response {
     }
 }
 
-/// `GET /metrics` (Prometheus text format).
-pub async fn metrics_text(State(state): State<Arc<AppState>>) -> Response {
+/// `GET /metrics` (Prometheus text format). With `--metrics-token`, the request needs
+/// `Authorization: Bearer <token>` (`401` otherwise).
+pub async fn metrics_text(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+    if let Some(token) = &state.config.metrics_token {
+        let presented = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split_once(' '))
+            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+            .map(|(_, t)| t.trim());
+        if !presented.is_some_and(|t| token.matches(t)) {
+            return (
+                StatusCode::UNAUTHORIZED,
+                [(header::WWW_AUTHENTICATE, "Bearer realm=\"metrics\"")],
+                "unauthorized\n",
+            )
+                .into_response();
+        }
+    }
     let mut resp = state.metrics.render().into_response();
     resp.headers_mut().insert(
         header::CONTENT_TYPE,

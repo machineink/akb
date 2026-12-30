@@ -12,6 +12,10 @@
 //! - [`client`]: an async registry client with Basic and Bearer-token authentication.
 //! - [`bundle`]: `push_bundle`, `pull_bundle`, and the federation pull cache
 //!   (`.akb/oci/<algo>/<hex>/`).
+//! - [`referrers`]: `attach` and `discover`, with the referrers API or, for registries
+//!   without it, the referrers tag schema (`<alg>-<hex>` index tags).
+//! - [`report`]: validation reports (OKF, AI-XF, LinkML, SHACL findings and the conformance
+//!   level) attached to a bundle manifest as `application/vnd.akb.validation-report.v1+json`.
 #![warn(missing_docs)]
 
 pub mod bundle;
@@ -21,6 +25,8 @@ pub mod error;
 pub mod manifest;
 pub mod pack;
 pub mod reference;
+pub mod referrers;
+pub mod report;
 pub mod types;
 
 pub use bundle::{PullOptions, PullResult, PushOptions, PushResult, pull_bundle, push_bundle};
@@ -30,3 +36,8 @@ pub use error::OciError;
 pub use manifest::{BuiltManifest, build_manifest};
 pub use pack::{Packed, UnpackReport, pack_bundle, pack_bundle_with, unpack_bundle};
 pub use reference::{ConceptRef, RefConfig, Reference};
+pub use referrers::{
+    ArtifactFile, AttachRequest, Attached, BuiltArtifact, Discovered, ReferrersSource,
+    build_artifact, referrers_tag,
+};
+pub use report::{ReportTool, ReportVerdict, ValidationReport, build_report};

@@ -7,6 +7,7 @@
 //! - [`registry`]: `/v2/` (end-1 … end-13, referrers, `_catalog`), `Accept` negotiation, and
 //!   the `--bundle-digest` policy (AI-XF bundle manifests are sha512 by default).
 //! - [`federation`]: the index of held bundles and the push policy.
+//! - [`reports`]: `--attach-reports`, validation reports attached to pushed bundles.
 //! - [`api`]: `/akb/v1/` federation, bundles, resolve, concepts, search, token.
 //! - [`storage`]: filesystem, S3-compatible (R2) and in-memory backends.
 //! - [`gc`]: garbage collection of unreferenced blobs.
@@ -23,6 +24,7 @@ pub mod errors;
 pub mod federation;
 pub mod gc;
 pub mod registry;
+pub mod reports;
 pub mod state;
 pub mod storage;
 pub mod telemetry;

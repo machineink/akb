@@ -147,6 +147,12 @@ fn unpack_limits() -> UnpackLimits {
     }
 }
 
+/// `<root>/<algorithm>/<hex>/`: where a bundle manifest's layer is unpacked (in `bundle/`).
+fn unpacked_entry(root: &Path, manifest_digest: &Digest) -> PathBuf {
+    root.join(manifest_digest.algorithm().as_str())
+        .join(manifest_digest.hex())
+}
+
 /// Unpack (once) and load the bundle of a manifest; compute its level and findings.
 fn load_bundle(
     root: &Path,
@@ -157,9 +163,7 @@ fn load_bundle(
     let layer_desc = manifest
         .bundle_layer()
         .ok_or("the manifest has no AI-XF bundle layer")?;
-    let entry = root
-        .join(manifest_digest.algorithm().as_str())
-        .join(manifest_digest.hex());
+    let entry = unpacked_entry(root, manifest_digest);
     let dir = entry.join("bundle");
     if !dir.is_dir() {
         let staging = root.join(format!(".{}.partial", uuid::Uuid::new_v4().simple()));
@@ -219,6 +223,11 @@ impl FederationIndex {
             view: RwLock::new(Arc::new(FedView::default())),
             write: tokio::sync::Mutex::new(()),
         }
+    }
+
+    /// The directory an admitted bundle manifest was unpacked into.
+    pub fn bundle_dir(&self, manifest_digest: &Digest) -> PathBuf {
+        unpacked_entry(&self.root, manifest_digest).join("bundle")
     }
 
     /// The current snapshot.

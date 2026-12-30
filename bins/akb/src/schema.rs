@@ -41,6 +41,9 @@ fn side_effects(path: &str) -> Option<Value> {
         "pull" => {
             json!({"writes_files": true, "overwrites_existing": false, "targets": ["<dir>/"], "unless": "the directory is not empty (use --force, which replaces files with the same paths)"})
         }
+        "attach" => {
+            json!({"writes_files": false, "writes_registry": true, "overwrites_existing": false, "targets": ["<registry>/<repository>@<artifact digest> (manifest with subject, layers)", "<registry>/<repository>:<alg>-<hex> (referrers tag index, only when the registry has no referrers API)"]})
+        }
         "federation pull" => {
             json!({"writes_files": true, "overwrites_existing": false, "targets": ["<cache>/.akb/oci/<algorithm>/<hex>/manifest.json", "<cache>/.akb/oci/<algorithm>/<hex>/bundle/", "<cache>/federation.ai-xf.yaml"], "notes": "the manifest is written only for URL sources or a --cache outside the manifest's directory; verified cache entries are reused"})
         }

@@ -536,17 +536,58 @@ pub fn intersect(allowed: &Access, requested: &Requested) -> Access {
     out
 }
 
-/// The public base URL: `--public-url`, else `http://<Host>`.
+/// The first value of a (possibly comma-separated, proxy-chained) header.
+fn first_header_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get(name)?
+        .to_str()
+        .ok()?
+        .split(',')
+        .next()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+}
+
+/// `true` for a `host[:port]` that can go into a URL as is (DNS name, IPv4 or bracketed IPv6).
+fn is_plain_host(h: &str) -> bool {
+    !h.is_empty()
+        && h.len() <= 255
+        && h.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
+}
+
+/// `true` when the base URL comes from the request's forwarded headers (`--trust-forwarded-headers`
+/// without `--public-url`): `Location` headers are then absolute.
+pub fn uses_forwarded_base(state: &AppState) -> bool {
+    state.config.public_url.is_none() && state.config.trust_forwarded_headers
+}
+
+/// The public base URL: `--public-url`; else, with `--trust-forwarded-headers`,
+/// `<X-Forwarded-Proto>://<X-Forwarded-Host>` (each falling back to `http` and `Host`); else
+/// `http://<Host>`.
 pub fn base_url(state: &AppState, headers: &HeaderMap) -> String {
     if let Some(u) = &state.config.public_url {
         return u.trim_end_matches('/').to_string();
     }
-    let host = headers
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .map(str::to_string)
-        .unwrap_or_else(|| state.config.listen.to_string());
-    format!("http://{host}")
+    let host_header = || {
+        headers
+            .get(header::HOST)
+            .and_then(|h| h.to_str().ok())
+            .map(str::to_string)
+            .unwrap_or_else(|| state.config.listen.to_string())
+    };
+    if state.config.trust_forwarded_headers {
+        let scheme = first_header_value(headers, "x-forwarded-proto")
+            .map(str::to_ascii_lowercase)
+            .filter(|p| p == "http" || p == "https")
+            .unwrap_or_else(|| "http".to_string());
+        let host = first_header_value(headers, "x-forwarded-host")
+            .filter(|h| is_plain_host(h))
+            .map(str::to_string)
+            .unwrap_or_else(host_header);
+        return format!("{scheme}://{host}");
+    }
+    format!("http://{}", host_header())
 }
 
 fn challenge_value(
@@ -697,6 +738,21 @@ pub fn token_endpoint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forwarded_header_values() {
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-proto", "https, http".parse().unwrap());
+        h.insert("x-forwarded-host", "kb.example.com".parse().unwrap());
+        assert_eq!(first_header_value(&h, "x-forwarded-proto"), Some("https"));
+        assert_eq!(
+            first_header_value(&h, "x-forwarded-host"),
+            Some("kb.example.com")
+        );
+        assert_eq!(first_header_value(&h, "x-missing"), None);
+        assert!(is_plain_host("kb.example.com:8443") && is_plain_host("[::1]:5000"));
+        assert!(!is_plain_host("evil.com/path") && !is_plain_host("a\"b") && !is_plain_host(""));
+    }
 
     #[test]
     fn patterns() {

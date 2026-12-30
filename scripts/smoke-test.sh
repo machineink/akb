@@ -8,12 +8,15 @@
 #
 # With the `akb` CLI it:
 #   1. checks GET /healthz, /readyz and /v2/;
-#   2. pushes knowledge/ as ai-xf://akb:<tag>, pulls it back and diffs it against the source;
-#   3. fetches GET /akb/v1/federation and checks the akb bundle is listed (with the pushed
-#      digest when the federation lists this tag);
-#   4. runs `akb federation pull` into a scratch cache, then `akb aixf resolve` offline;
-#   5. runs `akb get ai-xf://akb/trust-tier --registry <base-url>`;
-#   6. checks GET /metrics counts the push.
+#   2. pushes knowledge/ as ai-xf://akb:<tag> (a sha512 manifest digest), pulls it back and
+#      diffs it against the source;
+#   3. attaches a validation report referrer (`akb push --attach-report`) and finds it with
+#      `akb discover`;
+#   4. fetches GET /akb/v1/federation and checks the akb bundle is listed (with the pushed
+#      digest when the federation lists this tag) and every `digest:` is sha512;
+#   5. runs `akb federation pull` into a scratch cache, then `akb aixf resolve` offline;
+#   6. runs `akb get ai-xf://akb/trust-tier --registry <base-url>`;
+#   7. checks GET /metrics counts the push.
 # Exits non-zero if any check fails.
 #
 # Plain-HTTP URLs get --insecure (loopback registries always use HTTP). The token, if any, is
@@ -92,7 +95,24 @@ v2() { "${CURL[@]}" -o /dev/null "$BASE/v2/"; }
 push() {
   "$AKB" push "$ROOT/knowledge" "ai-xf://$NAMESPACE:$TAG" "${AKB_FLAGS[@]}" >"$WORK/push.json"
   json 'v["digest"]' <"$WORK/push.json" >"$WORK/digest"
-  grep -q '^sha256:' "$WORK/digest"
+  cat "$WORK/digest"
+  grep -q '^sha512:' "$WORK/digest"
+}
+
+REPORT_TYPE=application/vnd.akb.validation-report.v1+json
+attach_report() {
+  "$AKB" push "$ROOT/knowledge" "ai-xf://$NAMESPACE:$TAG" --attach-report "${AKB_FLAGS[@]}" >"$WORK/report.json"
+  json 'v["report"]' <"$WORK/report.json"
+  [ "$(json 'v["digest"]' <"$WORK/report.json")" = "$(cat "$WORK/digest")" ]
+  json 'v["report"]["digest"]' <"$WORK/report.json" >"$WORK/report-digest"
+  grep -q '^sha512:' "$WORK/report-digest"
+}
+
+discover_report() {
+  "$AKB" discover "ai-xf://$NAMESPACE:$TAG" --artifact-type "$REPORT_TYPE" "${AKB_FLAGS[@]}" >"$WORK/discover.json"
+  cat "$WORK/discover.json"
+  [ "$(json 'v["subject"]' <"$WORK/discover.json")" = "$(cat "$WORK/digest")" ]
+  json '[r["digest"] for r in v["referrers"]]' <"$WORK/discover.json" | grep -q "$(cat "$WORK/report-digest")"
 }
 
 pull_and_diff() {
@@ -117,6 +137,10 @@ for e in mine:
     assert ref and dig, f"bundle entry without ref/digest: {e!r}"
     if ref.group(1).endswith(":" + tag):
         assert dig.group(1) == digest, f"federation digest {dig.group(1)} != pushed {digest}"
+digests = re.findall(r'^\s*(?:- )?digest:\s*"?([^"\n]+)"?', text, re.M)
+assert digests, "the federation lists no digest"
+weak = [d for d in digests if not d.startswith("sha512:")]
+assert not weak, f"federation digests that are not sha512: {weak}"
 PY
 }
 
@@ -141,16 +165,21 @@ get_concept() {
 }
 
 metrics() {
-  "${CURL[@]}" "$BASE/metrics" >"$WORK/metrics.txt"
+  # AKB_SMOKE_METRICS_TOKEN: bearer token for a server started with --metrics-token.
+  local auth=()
+  if [ -n "${AKB_SMOKE_METRICS_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer $AKB_SMOKE_METRICS_TOKEN"); fi
+  curl -fsS --retry 3 --retry-all-errors --max-time 60 ${auth[@]+"${auth[@]}"} "$BASE/metrics" >"$WORK/metrics.txt"
   grep -E '^akb_manifest_pushes_total [1-9]' "$WORK/metrics.txt"
 }
 
 check "GET /readyz (waits for a cold start)" wait_ready
 check "GET /healthz" healthz
 check "GET /v2/ (OCI API version check)" v2
-check "akb push knowledge ai-xf://$NAMESPACE:$TAG" push
+check "akb push knowledge ai-xf://$NAMESPACE:$TAG (sha512 digest)" push
 check "akb pull ai-xf://$NAMESPACE:$TAG is identical to knowledge/" pull_and_diff
-check "GET /akb/v1/federation lists $NAMESPACE" federation
+check "akb push --attach-report attaches a validation report referrer" attach_report
+check "akb discover finds the report referrer" discover_report
+check "GET /akb/v1/federation lists $NAMESPACE with sha512 digests" federation
 check "akb federation pull" federation_pull
 check "akb aixf resolve (offline) $CONCEPT from $NAMESPACE" resolve_offline
 check "akb get ai-xf://$NAMESPACE/$CONCEPT" get_concept

@@ -673,6 +673,76 @@ impl RegistryClient {
             .map_err(|e| OciError::Invalid(format!("referrers response: {e}")))
     }
 
+    /// `GET /v2/<name>/referrers/<digest>` (end-12a/12b) for a client that falls back to the
+    /// referrers tag schema: `None` when the registry answers `404` (no referrers API). The
+    /// flag is `true` when the registry applied the `artifactType` filter
+    /// (`OCI-Filters-Applied`).
+    pub async fn referrers_api(
+        &self,
+        r: &Reference,
+        subject: &Digest,
+        artifact_type: Option<&str>,
+    ) -> Result<Option<(ImageIndex, bool)>, OciError> {
+        let mut url = self.url(r, &format!("referrers/{subject}"));
+        if let Some(t) = artifact_type {
+            url = with_query(&url, "artifactType", t);
+        }
+        let ctx = "list referrers";
+        let resp = self
+            .send(&r.registry, ctx, |c| {
+                c.get(&url).header(header::ACCEPT, MEDIA_TYPE_IMAGE_INDEX)
+            })
+            .await?;
+        if resp.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !resp.status().is_success() {
+            return Err(registry_err(ctx, resp).await);
+        }
+        let applied = resp
+            .headers()
+            .get_all("oci-filters-applied")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .any(|f| f.trim() == "artifactType");
+        let bytes = resp.bytes().await.map_err(http_err(ctx))?;
+        let index = serde_json::from_slice(&bytes)
+            .map_err(|e| OciError::Invalid(format!("referrers response: {e}")))?;
+        Ok(Some((index, applied && artifact_type.is_some())))
+    }
+
+    /// Push a manifest that has a `subject` by its digest (end-7). Returns the registry's
+    /// `OCI-Subject` header: the subject digest when the registry processed the subject (it
+    /// has the referrers API), `None` otherwise (the client must then maintain the referrers
+    /// tag schema).
+    pub async fn push_manifest_with_subject(
+        &self,
+        r: &Reference,
+        digest: &Digest,
+        media_type: &str,
+        bytes: Bytes,
+    ) -> Result<Option<Digest>, OciError> {
+        digest.verify(&bytes)?;
+        let url = self.url(r, &format!("manifests/{digest}"));
+        let resp = self.put_manifest(r, &url, media_type, &bytes).await?;
+        check_content_digest(&resp, digest)?;
+        Ok(header_str(resp.headers(), "oci-subject").and_then(|s| Digest::parse(s.trim()).ok()))
+    }
+
+    /// `GET /v2/<name>/manifests/<tag|digest>` that answers `None` for `404`.
+    pub async fn pull_manifest_if_exists(
+        &self,
+        r: &Reference,
+        target: &str,
+    ) -> Result<Option<PulledManifest>, OciError> {
+        match self.pull_manifest(r, target).await {
+            Ok(m) => Ok(Some(m)),
+            Err(OciError::Registry { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// `DELETE /v2/<name>/manifests/<tag|digest>` (end-9).
     pub async fn delete_manifest(&self, r: &Reference, target: &str) -> Result<(), OciError> {
         let url = self.url(r, &format!("manifests/{target}"));

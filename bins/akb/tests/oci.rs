@@ -1,5 +1,5 @@
-//! `akb push`, `akb pull`, `akb federation pull`, `akb get` and `akb aixf resolve <server>`
-//! against an akb-server started in-process.
+//! `akb push`, `akb pull`, `akb attach`, `akb discover`, `akb federation pull`, `akb get` and
+//! `akb aixf resolve <server>` against an akb-server started in-process.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -428,6 +428,227 @@ fn federation_pull_reports_unreachable_entries() {
     );
 }
 
+const REPORT_TYPE: &str = "application/vnd.akb.validation-report.v1+json";
+
+/// `akb attach` then `akb discover`, through the referrers API or, on a registry without it,
+/// the referrers tag schema.
+fn attach_and_discover(server_args: &[&str], want_source: &str) {
+    let s = server(server_args);
+    let src = testdata("aixf-federation/household");
+    let reference = format!("{}/kb/household:v1", s.registry);
+    let (code, pushed) = akb(&["push", &src, &reference]);
+    assert_eq!(code, 0, "{pushed}");
+    let t = tempfile::tempdir().unwrap();
+    let sig = t.path().join("sig.txt");
+    std::fs::write(&sig, "signature\n").unwrap();
+    let sbom = t.path().join("sbom.json");
+    std::fs::write(&sbom, "{}").unwrap();
+    let (code, a) = akb(&[
+        "attach",
+        &reference,
+        "--artifact-type",
+        "application/vnd.example.signature",
+        "--annotation",
+        "org.example.signer=ci",
+        sig.to_str().unwrap(),
+        &format!("{}:application/spdx+json", sbom.display()),
+    ]);
+    assert_eq!(code, 0, "{a}");
+    assert_eq!(a["command"], "attach");
+    assert_eq!(a["source"], want_source, "{a}");
+    assert_eq!(a["subject"]["digest"], pushed["digest"]);
+    // A referrer of a sha512 bundle is a sha512 manifest.
+    assert!(a["digest"].as_str().unwrap().starts_with("sha512:"), "{a}");
+    assert_eq!(a["files"][1]["mediaType"], "application/spdx+json");
+    assert_eq!(
+        a["files"][0]["mediaType"],
+        "application/vnd.oci.image.layer.v1.tar"
+    );
+    if want_source == "referrers-tag" {
+        let d = pushed["digest"].as_str().unwrap();
+        assert_eq!(
+            a["referrers_tag"],
+            format!("sha512-{}", &d["sha512:".len().."sha512:".len() + 64])
+        );
+    } else {
+        assert!(a["referrers_tag"].is_null(), "{a}");
+    }
+    let (code, d) = akb(&["discover", &reference]);
+    assert_eq!(code, 0, "{d}");
+    assert_eq!(d["source"], want_source);
+    assert_eq!(d["count"], 1, "{d}");
+    assert_eq!(d["referrers"][0]["digest"], a["digest"]);
+    assert_eq!(d["referrers"][0]["annotations"]["org.example.signer"], "ci");
+    // Attaching the same artifact again lists it once.
+    let (code, again) = akb(&[
+        "attach",
+        &reference,
+        "--artifact-type",
+        "application/vnd.example.signature",
+        "--annotation",
+        "org.example.signer=ci",
+        sig.to_str().unwrap(),
+        &format!("{}:application/spdx+json", sbom.display()),
+    ]);
+    assert_eq!(code, 0, "{again}");
+    assert_eq!(again["digest"], a["digest"]);
+    // A report attached at push time, then a type filter.
+    let (code, p) = akb(&["push", &src, &reference, "--attach-report"]);
+    assert_eq!(code, 0, "{p}");
+    assert_eq!(p["report"]["artifactType"], REPORT_TYPE);
+    assert_eq!(p["report"]["source"], want_source);
+    assert_eq!(p["report"]["annotations"]["vnd.akb.report.producer"], "akb");
+    let (code, d) = akb(&["discover", &reference, "--artifact-type", REPORT_TYPE]);
+    assert_eq!(code, 0, "{d}");
+    assert_eq!(d["count"], 1, "{d}");
+    assert_eq!(d["referrers"][0]["digest"], p["report"]["digest"]);
+    let (code, d) = akb(&[
+        "discover",
+        &format!(
+            "{}/kb/household@{}",
+            s.registry,
+            pushed["digest"].as_str().unwrap()
+        ),
+    ]);
+    assert_eq!((code, d["count"].as_u64()), (0, Some(2)), "{d}");
+}
+
+#[test]
+fn attach_and_discover_through_the_referrers_api() {
+    attach_and_discover(&[], "referrers-api");
+}
+
+#[test]
+fn attach_and_discover_through_the_referrers_tag_schema() {
+    attach_and_discover(&["--disable-referrers-api"], "referrers-tag");
+}
+
+#[test]
+fn federation_pull_require_report_refuses_unreported_and_failing_bundles() {
+    let s = server(&[]);
+    // data-eng: a clean report. household: a report with an error (duplicate frontmatter
+    // key) and no conformance level. example-payments: no report.
+    let (code, de) = akb(&[
+        "push",
+        &testdata("aixf-federation/data-eng"),
+        &format!("{}/kb/data-eng:v1", s.registry),
+        "--attach-report",
+    ]);
+    assert_eq!(code, 0, "{de}");
+    assert_eq!(de["report"]["summary"]["errors"], 0, "{de}");
+    let t = tempfile::tempdir().unwrap();
+    let hh = t.path().join("household");
+    copy_dir(Path::new(&testdata("aixf-federation/household")), &hh);
+    std::fs::write(
+        hh.join("concepts/broken.md"),
+        "---\ntype: Reference\nid: broken\ntitle: One\ntitle: Two\n---\n\nBroken.\n",
+    )
+    .unwrap();
+    let (code, hp) = akb(&[
+        "push",
+        hh.to_str().unwrap(),
+        &format!("{}/kb/household:v1", s.registry),
+        "--attach-report",
+    ]);
+    assert_eq!(code, 0, "{hp}");
+    assert!(
+        hp["report"]["summary"]["errors"].as_u64().unwrap() >= 1,
+        "{hp}"
+    );
+    assert!(hp["report"]["aixf_level"].is_null(), "{hp}");
+    let (code, v) = akb(&[
+        "push",
+        &testdata("aixf-examples"),
+        &format!("{}/kb/example-payments:v1", s.registry),
+    ]);
+    assert_eq!(code, 0, "{v}");
+
+    let url = format!("{}/akb/v1/federation", s.url);
+    let pull = |extra: &[&str]| {
+        let cache = tempfile::tempdir().unwrap();
+        let mut args = vec![
+            "federation",
+            "pull",
+            &url,
+            "--cache",
+            cache.path().to_str().unwrap(),
+        ];
+        args.extend(extra);
+        let (code, v) = akb(&args);
+        let status = |ns: &str| {
+            v["bundles"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|b| b["namespace"] == ns)
+                .unwrap()
+                .clone()
+        };
+        (
+            code,
+            status("data-eng"),
+            status("household"),
+            status("example-payments"),
+            v,
+        )
+    };
+    let (code, de_item, hh_item, ex_item, v) = pull(&["--require-report", "--max-errors", "0"]);
+    assert_eq!(code, 1, "{v}");
+    assert_eq!(
+        (
+            v["refused"].as_u64(),
+            v["pulled"].as_u64(),
+            v["failed"].as_u64()
+        ),
+        (Some(2), Some(1), Some(0)),
+        "{v}"
+    );
+    assert_eq!(v["require_report"]["max_errors"], 0);
+    assert_eq!(de_item["status"], "pulled");
+    assert_eq!(de_item["reports"][0]["digest"], de["report"]["digest"]);
+    assert_eq!(de_item["reports"][0]["passes"], true);
+    assert_eq!(hh_item["status"], "refused");
+    assert!(
+        hh_item["reason"].as_str().unwrap().contains("error(s)"),
+        "{hh_item}"
+    );
+    assert_eq!(hh_item["reports"][0]["passes"], false);
+    assert_eq!(ex_item["status"], "refused");
+    assert!(
+        ex_item["reason"].as_str().unwrap().contains(REPORT_TYPE),
+        "{ex_item}"
+    );
+    // A minimum level refuses household (no level) as well; a looser error budget alone
+    // admits it.
+    let (code, _, hh_item, _, v) = pull(&["--require-report", "--min-level", "1"]);
+    assert_eq!((code, v["refused"].as_u64()), (1, Some(2)), "{v}");
+    assert!(
+        hh_item["reason"].as_str().unwrap().contains("level none"),
+        "{hh_item}"
+    );
+    let (code, _, hh_item, _, v) = pull(&["--require-report", "--max-errors", "10"]);
+    assert_eq!((code, v["refused"].as_u64()), (1, Some(1)), "{v}");
+    assert_eq!(hh_item["status"], "pulled");
+    // Without --require-report everything is pulled; the thresholds need it.
+    let (code, _, _, _, v) = pull(&[]);
+    assert_eq!((code, v["refused"].as_u64()), (0, Some(0)), "{v}");
+    let (code, _) = akb(&["federation", "pull", &url, "--max-errors", "0"]);
+    assert_eq!(code, 4);
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let target = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &target);
+        } else {
+            std::fs::copy(e.path(), target).unwrap();
+        }
+    }
+}
+
 #[test]
 fn schema_lists_oci_commands_and_their_file_effects() {
     let (_, v) = akb(&["schema", "pull"]);
@@ -451,6 +672,22 @@ fn schema_lists_oci_commands_and_their_file_effects() {
     ] {
         assert!(flags.contains(&f), "{f}: {flags:?}");
     }
+    assert!(flags.contains(&"attach-report"), "{flags:?}");
     let (_, v) = akb(&["schema", "get"]);
     assert_eq!(v["name"], "get");
+    let (_, v) = akb(&["schema", "attach"]);
+    assert_eq!(v["side_effects"]["writes_registry"], true, "{v}");
+    assert_eq!(v["side_effects"]["writes_files"], false);
+    let (_, v) = akb(&["schema", "discover"]);
+    assert!(v["side_effects"].is_null());
+    let (_, v) = akb(&["schema", "federation pull"]);
+    let flags: Vec<&str> = v["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    for f in ["require-report", "max-errors", "min-level"] {
+        assert!(flags.contains(&f), "{f}: {flags:?}");
+    }
 }

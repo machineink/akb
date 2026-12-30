@@ -170,6 +170,14 @@ impl ApiError {
         }
     }
 
+    /// 500 with an internal envelope (storage failures).
+    pub fn internal(msg: impl Into<String>) -> Self {
+        ApiError {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            error: akb_okf::envelope::OkfError::internal(msg),
+        }
+    }
+
     /// Attach a hint.
     pub fn hint(mut self, h: impl Into<String>) -> Self {
         self.error = self.error.with_hint(h);

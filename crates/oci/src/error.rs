@@ -62,6 +62,9 @@ pub enum OciError {
     /// Building the manifest failed.
     #[error(transparent)]
     Manifest(#[from] crate::manifest::ManifestBuildError),
+    /// Building a validation report failed.
+    #[error(transparent)]
+    Report(#[from] crate::report::ReportError),
     /// The fetched manifest is not usable.
     #[error("{0}")]
     Invalid(String),

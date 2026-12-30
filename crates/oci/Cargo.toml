@@ -13,6 +13,10 @@ categories.workspace = true
 [dependencies]
 akb-okf = { workspace = true, features = ["fs"] }
 akb-aixf = { workspace = true, features = ["fs"] }
+# Validation reports run the same checks as `akb validate --aixf --linkml --shacl`.
+akb-linkml.workspace = true
+akb-rdf = { workspace = true, features = ["grafeo"] }
+akb-ontology.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

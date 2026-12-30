@@ -294,6 +294,11 @@ pub enum Command {
     Push(crate::ext::PushArgs),
     /// Pull a bundle artifact from an OCI registry into a directory, verifying every digest.
     Pull(crate::ext::PullArgs),
+    /// Attach files to a manifest as a referrer artifact (OCI 1.1 `subject`; referrers tag
+    /// schema on registries without the referrers API).
+    Attach(crate::ext::AttachArgs),
+    /// List the referrers of a manifest (referrers API, falling back to the referrers tag schema).
+    Discover(crate::ext::DiscoverArgs),
     /// Federations of OCI-distributed bundles: pull a federation manifest's bundles.
     #[command(subcommand)]
     Federation(crate::ext::FederationCmd),
