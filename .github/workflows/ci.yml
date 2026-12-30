@@ -89,6 +89,16 @@ jobs:
           git clone -q https://github.com/opencontainers/distribution-spec "$RUNNER_TEMP/dspec"
           git -C "$RUNNER_TEMP/dspec" checkout -q 97274622c11112caa21efb8c52acca3c6b8fa7f1
           DSPEC_DIR="$RUNNER_TEMP/dspec" scripts/oci-conformance.sh
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: OCI conformance on S3 storage (R2 backend) against the moto emulator
+        run: DSPEC_DIR="$RUNNER_TEMP/dspec" AKB_CONFORMANCE_STORAGE=s3 scripts/oci-conformance.sh
+      - name: S3 storage tests against the moto emulator
+        run: |
+          eval "$(scripts/s3-emulator.sh start)"
+          cargo test -p akb-server -p akb-oci
+          scripts/s3-emulator.sh stop
 
   oras-interop:
     runs-on: ubuntu-latest
