@@ -11,7 +11,7 @@ tags:
 generated:
   by: pi-agent/claude-opus-5-5
   at: 2026-12-30T00:00:00Z
-status: draft
+status: stable
 links:
   - rel: relates-to
     to: akb-memory

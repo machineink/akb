@@ -35,7 +35,7 @@
       "name": "references",
       "inverse": "referenced-by",
       "definition": "The source cites or points at the target.",
-      "count": 20
+      "count": 21
     },
     {
       "name": "relates-to",

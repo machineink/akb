@@ -570,7 +570,7 @@ The AI-XF canonical content hash stays \`sha256:\`, because it is normative in t
 new decisions/scoped-memory-and-concurrent-writers.md --type "Design Decision" \
   --title "Memory is layered by scope and safe for concurrent writers" \
   --description "Agent memory is split into global, user, agent and session bundles; every writer follows a per-bundle lock protocol, and an optional per-user daemon serves MCP over a local socket." \
-  --status draft \
+  --status stable \
   --tag decision --tag memory --tag concurrency \
   --resource "$REPO/blob/main/docs/adr/0001-scoped-memory-and-concurrent-writers.md" \
   --link relates-to:akb-memory --link relates-to:akb-mcp --link relates-to:akb-okf \
@@ -630,16 +630,24 @@ A pull request changes files under a bundle.
    with `github/codeql-action/upload-sarif`.'
 
 new playbooks/connect-agent-memory.md --type Playbook --title "Connect agent memory to a harness" \
-  --description "Give Claude Code, Codex, Cursor, Gemini CLI or pi a persistent OKF memory over MCP." \
+  --description "Give Claude Code, Codex, Cursor, Gemini CLI or pi a persistent, scoped OKF memory that many sessions can share safely." \
   --tag memory --tag mcp \
   --link references:akb-memory --link references:akb-mcp-server \
+  --link references:scoped-memory-and-concurrent-writers \
   --body '# Steps
 
-1. `akb memory init ./memory --namespace team`
-2. `akb memory install ./memory --harness claude-code` prints the MCP entry, a session-start
-   hook (`akb memory context ./memory --raw`) and agent instructions.
-3. Add the snippets to the files it names; nothing is written for you.
-4. People review memories with `akb memory verify ./memory <id> --by human:<id>`.'
+1. `akb memory install @ --harness claude-code` prints the MCP entry (`akb mcp --scoped` with
+   `AKB_AGENT`), session-start and session-end hooks and agent instructions. Use a bundle
+   path instead of `@` for a single memory bundle.
+2. Add the snippets to the files it names; nothing is written for you. For pi, add the
+   `extensions/pi-akb-memory` package, which also injects memory and knowledge relevant to
+   each prompt.
+3. `akb memory doctor` checks session and agent ids, layers, protocol markers, locks and the
+   daemon.
+4. Agents write to the session layer and promote lasting memories with `memory_promote`.
+   People review memories with `akb memory verify @ <ref> --by human:<id>`.
+5. The optional per-user daemon starts on demand (`akb memory daemon status`). Without it,
+   writes stay safe through the bundle lock.'
 
 new playbooks/map-types-to-ontology.md --type Playbook --title "Map concept types to an ontology" \
   --description "Register vocabularies, map every concept type to a class and check coverage." \

@@ -1,6 +1,6 @@
 # ADR 0001: Scoped memory layers and concurrent writers
 
-- **Status:** Proposed
+- **Status:** Accepted (implemented; see Implementation notes)
 - **Date:** 2026-12-30
 - **Deciders:** akb maintainers
 - **Related:** [memory-never-deletes](../../knowledge/decisions/memory-never-deletes.md),
@@ -418,3 +418,10 @@ Changes made while implementing this ADR:
 
   The daemon writes its endpoint to `<dir>/endpoint`. `akb memory install @ --harness pi`
   adds the package to `.pi/settings.json` instead of writing an inline extension.
+- **Deferred.** Two items in this ADR are not implemented yet:
+  - **Pruning archived sessions.** The human-run retention command for archived sessions (§5)
+    is deferred, because nothing deletes memories today. Archives stay searchable with
+    `--archived`.
+  - **Service units.** The systemd user unit and launchd agent for the daemon (§7) are
+    deferred, because `akb mcp` and `akb memory daemon start` start it on demand.
+    `akb memory serve` runs in the foreground for anyone who wants to supervise it.

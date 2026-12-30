@@ -52,14 +52,13 @@
   <path d="M812.0,162 C812.0,492 562,639.0 504,639.0" class="line" marker-end="url(#arrow)"/>
   <path d="M118.0,292 C118.0,452 138.0,452 138.0,610" class="line" marker-end="url(#arrow)"/>
   <path d="M178.0,292 C178.0,332 334,312 334,350" class="line" marker-end="url(#arrow)"/>
-  <path d="M218.0,292 C218.0,592 276,657.0 304,657.0" class="line" marker-end="url(#arrow)"/>
   <path d="M530,292 C530,460 464.0,492 464.0,610" class="line" marker-end="url(#arrow)"/>
   <path d="M470,292 C470,322 414,322 414,350" class="line" marker-end="url(#arrow)"/>
   <path d="M374.0,422 C374.0,452.0 374.0,452.0 374.0,480" class="line" marker-end="url(#arrow)"/>
   <path d="M472,517.0 C542,517.0 502,647.0 570,647.0" class="line" marker-end="url(#arrow)"/>
   <path d="M404.0,682 C404.0,712.0 404.0,712.0 404.0,740" class="line" marker-end="url(#arrow)"/>
   <path d="M670.0,682 C670.0,712.0 404.0,712.0 404.0,740" class="line" marker-end="url(#arrow)"/>
-  <path d="M138.0,682 C138.0,712.0 404.0,712.0 404.0,740" class="line" marker-end="url(#arrow)"/>
+  <path d="M236,647.0 C266,647.0 276,647.0 304,647.0" class="line" marker-end="url(#arrow)"/>
   <rect x="60" y="92" width="196" height="70" rx="8" class="box bin"/>
   <text x="158.0" y="115.0" class="name" text-anchor="middle">akb</text>
   <text x="158.0" y="133.0" class="desc" text-anchor="middle">CLI binary</text>

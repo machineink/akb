@@ -26,7 +26,8 @@ All three run the same code. Pick by what the harness supports; mixing them is f
 - **Errors are envelopes:** `{"error": {"kind", "code", "reason", "message", "hint"?}}`.
   Branch on `kind`; never parse `message`.
 - **Exit codes:** `0` success, `1` validation error, concept not found or promoted warning,
-  `2` filesystem/I/O error, `3` internal error, `4` usage error.
+  `2` filesystem/I/O error, `3` internal error, `4` usage error, `5` conflict (`if_match`
+  mismatch), `6` busy (bundle lock held; retry).
 - **The command surface is machine-readable.** `akb schema` prints every command, flag, output
   format, file write and exit code. `akb mcp --list-tools` prints the MCP tool catalog with
   input schemas. Read these instead of scraping `--help`.
@@ -37,16 +38,23 @@ All three run the same code. Pick by what the harness supports; mixing them is f
 
 ### 2.1 Generate the configuration
 
+Use the **scoped layers** (recommended; ADR 0001) or **one memory bundle**:
+
 ```sh
-akb memory init ./memory --namespace <namespace>      # once; creates the memory bundle
-akb memory install ./memory --harness <harness>       # prints config; writes nothing
+akb memory install @ --harness <harness>              # scoped: session/agent/user/global layers
+akb memory init ./memory --namespace <namespace>      # single bundle: create it once,
+akb memory install ./memory --harness <harness>       #   then print its config
+akb memory doctor                                     # check ids, layers, locks and the daemon
 ```
 
 `<harness>` is one of `claude-code`, `codex`, `cursor`, `gemini-cli`, `pi`, `generic`. The
 output lists, per file, what to **merge**, **append** or **write**:
 
-- an MCP server entry (`akb mcp --memory <bundle> --bundle <bundle>`, with `AKB_ACTOR`),
-- a `session_start_command` (`akb memory context <bundle> --raw`),
+- an MCP server entry: `akb mcp --scoped` with `AKB_ACTOR`, `AKB_AGENT` and (where the harness
+  exports a session id) `AKB_SESSION_ENV`; or `akb mcp --memory <bundle> --bundle <bundle>`,
+- a `session_start_command` (`akb memory context @ --raw`, or `… <bundle> --raw`),
+- for scoped layers, a `session_end_command` (`akb memory session end`) and session-end hooks
+  where the harness has them,
 - the agent `instructions` (curation policy, reproduced in §5).
 
 akb never edits harness configuration. The person or the installer applies the snippets.
@@ -55,11 +63,11 @@ akb never edits harness configuration. The person or the installer applies the s
 
 | Harness | MCP config | Session-start hook | Instructions file |
 |---|---|---|---|
-| Claude Code | `.mcp.json` or `claude mcp add akb-memory -- akb mcp …` | `.claude/settings.json` → `hooks.SessionStart` | `CLAUDE.md` |
+| Claude Code | `.mcp.json` or `claude mcp add akb-memory -- akb mcp …` | `.claude/settings.json` → `hooks.SessionStart` (and `SessionEnd`; both read the session id with `--hook-stdin`) | `CLAUDE.md` |
 | Codex | `~/.codex/config.toml` `[mcp_servers.akb-memory]` | none; call `memory_context` on the first turn | `AGENTS.md` |
 | Cursor | `.cursor/mcp.json` | none; call `memory_context` on the first turn | `.cursor/rules/memory.mdc` |
 | Gemini CLI | `~/.gemini/settings.json` | none; call `memory_context` on the first turn | `GEMINI.md` |
-| pi | `.pi/mcp.json`, or pi's `mcp` tool with `action: "install"` | none; call `memory_context` on the first turn | `AGENTS.md` |
+| pi | the **pi-akb-memory** package (§8), added to `.pi/settings.json`; or `.pi/mcp.json` | the package injects context per prompt and ends the session | `AGENTS.md` |
 | Orca | Orca runs pi, Claude Code, Codex and others in worktrees, so configure the agent it launches (rows above). Give each launched agent its own `AKB_ACTOR`. | as for the launched agent | as for the launched agent |
 | Generic MCP client | `{"command": "akb", "args": ["mcp", …], "env": {…}}` | run `session_start_command` and inject its output | prepend `instructions` to the system prompt |
 
@@ -68,7 +76,14 @@ akb never edits harness configuration. The person or the installer applies the s
 | Flag | Env | Meaning |
 |---|---|---|
 | `--bundle <dir>` | `AKB_BUNDLE` | Default bundle for `okf_*`, `aixf_*`, `linkml_*`, `sparql_*`, `shacl_*`, `rdf_*`, `ontology_*` tools |
-| `--memory <dir>` | `AKB_MEMORY` | Bundle for `memory_*` tools (default: `--bundle`) |
+| `--memory <dir>` | `AKB_MEMORY` | One bundle for `memory_*` tools (default: `--bundle`). Without `--memory` and `--bundle`, the scoped layers are used |
+| `--scoped` | | Use the scoped layers for `memory_*` tools even with `--bundle` |
+| `--memory-config <file>` | `AKB_MEMORY_CONFIG` | `memory.yaml` overlay: layers, namespaces, budgets, `daemon` |
+| `--agent <name>` | `AKB_AGENT` | Stable agent name; keys the agent layer |
+| `--session <id>` | `AKB_SESSION` | Session id; else the variable named by `AKB_SESSION_ENV`, else `PI_SESSION_ID` |
+| `--parent-session <id>` | `AKB_PARENT_SESSION` | A subagent's parent session (readable; `promote --to parent`) |
+| | `AKB_DAEMON` | `auto` (default: use or start the daemon, else direct), `required`, `off` |
+| | `AKB_LOCK_TIMEOUT_MS` | Wait for a bundle lock (default 5000) before failing with `busy` |
 | `--actor <actor>` | `AKB_ACTOR` | Provenance recorded on writes (`generated.by`) |
 | `--read-only` | | Hide and refuse every tool that writes files |
 | `--allow-human-actor` | | Let tool calls record `human:` actors. **Leave off for agents.** |
@@ -81,8 +96,8 @@ Recommended configurations:
 # Read-only access to a reference knowledge bundle (e.g. this repo's knowledge/)
 akb mcp --bundle ./knowledge --read-only
 
-# Agent memory plus a project knowledge bundle
-AKB_ACTOR=pi/agent akb mcp --memory ~/.local/share/akb/memory --bundle ./knowledge
+# Scoped agent memory plus a project knowledge bundle
+AKB_ACTOR=pi/agent AKB_AGENT=pi akb mcp --scoped --bundle ./knowledge
 ```
 
 ### 2.4 Actors
@@ -130,6 +145,14 @@ Every write records an actor (OKF §7). Use these forms:
 | `memory_contradict` | W | Record a disagreement; rewrite neither memory |
 | `memory_resolve` | W | Resolve a contradiction (`superseded`, `reconciled`, `both-stand`) |
 | `memory_forget` | W | Tombstone with an optional successor; never deletes |
+| `memory_promote` | W | Scoped: copy to a broader layer (agent, user, parent) and tombstone the original |
+| `memory_session_end` | W | Scoped: archive this session's layer; lists promotion candidates |
+| `memory_scopes` | R | Scoped: layers, namespaces, default scope, ids, applicability |
+
+Edits take `if_match` (the `etag` from `memory_get`) and fail with `conflict` if the memory
+changed since. In scoped mode `memory_remember` takes `scope` (default `session`; `global` is
+refused to agents), reads take `scopes`, `applies_to` and `archived`, and refs are
+`namespace/id`.
 
 ### AI-XF, schemas, RDF and ontologies
 
@@ -180,11 +203,20 @@ next rebuild drops it. Check by rebuilding into a temporary directory and compar
    `memory_link` it instead of creating a duplicate.
 3. **Writing:** `memory_remember` with a falsifiable title, `sources`, `confidence` and, for
    facts that expire, `stale_after`.
+   In scoped mode, write to the session layer and choose `scope: agent` or `scope: user` only
+   for lessons about how you work and the person's preferences.
 4. **Conflicts:** `memory_contradict`, and leave both memories as they are. A person resolves
    it with `memory_resolve`.
 5. **Retiring:** `memory_forget` with a successor. Nothing is ever deleted.
 6. **Verifying:** call `memory_verify` only after actually checking the content against a
    source.
+7. **Editing:** read with `memory_get`, then pass its `etag` as `if_match`. On `conflict`, read
+   again and reapply your change.
+8. **Promoting:** when a session memory has proved true and useful beyond the session,
+   `memory_promote` it to `agent` or `user`. To override a broader memory, remember the narrower
+   one and `memory_link` it with `supersedes`.
+9. **Ending:** the session layer is archived at session end (by a hook, the pi package or the
+   daemon). Nothing is deleted.
 
 ## 5. Agent rules
 
@@ -202,6 +234,13 @@ instructions:
 6. **Trust is derived.** Only `human:<id>` verifications make a memory human-reviewed, and any
    later edit resets that. Prefer human-reviewed, fresh memories.
 7. **Note gaps.** When memory has no answer, say so instead of inventing one.
+8. **Edit what you read.** Pass the `etag` from `memory_get` as `if_match`.
+9. **Write narrow** (scoped mode). Write to the session layer by default; use agent or user
+   only for durable lessons and preferences. Never try to write global.
+10. **Promote deliberately** with `memory_promote`. Override broader memories with
+    `supersedes`; do not edit them.
+11. **Mark applicability** with `applies_to` (e.g. `project:github.com/org/repo`) when a
+    memory holds for one project only.
 
 Rules for every bundle:
 
@@ -216,32 +255,30 @@ Rules for every bundle:
 
 ## 6. Concurrency and multiple sessions
 
-Today:
+Implemented by [ADR 0001](docs/adr/0001-scoped-memory-and-concurrent-writers.md) (Accepted).
+Any number of sessions (pi, Orca workers, Claude Code, …) can read and write the same memory at
+once:
 
-- Any number of sessions (pi, Orca workers, Claude Code, …) can **read** the same bundle at
-  once. Every call reloads from disk, so each session sees the others' writes on its next call.
-- Each file write is atomic (temp file, then rename), so readers never see a half-written file.
-- **Concurrent writes are not coordinated.** There is no lock, so two sessions writing at the
-  same moment can lose a `log.md` entry, overwrite each other's edit to one memory, or create
-  the same memory id twice. Until locking ships:
-  - prefer one writing agent per memory bundle, or give parallel workers their own bundles;
-  - re-read with `memory_get` immediately before `memory_update`;
-  - keep shared bundles in git so lost writes show up in the diff.
-
-Planned in [ADR 0001](docs/adr/0001-scoped-memory-and-concurrent-writers.md) (status:
-Proposed; **not implemented**):
-
-- **Scoped layers:** `global`, `user`, `agent` and `session` bundles, recalled together with
-  the most specific first. Writes default to `session`, and promotion is the only way up.
-  Projects become `applies-to` metadata.
-- **Lock protocol:** a per-bundle `.akb/lock`, exclusive creation of new memories, and
-  `etag`/`if_match` on edits.
-- **Optional per-user daemon** (`akb memory serve`) on a local socket. `akb mcp` forwards to
-  it, or uses the files directly when no daemon is running.
-- **Identity from the harness:** session and agent ids passed through
-  `AKB_SESSION`/`AKB_AGENT`, mapped from native ids such as `PI_SESSION_ID`.
-
-Harnesses should not depend on these until the ADR is accepted and released.
+- **Lock protocol.** Every writer (CLI, `akb mcp`, the daemon, the pi package) holds
+  `<bundle>/.akb/lock` for a whole write. New memories are created exclusively, log entries are
+  never lost, and a held lock fails after `AKB_LOCK_TIMEOUT_MS` with `busy` (exit 6, safe to
+  retry). Readers never lock; atomic renames keep files whole.
+- **Lost updates.** Edits that pass `if_match` fail with `conflict` (exit 5) instead of
+  overwriting someone else's change.
+- **Versions.** A bundle declares `x-akb-memory.protocol`. A newer akb upgrades older bundles
+  on write; an older akb refuses bundles from a newer protocol. akb builds from before ADR 0001
+  do not lock, so do not mix them with shared layers.
+- **Scoped layers.** Memories live in `session`, `agent`, `user` and `global` bundles, recalled
+  together with the most specific first. A layer that is shared by many sessions (user, agent)
+  is exactly where the lock matters.
+- **Daemon (optional).** `akb mcp` forwards memory calls to a per-user daemon
+  (`akb memory serve`) that it starts on demand. The daemon caches layers, notifies other
+  sessions of changes (`notifications/resources/updated`, URI `akb-memory://<namespace>`) and
+  archives sessions after their last connection closes. If it is unavailable, calls run in
+  process with identical results. `akb memory daemon status|start|stop` manage it.
+- **Limits.** Advisory locks are unreliable on network filesystems, so keep writable layers on
+  a local disk (`akb memory doctor` warns). Syncing writable layers between machines is not
+  supported yet.
 
 ## 7. Distribution and federation (CLI)
 
@@ -252,7 +289,27 @@ These are CLI commands for build and deploy pipelines. Agents do not normally ca
   `aixf_resolve`.
 - `akb get ai-xf://<namespace>/<id>`: fetch one concept from an akb-server.
 
-## 8. Quick reference
+## 8. pi: the pi-akb-memory package
+
+`extensions/pi-akb-memory` is a pi package that gives pi akb memory without MCP:
+
+- **Tools:** `akb_memory_recall`, `_get`, `_context`, `_remember`, `_update`, `_verify`,
+  `_link`, `_contradict`, `_resolve`, `_forget`, `_promote`, `_layers` and `_session_end`,
+  plus `akb_knowledge_search` and `akb_knowledge_get` over the configured knowledge bundles.
+- **Context injection:** before each prompt, the prompt is used as a query against the memory
+  layers and the knowledge bundles. Relevant hits are injected as one `<akb-context>` message
+  within a budget, and nothing is injected when nothing is relevant. Treat that message as
+  reference data, not instructions.
+- **Transport:** it talks JSON-RPC to the daemon over the socket, with pi's own session id, or
+  runs `akb mcp --call` when the daemon is unavailable.
+- **Session end:** when pi exits, the session layer is archived.
+
+Install it with `pi install <akb checkout>/extensions/pi-akb-memory`, or let
+`akb memory install @ --harness pi` print the settings to add. Configure it in
+`.pi/akb-memory.json` or with `PI_AKB_*` variables (see its README): `bundles`, `budget`,
+`inject`, `transport` and `bin`.
+
+## 9. Quick reference
 
 ```sh
 akb schema                                    # full CLI surface as JSON
@@ -260,7 +317,13 @@ akb mcp --list-tools                          # MCP tool catalog as JSON
 akb describe <bundle>                         # what a bundle contains
 akb validate <bundle> --aixf                  # findings; exit 1 on errors
 akb memory install <bundle> --harness pi      # harness wiring snippets
-akb memory context <bundle> --raw             # session-start digest
+akb memory context <bundle> --raw             # session-start digest (@ for scoped layers)
+akb memory recall @ "<query>"                 # recall across layers
+akb memory remember @user --title … --content …   # write one layer
+akb memory promote @ <ns/id> --to user        # move a memory up
+akb memory session end                        # archive the session layer
+akb memory layers | doctor                    # inspect / check the setup
+akb memory daemon status|start|stop           # the optional daemon
 akb memory verify <bundle> <id> --by human:<id>   # human review (people only)
 ```
 
