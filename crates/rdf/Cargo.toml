@@ -30,3 +30,6 @@ regex.workspace = true
 percent-encoding.workspace = true
 oxigraph = { workspace = true, optional = true }
 grafeo = { workspace = true, optional = true, features = ["rdf"] }
+
+[dev-dependencies]
+oxjsonld.workspace = true

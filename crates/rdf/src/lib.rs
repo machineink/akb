@@ -5,6 +5,9 @@
 //!   generators use); derived facts (trust tier, effective status, staleness), the
 //!   bundle graph, tags and AI-XF typed links are added on top. See [`vocab`] for
 //!   the IRIs this crate introduces.
+//! - [`jsonld`]: serialise a projection, one concept or the bundle node as
+//!   JSON-LD 1.1 with an embedded `@context` built from the projection's
+//!   prefixes and the LinkML schema's JSON-LD context.
 //! - [`sparql`]: run SPARQL over a projection with Oxigraph or Grafeo, producing
 //!   SPARQL-JSON-like output (features `oxigraph` and `grafeo`).
 //! - [`shacl`]: validate a projection against SHACL shapes with Grafeo (feature
@@ -51,6 +54,7 @@
 //! ```
 #![warn(missing_docs)]
 
+pub mod jsonld;
 pub mod project;
 #[cfg(feature = "grafeo")]
 pub mod shacl;

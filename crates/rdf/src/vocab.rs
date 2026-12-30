@@ -70,6 +70,8 @@ pub const DCTERMS_DESCRIPTION: &str = "http://purl.org/dc/terms/description";
 pub const DCTERMS_LICENSE: &str = "http://purl.org/dc/terms/license";
 /// `xsd:boolean`.
 pub const XSD_BOOLEAN: &str = "http://www.w3.org/2001/XMLSchema#boolean";
+/// `xsd:integer`.
+pub const XSD_INTEGER: &str = "http://www.w3.org/2001/XMLSchema#integer";
 /// `xsd:string`.
 pub const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
@@ -81,6 +83,9 @@ pub const OKF_HAS_CONCEPT: &str = "https://w3id.org/okf/ns#hasConcept";
 pub const OKF_OKF_VERSION: &str = "https://w3id.org/okf/ns#okfVersion";
 /// `okf:conceptId`: the concept ID (path without `.md`).
 pub const OKF_CONCEPT_ID: &str = "https://w3id.org/okf/ns#conceptId";
+/// `okf:conceptType`: the frontmatter `type` (the LinkML schemas' `type`
+/// slot of a concept).
+pub const OKF_CONCEPT_TYPE: &str = "https://w3id.org/okf/ns#conceptType";
 /// `okf:path`: the bundle-relative file path.
 pub const OKF_PATH: &str = "https://w3id.org/okf/ns#path";
 /// `okf:body`: the Markdown body (only with `include_body`).

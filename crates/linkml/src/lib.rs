@@ -6,7 +6,8 @@
 //! computes induced slots ([`view`]), validates instances ([`validate`]),
 //! projects instances to RDF ([`rdf`]), and generates JSON Schema
 //! ([`gen_jsonschema`]), SHACL Core shapes ([`gen_shacl`]), an OWL
-//! ontology ([`gen_owl`]) and Markdown docs ([`docs`]).
+//! ontology ([`gen_owl`]), a JSON-LD context ([`gen_jsonld_context`]) and
+//! Markdown docs ([`docs`]).
 //!
 //! The crate does no I/O and compiles for `wasm32-unknown-unknown`.
 //!
@@ -21,6 +22,7 @@
 #![warn(missing_docs)]
 
 pub mod docs;
+pub mod gen_jsonld_context;
 pub mod gen_jsonschema;
 pub mod gen_owl;
 pub mod gen_shacl;
@@ -32,6 +34,7 @@ pub mod validate;
 pub mod view;
 
 pub use docs::to_markdown;
+pub use gen_jsonld_context::{JsonLdTerm, class_terms, to_jsonld_context};
 pub use gen_jsonschema::to_json_schema;
 pub use gen_owl::to_owl_turtle;
 pub use gen_shacl::to_shacl_turtle;
