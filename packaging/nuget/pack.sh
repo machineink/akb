@@ -29,6 +29,13 @@ TARGETS=(
   aarch64-pc-windows-msvc:win-arm64
 )
 
+# The RID-specific packages put the tool under tools/net10.0/<rid>/, not tools/any/<rid>/ as
+# `dotnet pack` does for self-contained tools: for a tool framework below net6.0 (and `any` counts
+# as 0.0) `dotnet tool install` on macOS arm64 and Windows arm64 first downloads the x64 apphost
+# package (microsoft.netcore.app.host.osx-x64 / win-x64) from the configured feeds, and fails
+# when they do not include nuget.org, even though an executable tool needs no apphost.
+TOOL_TFM=net10.0
+
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/akb-nuget.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
@@ -61,12 +68,11 @@ for entry in "${TARGETS[@]}"; do
   esac
   bin="$WORK/x/$target/$name"
 
-  # akb.<rid>: tools/any/<rid>/akb[.exe] + DotnetToolSettings.xml (the layout `dotnet pack`
-  # produces for a RID-specific self-contained tool).
+  # akb.<rid>: tools/$TOOL_TFM/<rid>/akb[.exe] + DotnetToolSettings.xml (Runner="executable").
   stage="$WORK/akb.$rid"
-  mkdir -p "$stage/tools/any/$rid"
-  cp "$bin/akb$exe" "$stage/tools/any/$rid/"
-  cat >"$stage/tools/any/$rid/DotnetToolSettings.xml" <<EOF
+  mkdir -p "$stage/tools/$TOOL_TFM/$rid"
+  cp "$bin/akb$exe" "$stage/tools/$TOOL_TFM/$rid/"
+  cat >"$stage/tools/$TOOL_TFM/$rid/DotnetToolSettings.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <DotNetCliTool Version="2">
   <Commands>

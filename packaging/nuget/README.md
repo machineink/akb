@@ -24,7 +24,7 @@ including musl), `osx-x64`, `osx-arm64`, `win-x64`, `win-arm64`.
 - `akb` is a .NET 10 *RID-specific tool* pointer package. Its `DotnetToolSettings.xml` maps each
   runtime identifier to a package `akb.<rid>`, and `dotnet tool install` downloads only the one
   for the current machine.
-- `akb.<rid>` holds the native executable in `tools/any/<rid>/` with `Runner="executable"`.
+- `akb.<rid>` holds the native executable in `tools/net10.0/<rid>/` with `Runner="executable"`.
 - [`Akb.Native`](https://www.nuget.org/packages/Akb.Native) carries `akb` and `akb-server` for
   every RID as native runtime assets, for .NET applications that launch them.
 

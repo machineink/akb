@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   `akb.<rid>`: the RID-specific package behind the `akb` tool pointer package. It carries the
-  native akb executable in tools/any/<rid>/ with a DotnetToolSettings.xml that runs it directly
+  native akb executable in tools/net10.0/<rid>/ with a DotnetToolSettings.xml that runs it directly
   (Runner="executable"), so no .NET runtime is involved when the command runs.
 -->
 <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">

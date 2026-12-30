@@ -83,10 +83,14 @@ The tool carries the native Rust binary; it uses the .NET 10
 - `akb` is the pointer package: `tools/any/any/DotnetToolSettings.xml` maps each runtime
   identifier (`linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, `win-x64`, `win-arm64`) to a
   package `akb.<rid>`, and `dotnet tool install` downloads only that one.
-- `akb.<rid>` (package type `DotnetToolRidPackage`) holds `tools/any/<rid>/akb[.exe]` with
-  `Runner="executable"`, so the SDK's shim runs the native binary directly; no .NET runtime, no
-  launcher. This is the layout `dotnet pack` itself produces for a RID-specific self-contained
-  tool; `pack.sh` produces it from the release archives instead of a .NET build.
+- `akb.<rid>` (package type `DotnetToolRidPackage`) holds `tools/net10.0/<rid>/akb[.exe]` with
+  `Runner="executable"`, so the SDK's shim (a symlink on Linux and macOS, a `.cmd` file on
+  Windows) runs the native binary directly; no .NET runtime, no launcher. This is the layout
+  `dotnet pack` produces for a RID-specific self-contained tool, except for the framework folder:
+  `dotnet pack` uses `tools/any/<rid>/`, and for such a package `dotnet tool install` on macOS
+  arm64 and Windows arm64 first fetches the x64 apphost package from the configured feeds
+  (it fails on feeds without nuget.org). `pack.sh` builds the packages from the release
+  archives instead of a .NET build.
 - `Akb.Native` holds `runtimes/<rid>/native/akb[.exe]` and `akb-server[.exe]` for all six RIDs;
   see [`nuget/Akb.Native.README.md`](nuget/Akb.Native.README.md) for locating them at run time.
 
@@ -139,7 +143,8 @@ The tag push runs `release.yml`:
    target on its native runner.
 3. **wasm** builds and tests `akb-wasm-<version>.tgz`; **nuget-pack** builds the eight
    `.nupkg` files from the archives.
-4. **nuget-test** installs the tool from a local feed on Ubuntu, macOS and Windows and checks
+4. **nuget-test** installs the tool from a local feed (no nuget.org) with the .NET 10 SDK on
+   Ubuntu, macOS and Windows, x64 and arm64 (every RID package), and checks
    `akb version`; **homebrew-test** renders the formula with `file://` URLs of the built archives
    and runs `brew style`, `brew audit --strict --new`, `brew install` and `brew test` on macOS and
    Linux.
