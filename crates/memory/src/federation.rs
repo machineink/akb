@@ -293,7 +293,7 @@ impl MemoryConfig {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
         c.merge(MemoryConfig {
             agent: env("AKB_AGENT"),
-            session: env("AKB_SESSION"),
+            session: session_from_env(&env),
             parent_session: env("AKB_PARENT_SESSION"),
             applies_to: env("AKB_APPLIES_TO")
                 .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
@@ -328,6 +328,17 @@ impl MemoryConfig {
         }
         Some(PathBuf::from(p))
     }
+}
+
+/// Harness session id variables tried when `AKB_SESSION` is unset (ADR 0001 §1).
+pub const NATIVE_SESSION_VARS: [&str; 1] = ["PI_SESSION_ID"];
+
+/// The session id from the environment: `AKB_SESSION`, else the variable named by
+/// `AKB_SESSION_ENV` (a harness's own session variable), else [`NATIVE_SESSION_VARS`].
+pub fn session_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    env("AKB_SESSION")
+        .or_else(|| env("AKB_SESSION_ENV").and_then(|v| env(v.trim())))
+        .or_else(|| NATIVE_SESSION_VARS.iter().find_map(|v| env(v)))
 }
 
 /// The repository root above `cwd` (a directory containing `.git`).

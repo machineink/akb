@@ -13,7 +13,8 @@ fn akb() -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_akb"));
     c.env_remove("AKB_SESSION")
         .env_remove("AKB_AGENT")
-        .env_remove("AKB_MEMORY_CONFIG");
+        .env_remove("AKB_MEMORY_CONFIG")
+        .env_remove("PI_SESSION_ID");
     c
 }
 

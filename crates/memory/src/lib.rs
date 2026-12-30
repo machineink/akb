@@ -16,6 +16,7 @@
 #![warn(missing_docs)]
 
 pub mod cache;
+pub mod doctor;
 pub mod federation;
 pub mod harness;
 

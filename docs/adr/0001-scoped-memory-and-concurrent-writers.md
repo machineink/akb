@@ -397,3 +397,15 @@ Changes made while implementing this ADR:
 - **Windows client.** The client reads responses on the calling thread, because synchronous
   pipe handles serialise reads and writes. Notifications are therefore delivered during calls
   rather than in the background.
+- **Session ids from harnesses.** When `AKB_SESSION` is unset, akb reads the variable named by
+  `AKB_SESSION_ENV`, then the variables of harnesses known to export a session id to MCP
+  servers (currently `PI_SESSION_ID`). Hook commands can pass `--hook-stdin` to read
+  `session_id` and `cwd` from the hook's JSON payload (Claude Code SessionStart and
+  SessionEnd).
+- **Where each harness gets its session.** Claude Code's MCP server receives no session id, so
+  its writes default to the agent layer unless the person exports `AKB_SESSION`. Its hooks
+  still see the session. Codex, Cursor and Gemini CLI have no session-end hook, so the daemon's
+  session registry archives their sessions.
+- **`akb memory doctor`** checks the session and agent ids, the default scope, each layer's
+  protocol marker, git-ignore, lock, leftover temp files and network filesystem, and the
+  daemon. It exits 1 on any error.

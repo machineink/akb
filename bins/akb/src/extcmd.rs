@@ -561,11 +561,30 @@ pub fn memory_layers(
 pub fn scope_config(sa: &ScopeArgs) -> Result<akb_memory::federation::MemoryConfig, OkfError> {
     use akb_memory::federation::MemoryConfig;
     let cwd = std::env::current_dir().map_err(|e| OkfError::io(e.to_string()))?;
+    let mut hook_session = None;
+    let mut cwd = cwd;
+    if sa.hook_stdin {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+            .map_err(|e| OkfError::io(e.to_string()))?;
+        let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        hook_session = v["session_id"]
+            .as_str()
+            .or(v["sessionId"].as_str())
+            .map(str::to_string);
+        if let Some(d) = v["cwd"]
+            .as_str()
+            .filter(|d| std::path::Path::new(d).is_dir())
+        {
+            cwd = std::path::PathBuf::from(d);
+            let _ = std::env::set_current_dir(&cwd);
+        }
+    }
     let mut cfg =
         MemoryConfig::resolve(sa.memory_config.as_deref().map(std::path::Path::new), &cwd)?;
     cfg.merge(MemoryConfig {
         agent: sa.agent.clone(),
-        session: sa.session.clone(),
+        session: sa.session.clone().or(hook_session),
         parent_session: sa.parent_session.clone(),
         ..Default::default()
     });
@@ -944,15 +963,90 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             v["dir"] = json!(dir.display().to_string());
             out(&v)
         }
+        MemoryCmd::Doctor { bundle } => {
+            use akb_memory::doctor;
+            let mut checks = vec![];
+            let mut extra = json!({"command": "memory doctor"});
+            if at_scope(&bundle)?.is_some() {
+                match memory_layers(&sa, "akb-doctor") {
+                    Ok(f) => {
+                        checks.extend(doctor::check_federation(&f));
+                        extra["layers"] = f.describe()["layers"].clone();
+                    }
+                    Err(e) => checks.push(doctor::Check {
+                        name: "layers".into(),
+                        status: doctor::Status::Error,
+                        message: e.message,
+                    }),
+                }
+            } else {
+                checks.extend(doctor::check_bundle(
+                    &bundle,
+                    std::path::Path::new(&bundle),
+                    true,
+                ));
+            }
+            checks.push(daemon_check());
+            let v = doctor::report(&checks, extra);
+            let ok = v["ok"] == true;
+            out(&v)?;
+            Ok(if ok { 0 } else { 1 })
+        }
         MemoryCmd::Install { bundle, harness: h } => {
-            let abs = std::fs::canonicalize(&bundle)
-                .map(|p| p.display().to_string())
-                .unwrap_or(bundle);
+            let abs = if bundle.starts_with('@') {
+                bundle
+            } else {
+                std::fs::canonicalize(&bundle)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or(bundle)
+            };
             out(&harness::install(&h, &abs)
                 .ok_or_else(|| OkfError::usage(format!("unknown harness {h}")))?)
         }
     }
 }
+/// The daemon's state for `akb memory doctor`.
+fn daemon_check() -> akb_memory::doctor::Check {
+    use akb_mcp::remote::{ConnectError, PROTOCOL, RemoteClient, read_token, runtime_dir};
+    use akb_memory::doctor::{Check, Status};
+    let dir = runtime_dir();
+    let mode = std::env::var("AKB_DAEMON").unwrap_or_else(|_| "auto".into());
+    let token = read_token(&dir).unwrap_or_default();
+    let hello = serde_json::json!({"protocol": PROTOCOL, "akb_version": env!("CARGO_PKG_VERSION"), "token": token, "config": {}});
+    let (status, message) = match RemoteClient::connect_raw(&dir, hello) {
+        Ok(c) => (
+            Status::Ok,
+            format!(
+                "running in {} (pid {}, akb {}); mode {mode}",
+                dir.display(),
+                c.info["pid"],
+                c.info["akb_version"].as_str().unwrap_or("?")
+            ),
+        ),
+        Err(ConnectError::Incompatible {
+            protocol,
+            akb_version,
+        }) => (
+            Status::Warn,
+            format!(
+                "running daemon speaks protocol {protocol} (akb {akb_version}); this akb speaks {PROTOCOL}. `akb mcp` replaces an older daemon and uses direct mode with a newer one"
+            ),
+        ),
+        Err(e) if mode == "required" => (Status::Error, format!("{e}; AKB_DAEMON=required")),
+        Err(_) => (
+            Status::Ok,
+            format!(
+                "not running; mode {mode} (`akb mcp` starts it on demand unless off; correctness does not depend on it)"
+            ),
+        ),
+    };
+    Check {
+        name: "daemon".into(),
+        status,
+        message,
+    }
+}
+
 /// Proxy mode: connect to (or start) the memory daemon. `auto` falls back to direct mode,
 /// `required` fails, `off` never tries.
 fn connect_daemon(

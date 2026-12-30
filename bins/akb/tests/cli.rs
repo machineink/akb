@@ -14,6 +14,7 @@ fn akb(args: &[&str]) -> (i32, Value, String) {
         .args(args)
         .env("AKB_NOW", NOW)
         .env("AKB_DAEMON", "off")
+        .env_remove("PI_SESSION_ID")
         .output()
         .expect("run akb");
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
@@ -764,6 +765,7 @@ fn akb_env(args: &[&str], env: &[(&str, String)]) -> (i32, Value) {
     let out = Command::new(env!("CARGO_BIN_EXE_akb"))
         .args(args)
         .env("AKB_NOW", NOW)
+        .env_remove("PI_SESSION_ID")
         .envs(env.iter().map(|(k, v)| (k, v.as_str())))
         .current_dir(env[0].1.rsplit_once('/').map(|x| x.0).unwrap_or("."))
         .output()
@@ -940,4 +942,124 @@ fn mcp_scoped_layers() {
     drop(call);
     drop(stdin);
     let _ = child.wait();
+}
+
+#[test]
+fn memory_doctor_hooks_and_native_session_ids() {
+    let d = tempfile::tempdir().unwrap();
+    let (_, mut env) = scoped_env(d.path());
+    // The harness's own session variable, named by AKB_SESSION_ENV.
+    env.retain(|(k, _)| *k != "AKB_SESSION");
+    env.push(("AKB_SESSION_ENV", "MY_HARNESS_SESSION".into()));
+    env.push(("MY_HARNESS_SESSION", "native-42".into()));
+    let (_, v) = akb_env(&["memory", "layers"], &env);
+    assert_eq!(v["session"], "native-42", "{v}");
+    assert_eq!(v["layers"][0]["namespace"], "session-native-42");
+
+    // Doctor on fresh layers: ok, with the session and daemon reported.
+    let (code, v) = akb_env(&["memory", "doctor"], &env);
+    assert_eq!(code, 0, "{v}");
+    let names: Vec<&str> = v["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert!(
+        names.contains(&"session") && names.contains(&"daemon"),
+        "{names:?}"
+    );
+    // A layer from a newer protocol is an error (exit 1).
+    akb_env(
+        &[
+            "memory",
+            "remember",
+            "@user",
+            "--title",
+            "X",
+            "--content",
+            "y",
+        ],
+        &env,
+    );
+    let m = d.path().join("user/manifest.ai-xf.yaml");
+    let t = std::fs::read_to_string(&m)
+        .unwrap()
+        .replace("protocol: 1", "protocol: 7");
+    std::fs::write(&m, t).unwrap();
+    std::fs::write(d.path().join("user/memories/.x.md.1.2.okf-tmp"), "").unwrap();
+    let (code, v) = akb_env(&["memory", "doctor", "@"], &env);
+    assert_eq!(code, 1, "{v}");
+    let bad: Vec<&Value> = v["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["status"] != "ok")
+        .collect();
+    assert!(
+        bad.iter()
+            .any(|c| c["message"].as_str().unwrap().contains("protocol 7")),
+        "{bad:?}"
+    );
+    assert!(
+        bad.iter()
+            .any(|c| c["message"].as_str().unwrap().contains("okf-tmp")),
+        "{bad:?}"
+    );
+
+    // Hook payloads on stdin set the session (Claude Code SessionStart/SessionEnd).
+    let run = |args: &[&str], stdin: &str| -> Value {
+        use std::io::Write;
+        let mut c = Command::new(env!("CARGO_BIN_EXE_akb"))
+            .args(args)
+            .env("AKB_NOW", NOW)
+            .env_remove("PI_SESSION_ID")
+            .envs(env.iter().map(|(k, v)| (k, v.as_str())))
+            .env_remove("AKB_SESSION_ENV")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+        serde_json::from_slice(&c.wait_with_output().unwrap().stdout).unwrap_or(Value::Null)
+    };
+    let hook = format!(
+        "{{\"session_id\": \"hook-7\", \"cwd\": \"{}\"}}",
+        d.path().display()
+    );
+    let v = run(&["memory", "layers", "--hook-stdin"], &hook);
+    assert_eq!(v["session"], "hook-7", "{v}");
+    run(
+        &[
+            "memory",
+            "remember",
+            "@",
+            "--title",
+            "Hook note",
+            "--content",
+            "z",
+            "--hook-stdin",
+        ],
+        &hook,
+    );
+    assert!(
+        d.path()
+            .join("sessions/hook-7/memories/hook-note.md")
+            .exists()
+    );
+    let v = run(&["memory", "session", "end", "--hook-stdin"], &hook);
+    assert!(v["archived"].as_str().unwrap().contains("archive"), "{v}");
+
+    // Install snippets for the scoped layers.
+    let (_, v) = akb_env(
+        &["memory", "install", "@", "--harness", "claude-code"],
+        &env,
+    );
+    assert_eq!(v["scoped"], true);
+    assert!(
+        v["session_end_command"]
+            .as_str()
+            .unwrap()
+            .contains("session end")
+    );
 }

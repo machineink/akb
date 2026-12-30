@@ -339,6 +339,10 @@ pub struct ScopeArgs {
     /// Parent session id (subagents): readable, and a promote target.
     #[arg(long, global = true, env = "AKB_PARENT_SESSION")]
     pub parent_session: Option<String>,
+    /// Read a harness hook's JSON payload from stdin: `session_id` (or `sessionId`) sets the
+    /// session and `cwd` the working directory (Claude Code SessionStart/SessionEnd hooks).
+    #[arg(long, global = true)]
+    pub hook_stdin: bool,
 }
 
 /// Memory commands.
@@ -614,7 +618,14 @@ pub enum MemoryCmd {
         #[command(subcommand)]
         cmd: DaemonCmd,
     },
-    /// Print configuration that wires the memory into an agent harness.
+    /// Check a memory setup (`@` for the scoped layers, or a bundle path): protocol, locks,
+    /// git-ignore, leftover temp files, network filesystems, ids and the daemon.
+    Doctor {
+        /// `@` or a memory bundle directory.
+        #[arg(default_value = "@")]
+        bundle: String,
+    },
+    /// Print configuration that wires the memory into an agent harness (`@` for scoped layers).
     Install {
         /// Memory bundle directory.
         bundle: String,
