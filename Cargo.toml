@@ -78,3 +78,4 @@ strip = true
 [profile.release-wasm]
 inherits = "release"
 opt-level = "z"
+strip = false
