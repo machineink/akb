@@ -163,6 +163,21 @@ pub fn render(front: &str, body: &str) -> String {
 /// Line ranges `[start, end)` (0-indexed) of each top-level key in frontmatter text.
 fn key_spans(front: &str) -> Result<Vec<(String, usize, usize)>, YamlError> {
     let doc = yaml::parse(front)?;
+    // With repeated keys, line spans are ambiguous; refuse rather than corrupt the file.
+    if let Some(n) = doc
+        .notes
+        .iter()
+        .find(|n| n.kind == yaml::YamlNoteKind::DuplicateKey)
+    {
+        return Err(YamlError {
+            message: format!(
+                "frontmatter repeats key '{}'; fix it before editing",
+                n.detail
+            ),
+            line: n.line,
+            column: 1,
+        });
+    }
     let n = front.lines().count();
     let starts: Vec<(String, usize)> = doc
         .key_lines
@@ -286,6 +301,11 @@ mod tests {
         let v = json!({"type": "Memory", "title": "Sub-200 ms: needs on-device", "tags": ["x", "yes"], "verified": [{"by": "human:j", "at": "2026-06-25T09:00:00Z"}], "links": [{"rel": "supports", "to": "other"}], "n": 3, "empty": [], "nested": [[1, 2]]});
         let text = emit_mapping(v.as_object().unwrap());
         assert_eq!(yaml::parse_value(&text).unwrap(), v, "{text}");
+    }
+
+    #[test]
+    fn refuses_duplicate_keys() {
+        assert!(set_in_front("a: 1\nb: 2\na: 3\n", "b", &json!(9)).is_err());
     }
 
     #[test]

@@ -248,8 +248,24 @@ fn check_iri(iri: &str) -> Result<()> {
         })
 }
 
+/// `true` when a registry `file` value names a stored copy under `.okf/ontologies/`.
+fn is_store_path(file: &str) -> bool {
+    rusalka_okf::paths::normalize(file).is_some_and(|n| {
+        n.starts_with(&format!("{ONTOLOGIES_DIR}/"))
+            && !file.contains('\\')
+            && !file.starts_with('/')
+    })
+}
+
 fn load_entry(root: &Path, e: &OntologyEntry) -> std::result::Result<OntologyInfo, String> {
-    let path = root.join(&e.file);
+    if !is_store_path(&e.file) {
+        return Err(format!(
+            "{}: registry files must live under {ONTOLOGIES_DIR}/",
+            e.file
+        ));
+    }
+    let path =
+        rusalka_okf::fs::safe_path(root, &e.file).map_err(|err| format!("{}: {err}", e.file))?;
     let text = fs::read_to_string(&path).map_err(|err| format!("{}: {err}", path.display()))?;
     parse_ontology(&text, OntologyFormat::detect(&path, &text)).map_err(|err| err.to_string())
 }
@@ -310,7 +326,9 @@ impl OntologyManager {
             Value::Object(m) => rusalka_okf::edit::emit_mapping(m),
             _ => String::new(),
         };
-        fs::write(&path, format!("{CONFIG_HEADER}{body}")).map_err(|e| io_err(&path, e))
+        rusalka_okf::fs::write_file(&self.root, CONFIG_PATH, &format!("{CONFIG_HEADER}{body}"))
+            .map(|_| ())
+            .map_err(|e| io_err(&path, e))
     }
 
     /// The parsed ontology registered under `prefix`.
@@ -431,17 +449,15 @@ impl OntologyManager {
         check_iri(&iri)?;
 
         let rel = format!("{ONTOLOGIES_DIR}/{prefix}.{}", format.extension());
-        let dir = self.root.join(ONTOLOGIES_DIR);
-        fs::create_dir_all(&dir).map_err(|e| io_err(&dir, e))?;
         if let Some(old) = self.config.ontologies.iter().find(|e| e.prefix == prefix)
             && old.file != rel
-            && old.file.starts_with(ONTOLOGIES_DIR)
+            && is_store_path(&old.file)
         {
             // Best effort: a stale copy under another extension.
-            let _ = fs::remove_file(self.root.join(&old.file));
+            let _ = rusalka_okf::fs::remove_file(&self.root, &old.file);
         }
         let dest = self.root.join(&rel);
-        fs::write(&dest, &text).map_err(|e| io_err(&dest, e))?;
+        rusalka_okf::fs::write_file(&self.root, &rel, &text).map_err(|e| io_err(&dest, e))?;
 
         let entry = OntologyEntry {
             prefix: prefix.clone(),
@@ -476,10 +492,12 @@ impl OntologyManager {
         let entry = self.config.ontologies.remove(pos);
         self.loaded.remove(prefix);
         let mut file_removed = false;
-        if entry.file.starts_with(ONTOLOGIES_DIR) {
+        if is_store_path(&entry.file) {
             let path = self.root.join(&entry.file);
-            if path.is_file() {
-                fs::remove_file(&path).map_err(|e| io_err(&path, e))?;
+            if let Ok(safe) = rusalka_okf::fs::safe_path(&self.root, &entry.file)
+                && safe.is_file()
+            {
+                fs::remove_file(&safe).map_err(|e| io_err(&path, e))?;
                 file_removed = true;
             }
         }

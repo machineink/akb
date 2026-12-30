@@ -4,13 +4,14 @@ use rusalka_memory::{LinkSpec, MemoryStore, Remember, Update};
 use rusalka_okf::envelope::OkfError;
 use serde_json::{Map, Value, json};
 
-use crate::tools::{Entry, ToolSpec, Toolbox, flag, list, now, num, obj, req, s};
+use crate::tools::{Entry, ToolSpec, Toolbox, flag, list, now, num, obj, req, s, write_now};
 
 fn store(tb: &Toolbox, a: &Map<String, Value>, create: bool) -> Result<MemoryStore, OkfError> {
     let root = tb.memory_path(a)?;
     let actor = s(a, "actor").unwrap_or_else(|| tb.config.actor.clone());
+    tb.check_actor(&actor)?;
     if create {
-        MemoryStore::open_or_init(root, actor, None, now(a)?)
+        MemoryStore::open_or_init(root, actor, None, write_now())
     } else {
         MemoryStore::open(root, actor)
     }
@@ -124,7 +125,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                     stale_after: s(a, "stale_after"),
                     status: None,
                 };
-                let (rec, similar) = store(tb, a, true)?.remember(&r, now(a)?)?;
+                let (rec, similar) = store(tb, a, true)?.remember(&r, write_now())?;
                 Ok(json!({"memory": rec, "similar": similar}))
             },
         },
@@ -150,7 +151,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 Ok(json!(store(tb, a, false)?.update(
                     &req(a, "id")?,
                     &u,
-                    now(a)?
+                    write_now()
                 )?))
             },
         },
@@ -167,10 +168,11 @@ pub(crate) fn tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let by = req(a, "by")?;
+                tb.check_actor(&by)?;
                 Ok(json!(store(tb, a, false)?.verify(
                     &req(a, "id")?,
                     &by,
-                    now(a)?
+                    write_now()
                 )?))
             },
         },
@@ -191,7 +193,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                     &req(a, "rel")?,
                     &req(a, "to")?,
                     s(a, "note").as_deref(),
-                    now(a)?
+                    write_now()
                 )?))
             },
         },
@@ -211,7 +213,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                     &req(a, "a")?,
                     &req(a, "b")?,
                     s(a, "note").as_deref(),
-                    now(a)?
+                    write_now()
                 )?))
             },
         },
@@ -227,12 +229,14 @@ pub(crate) fn tools() -> Vec<Entry> {
                 read_only: false,
             },
             handler: |tb, a| {
+                let by = req(a, "by")?;
+                tb.check_actor(&by)?;
                 Ok(json!(store(tb, a, false)?.resolve(
                     &req(a, "a")?,
                     &req(a, "b")?,
                     &req(a, "outcome")?,
-                    &req(a, "by")?,
-                    now(a)?
+                    &by,
+                    write_now()
                 )?))
             },
         },
@@ -253,7 +257,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                     s(a, "reason").as_deref(),
                     s(a, "successor").as_deref(),
                     flag(a, "merged"),
-                    now(a)?
+                    write_now()
                 )?))
             },
         },

@@ -92,6 +92,13 @@ pub fn parse(src: &str) -> Result<YamlDoc, YamlError> {
             _ if docs > 1 => {}
             ev => b.on_event(ev, span),
         }
+        if let Some(line) = b.overflow {
+            return Err(YamlError {
+                message: format!("alias expansion exceeds {MAX_ALIAS_NODES} nodes"),
+                line,
+                column: 1,
+            });
+        }
     }
     let value = b.root.take().unwrap_or(Value::Null);
     Ok(YamlDoc {
@@ -147,8 +154,21 @@ enum Frame {
     },
 }
 
+/// Upper bound on nodes produced by alias expansion ("billion laughs" guard).
+pub const MAX_ALIAS_NODES: usize = 100_000;
+
+fn node_count(v: &Value) -> usize {
+    match v {
+        Value::Array(a) => 1 + a.iter().map(node_count).sum::<usize>(),
+        Value::Object(m) => 1 + m.values().map(node_count).sum::<usize>(),
+        _ => 1,
+    }
+}
+
 #[derive(Default)]
 struct Builder {
+    expanded: usize,
+    overflow: Option<usize>,
     stack: Vec<Frame>,
     root: Option<Value>,
     anchors: HashMap<usize, Value>,
@@ -180,6 +200,11 @@ impl Builder {
             Event::Alias(id) => {
                 self.note(YamlNoteKind::AnchorOrAlias, line, format!("alias *{id}"));
                 let v = self.anchors.get(&id).cloned().unwrap_or(Value::Null);
+                self.expanded += node_count(&v);
+                if self.expanded > MAX_ALIAS_NODES {
+                    self.overflow = Some(line);
+                    return;
+                }
                 self.push_value(v, line, None);
             }
             Event::SequenceStart(anchor, tag) => {
@@ -470,6 +495,17 @@ mod tests {
                 .iter()
                 .any(|n| n.kind == YamlNoteKind::AnchorOrAlias)
         );
+    }
+
+    #[test]
+    fn alias_bomb_is_rejected() {
+        let mut src = String::from("a0: &a0 [x, x, x, x, x, x, x, x, x, x]\n");
+        for i in 1..9 {
+            let refs = vec![format!("*a{}", i - 1); 10].join(", ");
+            src.push_str(&format!("a{i}: &a{i} [{refs}]\n"));
+        }
+        let e = parse(&src).unwrap_err();
+        assert!(e.message.contains("alias expansion"), "{e}");
     }
 
     #[test]

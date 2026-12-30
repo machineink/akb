@@ -421,3 +421,72 @@ fn mcp_stdio_roundtrip() {
     drop(stdin);
     let _ = child.wait();
 }
+
+#[test]
+fn mcp_security_guards() {
+    use std::io::{BufRead, BufReader, Write};
+    let d = tempfile::tempdir().unwrap();
+    let mem = d.path().join("mem");
+    let mem_s = mem.display().to_string();
+    okf(&["memory", "init", &mem_s]);
+    okf(&[
+        "memory",
+        "remember",
+        &mem_s,
+        "--title",
+        "A claim",
+        "--content",
+        "x",
+    ]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_okf"))
+        .args(["mcp", "--memory", &mem_s])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let init = serde_json::json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}});
+    writeln!(stdin, "{init}").unwrap();
+    let _ = lines.next();
+    writeln!(
+        stdin,
+        "{}",
+        serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    )
+    .unwrap();
+    let mut id = 0;
+    let mut call = |name: &str, args: Value| -> Value {
+        id += 1;
+        let msg = serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        writeln!(stdin, "{msg}").unwrap();
+        stdin.flush().unwrap();
+        serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap()["result"].clone()
+    };
+    // An agent cannot verify as a human.
+    let r = call(
+        "memory_verify",
+        serde_json::json!({"id": "a-claim", "by": "human:mallory"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    // Nor write outside the configured roots.
+    let outside = d.path().join("elsewhere").display().to_string();
+    let r = call(
+        "memory_remember",
+        serde_json::json!({"bundle": outside, "title": "t", "content": "c"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(!d.path().join("elsewhere").exists());
+    // Machine verification is fine.
+    let r = call(
+        "memory_verify",
+        serde_json::json!({"id": "a-claim", "by": "process:checker"}),
+    );
+    assert_eq!(
+        r["structuredContent"]["trust_tier"], "machine-confirmed",
+        "{r}"
+    );
+    drop(call);
+    drop(stdin);
+    let _ = child.wait();
+}

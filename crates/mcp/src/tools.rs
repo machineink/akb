@@ -24,6 +24,11 @@ pub struct Config {
     pub read_only: bool,
     /// Actor recorded by memory writes.
     pub actor: String,
+    /// Allow tool calls to record `human:` actors (verifications, resolutions, actor overrides).
+    /// Off by default: an agent must not certify its own work as human-reviewed (OKF §5.3, §7).
+    pub allow_human_actor: bool,
+    /// Allow `bundle`/`schema`/`federation` arguments outside the configured roots.
+    pub unrestricted: bool,
 }
 
 /// A tool description.
@@ -101,10 +106,73 @@ impl Toolbox {
         (e.handler)(self, args)
     }
 
+    /// Confine a caller-supplied path to the configured roots (`--bundle`, `--memory`) unless
+    /// the server is unrestricted or no root is configured.
+    pub fn check_path(&self, p: &std::path::Path) -> Result<PathBuf, OkfError> {
+        let roots: Vec<PathBuf> = [&self.config.bundle, &self.config.memory]
+            .into_iter()
+            .flatten()
+            .filter_map(|r| std::fs::canonicalize(r).ok())
+            .collect();
+        if self.config.unrestricted || roots.is_empty() {
+            return Ok(p.to_path_buf());
+        }
+        // Canonicalise the nearest existing ancestor, then re-append the rest.
+        let mut existing = p.to_path_buf();
+        let mut rest = vec![];
+        while !existing.as_os_str().is_empty() && !existing.exists() {
+            match (
+                existing.file_name().map(|n| n.to_os_string()),
+                existing.parent(),
+            ) {
+                (Some(n), Some(parent)) => {
+                    rest.push(n);
+                    existing = parent.to_path_buf();
+                }
+                _ => break,
+            }
+        }
+        let base = if existing.as_os_str().is_empty() {
+            std::path::Path::new(".")
+        } else {
+            existing.as_path()
+        };
+        let mut canon = std::fs::canonicalize(base)
+            .map_err(|e| OkfError::io(format!("{}: {e}", p.display())))?;
+        for n in rest.iter().rev() {
+            if n == ".." {
+                return Err(OkfError::usage(format!(
+                    "{} is outside the server's bundles",
+                    p.display()
+                )));
+            }
+            canon.push(n);
+        }
+        if roots.iter().any(|r| canon.starts_with(r)) {
+            Ok(canon)
+        } else {
+            Err(OkfError::usage(format!(
+                "{} is outside the server's bundles (start the server with --unrestricted to allow)",
+                p.display()
+            )))
+        }
+    }
+
+    /// Reject `human:` actors supplied by a tool call unless the server allows them: an agent
+    /// must not certify its own work as human-reviewed (OKF §5.3, §7).
+    pub fn check_actor(&self, actor: &str) -> Result<(), OkfError> {
+        if !self.config.allow_human_actor && actor.trim_start().starts_with("human:") {
+            return Err(OkfError::usage(format!(
+                "{actor}: an agent cannot record a human: actor through MCP; a person runs `okf memory verify --by {actor}` (or start the server with --allow-human-actor)"
+            )));
+        }
+        Ok(())
+    }
+
     /// Resolve the bundle path from arguments or configuration.
     pub fn bundle_path(&self, args: &Map<String, Value>) -> Result<PathBuf, OkfError> {
         match args.get("bundle").and_then(Value::as_str) {
-            Some(p) if !p.trim().is_empty() => Ok(PathBuf::from(p)),
+            Some(p) if !p.trim().is_empty() => self.check_path(std::path::Path::new(p)),
             _ => self.config.bundle.clone().ok_or_else(|| OkfError::usage("bundle is required (no default bundle configured; start the server with --bundle)")),
         }
     }
@@ -112,7 +180,7 @@ impl Toolbox {
     /// Resolve the memory bundle path.
     pub fn memory_path(&self, args: &Map<String, Value>) -> Result<PathBuf, OkfError> {
         match args.get("bundle").and_then(Value::as_str) {
-            Some(p) if !p.trim().is_empty() => Ok(PathBuf::from(p)),
+            Some(p) if !p.trim().is_empty() => self.check_path(std::path::Path::new(p)),
             _ => self
                 .config
                 .memory
@@ -170,7 +238,13 @@ pub fn list(args: &Map<String, Value>, k: &str) -> Vec<String> {
     }
 }
 
-/// `now`, overridable with an `now` argument for reproducibility.
+/// The current time for tools that write: never taken from arguments, so a caller cannot
+/// back-date provenance or verifications.
+pub fn write_now() -> Instant {
+    Instant::now()
+}
+
+/// `now` for read-only tools, overridable with a `now` argument for reproducibility.
 pub fn now(args: &Map<String, Value>) -> Result<Instant, OkfError> {
     match s(args, "now") {
         None => Ok(Instant::now()),
@@ -489,7 +563,7 @@ fn core_tools() -> Vec<Entry> {
                 rusalka_okf::fs::write_file(&root, &norm, &md)
                     .map_err(|e| OkfError::io(e.to_string()))?;
                 let b = rusalka_okf::fs::load(&root).map_err(|e| OkfError::io(e.to_string()))?;
-                let mut r = validate::validate(&b, validate::Options::at(now(a)?));
+                let mut r = validate::validate(&b, validate::Options::at(write_now()));
                 r.findings.retain(|f| f.path == norm);
                 Ok(json!({"written": norm, "findings": r.findings}))
             },

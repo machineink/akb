@@ -144,3 +144,70 @@ fn full_lifecycle_keeps_bundle_valid() {
     assert_eq!(stats["memories"], 2);
     assert_eq!(stats["open_contradictions"], 0);
 }
+
+#[test]
+fn same_second_edit_resets_trust_and_keeps_mirrors() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = t("2026-07-01T10:00:00Z");
+    let store = MemoryStore::open_or_init(dir.path().join("m"), "a/1", None, now).unwrap();
+    let (x, _) = store
+        .remember(
+            &Remember {
+                title: "X holds".into(),
+                content: "x".into(),
+                ..Default::default()
+            },
+            now,
+        )
+        .unwrap();
+    let (y, _) = store
+        .remember(
+            &Remember {
+                title: "Y holds".into(),
+                content: "".into(),
+                links: vec![LinkSpec {
+                    rel: "supports".into(),
+                    to: x.id.clone(),
+                    note: None,
+                }],
+                ..Default::default()
+            },
+            now,
+        )
+        .unwrap();
+    assert!(y.body.starts_with("## Related"));
+    assert_eq!(
+        store.verify(&y.id, "human:j", now).unwrap().trust_tier,
+        TrustTier::HumanReviewed
+    );
+    // Same second as the verification: the edit must still reset trust.
+    let e = store
+        .update(
+            &y.id,
+            &Update {
+                content: Some("new text".into()),
+                ..Default::default()
+            },
+            now,
+        )
+        .unwrap();
+    assert_eq!(e.trust_tier, TrustTier::Unverified);
+    assert!(e.body.starts_with("new text\n\n## Related"), "{}", e.body);
+    let e = store
+        .update(
+            &y.id,
+            &Update {
+                append: Some("more".into()),
+                ..Default::default()
+            },
+            now,
+        )
+        .unwrap();
+    assert!(
+        e.body.starts_with("new text\n\nmore\n\n## Related"),
+        "{}",
+        e.body
+    );
+    let e = store.link(&y.id, "references", &x.id, None, now).unwrap();
+    assert_eq!(e.body.matches("## Related").count(), 1, "{}", e.body);
+}

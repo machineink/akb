@@ -287,6 +287,20 @@ fn concept_checks(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
             None,
         );
     }
+    for key in [
+        "status",
+        "stale_after",
+        "superseded_by",
+        "title",
+        "description",
+        "type",
+    ] {
+        if matches!(fm.get(key), Some(Value::Array(a)) if !a.is_empty())
+            || matches!(fm.get(key), Some(Value::Object(_)))
+        {
+            cx.add(id, path, r::FM_SHAPE, format!("frontmatter: '{key}' should be a single value, not a list or mapping (OKF §11.2)"), line(key));
+        }
+    }
     for key in ["generated", "usage_window", "executor", "attester"] {
         if let Some(v) = fm.get(key)
             && !v.is_null()
@@ -708,7 +722,9 @@ fn computation(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
     let mut check = |field: &str, value: Option<String>| {
         if let Some(v) = value {
             let res = cx.b.resolve_ref(path, &v, true);
-            if res.is_broken() {
+            if res.is_broken()
+                || (field == "computation" && matches!(res.resolved, Resolved::Outside))
+            {
                 cx.add(
                     id,
                     path,

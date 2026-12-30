@@ -294,18 +294,13 @@ pub fn concept_json(b: &Bundle, c: &rusalka_okf::Concept, now: Instant) -> Value
         o.insert("attester".into(), json!(x));
     }
     if fm.is_attested_computation() {
+        let att = b.attestability(c);
+        o.insert("attestable".into(), json!(att.attestable));
+        o.insert("attestability".into(), json!(att));
         let a = rusalka_okf::markdown::analyse(&c.body);
-        let inline = rusalka_okf::markdown::computation_section(&a)
-            .and_then(|s| s.computation(b.legacy_fallbacks()).cloned());
-        o.insert(
-            "attestable".into(),
-            json!(
-                fm.runtime().is_some()
-                    && fm.attester().and_then(|a| a.resource).is_some()
-                    && (inline.is_some() || fm.computation().is_some())
-            ),
-        );
-        if let Some(code) = inline {
+        if let Some(code) = rusalka_okf::markdown::computation_section(&a)
+            .and_then(|s| s.computation(b.legacy_fallbacks()).cloned())
+        {
             o.insert("inline_computation".into(), json!(code));
         }
     }
@@ -395,7 +390,7 @@ pub fn graph_cmd(bundle: &str, format: GraphFormat, typed: bool) -> CmdResult {
                 s.push_str(&format!(
                     "  {} [label={}];\n",
                     q(&n.id),
-                    q(&format!("{}\\n({})", n.id, n.type_name))
+                    q(&format!("{}\n({})", n.id, n.type_name))
                 ));
             }
             for e in &g.edges {

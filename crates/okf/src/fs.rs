@@ -158,14 +158,80 @@ fn walk(
     Ok(())
 }
 
-/// Write `contents` to `root/rel`, creating parent directories.
+fn denied(msg: String) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, msg)
+}
+
+/// Resolve a bundle-relative path for reading or writing, refusing anything that could
+/// leave the bundle root: absolute paths, `..` above the root, backslashes, and symbolic
+/// links anywhere on the way (the loader does not follow links out of the root either,
+/// OKF §3.2 rule 5). The path need not exist.
+pub fn safe_path(root: impl AsRef<Path>, rel: &str) -> io::Result<PathBuf> {
+    let root = root.as_ref();
+    if rel.contains('\\')
+        || rel.contains('\0')
+        || Path::new(rel).is_absolute()
+        || rel.starts_with('/')
+    {
+        return Err(denied(format!(
+            "refusing path {rel:?}: must be a relative path inside the bundle"
+        )));
+    }
+    let norm = crate::paths::normalize(rel)
+        .ok_or_else(|| denied(format!("refusing path {rel:?}: it leaves the bundle root")))?;
+    if norm.is_empty() {
+        return Err(denied(format!(
+            "refusing path {rel:?}: names the bundle root"
+        )));
+    }
+    let canon_root = std::fs::canonicalize(root)?;
+    let mut cur = canon_root.clone();
+    for seg in norm.split('/') {
+        cur.push(seg);
+        match std::fs::symlink_metadata(&cur) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(denied(format!(
+                    "refusing path {rel:?}: {} is a symbolic link",
+                    cur.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(canon_root.join(norm))
+}
+
+/// Write `contents` to `root/rel` atomically (temp file + rename), creating parent
+/// directories, through [`safe_path`].
 pub fn write_file(root: impl AsRef<Path>, rel: &str, contents: &str) -> io::Result<PathBuf> {
-    let p = root.as_ref().join(rel);
+    let p = safe_path(&root, rel)?;
     if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&p, contents)?;
+    // Re-check after creating directories: nothing on the way may be a link.
+    let p = safe_path(&root, rel)?;
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let tmp = p.with_file_name(format!(".{name}.okf-tmp"));
+    std::fs::write(&tmp, contents)?;
+    std::fs::rename(&tmp, &p).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })?;
     Ok(p)
+}
+
+/// Remove `root/rel` through [`safe_path`].
+pub fn remove_file(root: impl AsRef<Path>, rel: &str) -> io::Result<()> {
+    std::fs::remove_file(safe_path(root, rel)?)
+}
+
+/// Read `root/rel` through [`safe_path`].
+pub fn read_file(root: impl AsRef<Path>, rel: &str) -> io::Result<String> {
+    std::fs::read_to_string(safe_path(root, rel)?)
 }
 
 /// Options for [`init_bundle`].
@@ -237,4 +303,31 @@ pub fn init_bundle(dir: impl AsRef<Path>, opts: &InitOptions) -> io::Result<Init
     std::fs::write(dir.join(".gitignore"), "# OKF bundle\n*.bak\n.DS_Store\n")?;
     files.push(".gitignore".to_string());
     Ok(InitReport { created, files })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn safe_paths() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        assert!(safe_path(root, "a/b.md").is_ok());
+        for bad in ["../x.md", "/etc/passwd", "a/../../x", "a\\..\\x", ""] {
+            assert!(safe_path(root, bad).is_err(), "{bad}");
+        }
+        write_file(root, "t/x.md", "x").unwrap();
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            let victim = outside.path().join("victim");
+            std::fs::write(&victim, "keep").unwrap();
+            std::os::unix::fs::symlink(&victim, root.join("t/index.md")).unwrap();
+            assert!(write_file(root, "t/index.md", "pwned").is_err());
+            std::os::unix::fs::symlink(outside.path(), root.join("linkdir")).unwrap();
+            assert!(write_file(root, "linkdir/x.md", "pwned").is_err());
+            assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
+        }
+    }
 }

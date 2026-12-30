@@ -300,6 +300,18 @@ impl Resolution {
     }
 }
 
+/// Result of [`Bundle::attestability`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Attestability {
+    /// All requirements met.
+    pub attestable: bool,
+    /// `inline` or `file:<path>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// What is missing.
+    pub reasons: Vec<String>,
+}
+
 /// Spec generation used for severities and fallbacks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub enum SpecVersion {
@@ -564,6 +576,52 @@ impl Bundle {
             resolved,
             target: TargetKind::Missing,
             via: ResolvedVia::Direct,
+        }
+    }
+
+    /// Whether an Attested Computation can be attested (OKF §10.2–10.3): it has a `runtime`,
+    /// an `attester.resource`, and a computation that exists — the `computation` path resolving
+    /// to a file in the bundle, or else a fenced block under a `Computation` heading.
+    pub fn attestability(&self, c: &Concept) -> Attestability {
+        let fm = &c.frontmatter;
+        let mut reasons = vec![];
+        if fm.runtime().is_none() {
+            reasons.push("no runtime".to_string());
+        }
+        if fm.attester().and_then(|a| a.resource).is_none() {
+            reasons.push("no attester.resource".to_string());
+        }
+        let source = match fm.computation() {
+            Some(p) => {
+                let r = self.resolve_ref(&c.path, &p, true);
+                match r.target {
+                    TargetKind::Asset | TargetKind::Concept { .. } | TargetKind::NonConcept => {
+                        Some(format!("file:{p}"))
+                    }
+                    _ => {
+                        reasons.push(format!("computation {p} does not exist in the bundle"));
+                        None
+                    }
+                }
+            }
+            None => {
+                let a = crate::markdown::analyse(&c.body);
+                match crate::markdown::computation_section(&a)
+                    .and_then(|s| s.computation(self.legacy_fallbacks()).cloned())
+                {
+                    Some(_) => Some("inline".to_string()),
+                    None => {
+                        reasons
+                            .push("no fenced code block under a Computation heading".to_string());
+                        None
+                    }
+                }
+            }
+        };
+        Attestability {
+            attestable: reasons.is_empty(),
+            source,
+            reasons,
         }
     }
 

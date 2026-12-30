@@ -188,13 +188,9 @@ pub fn slugify(title: &str) -> String {
     if s.is_empty() { "memory".into() } else { s }
 }
 
-fn atomic_write(path: &Path, text: &str) -> Result<(), OkfError> {
-    if let Some(p) = path.parent() {
-        std::fs::create_dir_all(p).map_err(io)?;
-    }
-    let tmp = path.with_extension("md.tmp");
-    std::fs::write(&tmp, text).map_err(io)?;
-    std::fs::rename(&tmp, path).map_err(io)
+/// Atomic write of a bundle-relative path; refuses symlinks and paths outside the root.
+fn atomic_write(root: &Path, rel: &str, text: &str) -> Result<(), OkfError> {
+    okffs::write_file(root, rel, text).map(|_| ()).map_err(io)
 }
 
 /// Append an entry to `log.md` under today's date, newest date first; existing entries are kept
@@ -304,7 +300,7 @@ impl MemoryStore {
         let mut put = |rel: &str, text: String| -> Result<(), OkfError> {
             let p = root.join(rel);
             if !p.exists() {
-                std::fs::write(&p, text).map_err(io)?;
+                okffs::write_file(root, rel, &text).map_err(io)?;
                 written.push(rel.to_string());
             }
             Ok(())
@@ -428,10 +424,14 @@ impl MemoryStore {
     }
 
     fn log(&self, now: Instant, word: &str, text: &str) -> Result<(), OkfError> {
+        // One line per entry: newlines in titles or reasons must not inject headings.
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let text = text.as_str();
         let p = self.root.join("log.md");
         let existing = std::fs::read_to_string(&p).unwrap_or_default();
         atomic_write(
-            &p,
+            &self.root,
+            "log.md",
             &append_log(&existing, &now.to_date_string(), word, text),
         )
     }
@@ -606,7 +606,8 @@ impl MemoryStore {
             body.push_str(&format!("\n\n## Related\n\n{}\n", mirrors.join("\n")));
         }
         atomic_write(
-            &self.root.join(&path),
+            &self.root,
+            &path,
             &edit::render(&edit::emit_mapping(&fm), &body),
         )?;
         self.log(
@@ -658,27 +659,31 @@ impl MemoryStore {
             doc = edit::set_key(&doc, "tags", &json!(tags)).map_err(ed)?;
         }
         let changed_content = u.content.is_some() || u.append.is_some();
+        let (prose, related) = split_related(&c.body);
         if let Some(content) = &u.content {
-            // Keep the Related section (typed-link mirrors) when replacing content.
-            let related = c
-                .body
-                .find("\n## Related\n")
-                .map(|i| c.body[i..].to_string())
-                .unwrap_or_default();
-            doc = edit::set_body(&doc, &format!("{}{}", content.trim(), related)).map_err(ed)?;
+            doc = edit::set_body(&doc, &join_related(content.trim(), related)).map_err(ed)?;
         } else if let Some(extra) = &u.append {
-            doc = edit::set_body(&doc, &format!("{}\n\n{}", c.body.trim_end(), extra.trim()))
-                .map_err(ed)?;
-        }
-        if changed_content || u.title.is_some() {
-            doc = edit::set_key(
+            doc = edit::set_body(
                 &doc,
-                "generated",
-                &json!({"by": self.actor, "at": now.to_rfc3339()}),
+                &join_related(
+                    &format!("{}\n\n{}", prose.trim_end(), extra.trim()),
+                    related,
+                ),
             )
             .map_err(ed)?;
         }
-        atomic_write(&self.root.join(&c.path), &doc)?;
+        if changed_content || u.title.is_some() {
+            // The new generated.at must be strictly after every earlier verification, so
+            // that none of them counts for the changed content (OKF §5.3).
+            let at = bump_after_verifications(c, now);
+            doc = edit::set_key(
+                &doc,
+                "generated",
+                &json!({"by": self.actor, "at": at.to_rfc3339()}),
+            )
+            .map_err(ed)?;
+        }
+        atomic_write(&self.root, &c.path, &doc)?;
         self.log(
             now,
             "Update",
@@ -703,7 +708,7 @@ impl MemoryStore {
         events.push(json!({"by": by, "at": now.to_rfc3339()}));
         let doc = edit::set_key(&self.read_doc(c)?, "verified", &Value::Array(events))
             .map_err(|e| OkfError::validation(e.to_string()))?;
-        atomic_write(&self.root.join(&c.path), &doc)?;
+        atomic_write(&self.root, &c.path, &doc)?;
         self.reload(&c.path)
     }
 
@@ -729,15 +734,15 @@ impl MemoryStore {
             .and_then(Value::as_str)
             .unwrap_or("relates-to");
         let line = format!("- {rel}: {}", self.link_md(from, to));
-        let body = if from.body.contains("\n## Related\n") || from.body.starts_with("## Related\n")
-        {
-            format!("{}\n{line}\n", from.body.trim_end())
-        } else {
-            format!("{}\n\n## Related\n\n{line}\n", from.body.trim_end())
+        let (prose, related) = split_related(&from.body);
+        let related = match related {
+            Some(r) => format!("{}\n{line}\n", r.trim_end()),
+            None => format!("## Related\n\n{line}\n"),
         };
+        let body = join_related(prose.trim_end(), Some(&related));
         doc = edit::set_body(&doc, &body).map_err(|e| OkfError::validation(e.to_string()))?;
         let _ = b;
-        atomic_write(&self.root.join(&from.path), &doc)
+        atomic_write(&self.root, &from.path, &doc)
     }
 
     /// Add a typed relationship with its body mirror.
@@ -833,7 +838,7 @@ impl MemoryStore {
             if hit {
                 let doc = edit::set_key(&self.read_doc(decl)?, "links", &Value::Array(links))
                     .map_err(|e| OkfError::validation(e.to_string()))?;
-                atomic_write(&self.root.join(&decl.path), &doc)?;
+                atomic_write(&self.root, &decl.path, &doc)?;
                 self.log(
                     now,
                     "Resolution",
@@ -891,7 +896,7 @@ impl MemoryStore {
             note.push_str(&format!(" See {}.", self.link_md(c, t)));
         }
         doc = edit::set_body(&doc, &format!("{note}\n\n{}", c.body.trim())).map_err(ed)?;
-        atomic_write(&self.root.join(&c.path), &doc)?;
+        atomic_write(&self.root, &c.path, &doc)?;
         let word = if merged { "Merge" } else { "Deprecation" };
         self.log(
             now,
@@ -1081,6 +1086,44 @@ impl MemoryStore {
     }
 }
 
+/// Split a body at its `## Related` section (typed-link mirrors), wherever it is.
+pub fn split_related(body: &str) -> (&str, Option<&str>) {
+    let mut offset = 0;
+    for line in body.split_inclusive('\n') {
+        if line.trim_end() == "## Related" {
+            return (&body[..offset], Some(&body[offset..]));
+        }
+        offset += line.len();
+    }
+    (body, None)
+}
+
+fn join_related(prose: &str, related: Option<&str>) -> String {
+    match related {
+        Some(r) if prose.trim().is_empty() => r.trim_end().to_string() + "\n",
+        Some(r) => format!("{}\n\n{}\n", prose.trim_end(), r.trim_end()),
+        None => prose.to_string(),
+    }
+}
+
+/// `now`, moved to one second after the latest verification when that is not earlier.
+fn bump_after_verifications(c: &Concept, now: Instant) -> Instant {
+    let latest = c
+        .frontmatter
+        .verified()
+        .iter()
+        .filter_map(|v| {
+            v.at.as_deref()
+                .and_then(|a| Instant::parse_okf(a).ok())
+                .map(|(t, _)| t)
+        })
+        .max();
+    match latest {
+        Some(l) if l.secs >= now.secs => Instant::from_secs(l.secs + 1),
+        _ => Instant::from_secs(now.secs),
+    }
+}
+
 /// Relative path from one bundle file to another (`a/b.md`, `a/c/d.md` → `c/d.md`).
 pub fn relative_path(from: &str, to: &str) -> String {
     let fd: Vec<&str> = paths::dir_of(from)
@@ -1140,6 +1183,22 @@ mod tests {
             "../tables/x%20y.md"
         );
         assert_eq!(relative_path("a.md", "memories/b.md"), "memories/b.md");
+    }
+
+    #[test]
+    fn related_split() {
+        assert_eq!(
+            split_related("## Related\n\n- a\n"),
+            ("", Some("## Related\n\n- a\n"))
+        );
+        assert_eq!(
+            split_related("x\n\n## Related\n- a\n"),
+            ("x\n\n", Some("## Related\n- a\n"))
+        );
+        assert_eq!(
+            join_related("new", Some("## Related\n- a\n")),
+            "new\n\n## Related\n- a\n"
+        );
     }
 
     #[test]

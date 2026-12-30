@@ -85,6 +85,8 @@ okfcli implements OKF v0.2. Rusalka implements v0.3 and picks the spec generatio
 - **Links and path fields (§6).** Relative paths resolve from the file's own directory. Values are percent-decoded, and anything outside the root is external. The root-relative fallback applies only to v0.2-or-earlier bundles. Links to assets and directories are valid.
 - **Tags (§11.2).** A scalar `tags` value is one tag. It is never split at commas; a warning suggests a list.
 - **Severities.** Under v0.3, only conformance failures are errors: unparseable frontmatter and reserved-file structure. Departures from guidance are warnings. Under v0.2 the okfcli severities apply, so `--okf-version 0.2` reproduces okfcli's pass/fail behaviour.
+- **Bundles with no declared version.** These use v0.3 severities and also get the v0.2 path fallbacks (§12.1). Most okfcli-era bundles declare no version, so pass `--okf-version 0.2` to reproduce okfcli's exit codes exactly.
+- **Reserved names are case-insensitive.** `Index.md` and `LOG.md` are treated as reserved, as okfcli does, even though OKF paths are otherwise case-sensitive. This is deliberate, to avoid a concept that shadows a reserved file on case-insensitive filesystems.
 - **Index generation (§8).** Output uses the spec's `* [Title](path) - description` sections, grouped by type. Root `index.md` frontmatter (`okf_version`, `title`, `description`, `license`, extensions) is kept byte for byte.
 
 All four upstream reference bundles (acme_retail, crypto_bitcoin, ga4, stackoverflow) and the okfcli testdata validate with zero errors (`crates/okf/tests/upstream.rs`).
@@ -103,7 +105,15 @@ The server exposes these tools:
 - **RDF, AI-XF, ontology:** SPARQL/SHACL, AI-XF and ontology tools.
 - **Memory:** `memory_recall`, `memory_get`, `memory_context`, `memory_stats`, `memory_remember`, `memory_update`, `memory_verify`, `memory_link`, `memory_contradict`, `memory_resolve`, `memory_forget`.
 
-As AI-XF §9.8 recommends, every item carries `namespace`, `id` and `ref` (`namespace/id`), and `okf_get` returns frontmatter verbatim. `--read-only` hides the tools that write.
+As AI-XF §9.8 recommends, every item carries `namespace`, `id` and `ref` (`namespace/id`), and `okf_get` returns frontmatter verbatim.
+
+Safety defaults:
+
+- **Confined to the configured bundles.** When `--bundle` or `--memory` is set, tool arguments that name other paths are rejected. `--unrestricted` lifts this.
+- **No self-certification.** Tool calls cannot record `human:` actors, so an agent cannot mark its own work human-reviewed. A person runs `okf memory verify --by human:<id>`, or you can start the server with `--allow-human-actor`.
+- **No back-dating.** Write tools always use the server clock.
+- **Safe writes.** Every write goes through `okf::fs::safe_path`: no symlinks, nothing outside the root, and temp file plus rename.
+- **Read-only mode.** `--read-only` hides the tools that write.
 
 ## Agent memory
 

@@ -120,9 +120,10 @@ fn aixf_tools() -> Vec<Entry> {
                 ),
                 read_only: true,
             },
-            handler: |_tb, a| {
+            handler: |tb, a| {
                 let f = req(a, "federation")?;
-                let p = std::path::Path::new(&f);
+                let p = tb.check_path(std::path::Path::new(&f))?;
+                let p = p.as_path();
                 let fed = if p.is_dir() {
                     rusalka_aixf::federation::Federation::discover(p)
                 } else {
@@ -151,6 +152,16 @@ fn aixf_tools() -> Vec<Entry> {
             },
         },
     ]
+}
+
+fn view_checked(
+    tb: &crate::tools::Toolbox,
+    spec: &str,
+) -> Result<rusalka_linkml::SchemaView, OkfError> {
+    if !matches!(spec, "okf" | "aixf" | "ai-xf") {
+        tb.check_path(std::path::Path::new(spec))?;
+    }
+    view(spec)
 }
 
 fn view(spec: &str) -> Result<rusalka_linkml::SchemaView, OkfError> {
@@ -190,7 +201,11 @@ fn linkml_tools() -> Vec<Entry> {
                         "okf".into()
                     }
                 });
-                let mut r = rusalka_linkml::validate_bundle(&view(&spec)?, &b, b.spec_version());
+                let mut r = rusalka_linkml::validate_bundle(
+                    &view_checked(tb, &spec)?,
+                    &b,
+                    b.spec_version(),
+                );
                 r.sort();
                 Ok(
                     json!({"schema": spec, "valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}),

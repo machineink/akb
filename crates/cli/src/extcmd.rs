@@ -188,7 +188,8 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
             let current = std::fs::read_to_string(&path).unwrap_or_default();
             let changed = current != text;
             if write && changed {
-                std::fs::write(&path, &text).map_err(|e| OkfError::io(e.to_string()))?;
+                rusalka_okf::fs::write_file(&ab.okf.root, &cpt.path, &text)
+                    .map_err(|e| OkfError::io(e.to_string()))?;
             }
             out(
                 &json!({"command": "aixf canon", "concept_id": cpt.id, "hash": hash, "canonical": !changed, "written": write && changed, "text": text}),
@@ -648,6 +649,8 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         memory: a.memory.map(Into::into),
         read_only: a.read_only,
         actor: a.actor,
+        allow_human_actor: a.allow_human_actor,
+        unrestricted: a.unrestricted,
     };
     let tb = rusalka_mcp::Toolbox::new(cfg);
     if a.list_tools {

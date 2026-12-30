@@ -509,6 +509,13 @@ pub struct McpArgs {
     /// Actor recorded by memory writes.
     #[arg(long, env = "OKF_ACTOR", default_value = "okf-mcp/0.1")]
     pub actor: String,
+    /// Let tool calls record `human:` actors (verifications, resolutions). Off by default so an
+    /// agent cannot mark its own work human-reviewed.
+    #[arg(long)]
+    pub allow_human_actor: bool,
+    /// Allow tool arguments to name bundles and files outside --bundle/--memory.
+    #[arg(long)]
+    pub unrestricted: bool,
     /// Print the tool catalog as JSON and exit.
     #[arg(long)]
     pub list_tools: bool,

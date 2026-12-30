@@ -431,7 +431,15 @@ impl Frontmatter {
 
     /// Raw `status` value, if present.
     pub fn status(&self) -> Option<String> {
-        self.str("status").map(|s| s.trim().to_string())
+        match self.raw.get("status") {
+            v if is_absent(v) => None,
+            Some(v) => Some(
+                scalar_str(v)
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_else(|| v.to_string()),
+            ),
+            None => None,
+        }
     }
 
     /// Effective status: absent means `stable` (OKF §5.4). Unknown values are returned as written.
@@ -455,8 +463,14 @@ impl Frontmatter {
     }
 
     /// `stale_after` raw value.
+    /// A present non-scalar value (a list or mapping) is returned as its JSON text, so it
+    /// fails to parse and is never fresh (OKF §5.5).
     pub fn stale_after(&self) -> Option<String> {
-        self.str("stale_after")
+        match self.raw.get("stale_after") {
+            v if is_absent(v) => None,
+            Some(v) => Some(scalar_str(v).unwrap_or_else(|| v.to_string())),
+            None => None,
+        }
     }
 
     /// Legacy v0.1 `timestamp`.
@@ -497,7 +511,8 @@ impl Frontmatter {
     /// An event is current when `generated` is absent or its `at` is at or after
     /// `generated.at`. When `generated` is present without a valid `at`, no event is current.
     pub fn trust(&self) -> TrustAssessment {
-        let generated = self.generated();
+        // A `generated` without its REQUIRED `by` is ignored (OKF §11.2 rule 3).
+        let generated = self.generated().filter(|g| g.by.is_some());
         let gen_at: Option<Option<Instant>> = generated.map(|g| {
             g.at.and_then(|a| Instant::parse_okf(&a).ok().map(|(t, _)| t))
         });
@@ -770,6 +785,21 @@ mod tests {
         );
         assert_eq!(fm(json!({})).effective_status(), "stable");
         assert!(!fm(json!({"status": "active"})).is_current());
+        // Non-scalar values are never fresh / never current (OKF §5.4, §5.5, §11.2).
+        assert_eq!(
+            fm(json!({"stale_after": ["2020-01-01"]})).freshness(now),
+            Freshness::Malformed
+        );
+        assert_eq!(
+            fm(json!({"stale_after": {"a": 1}})).freshness(now),
+            Freshness::Malformed
+        );
+        assert!(!fm(json!({"status": ["draft"]})).is_current());
+        // `generated` without `by` is ignored, so every complete event is current.
+        let g = fm(
+            json!({"generated": {"at": "2026-06-20T00:00:00Z"}, "verified": {"by": "human:x", "at": "2026-06-01T00:00:00Z"}}),
+        );
+        assert_eq!(g.trust_tier(), TrustTier::HumanReviewed);
     }
 
     #[test]
