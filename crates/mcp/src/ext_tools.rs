@@ -6,7 +6,9 @@ use rusalka_okf::{validate, Bundle};
 use crate::tools::Entry;
 
 pub(crate) fn tools() -> Vec<Entry> {
-    vec![]
+    let mut v = vec![];
+    v.extend(crate::memory_tools::tools());
+    v
 }
 
 /// Merge AI-XF findings into an OKF report.

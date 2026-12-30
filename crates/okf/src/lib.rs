@@ -25,6 +25,7 @@
 
 pub mod authoring;
 pub mod bundle;
+pub mod edit;
 pub mod envelope;
 #[cfg(feature = "fs")]
 pub mod fs;

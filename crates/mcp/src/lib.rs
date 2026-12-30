@@ -6,6 +6,7 @@
 #![warn(missing_docs)]
 
 mod ext_tools;
+mod memory_tools;
 pub mod server;
 pub mod tools;
 
