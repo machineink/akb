@@ -1,0 +1,45 @@
+#: Template for the Homebrew formula, rendered by packaging/homebrew/render.sh into Formula/akb.rb
+#: of https://github.com/machineink/homebrew-tap. Lines starting with `#:` are dropped; the
+#: placeholders are VERSION, URL_BASE and SHA256_<target> (one per release archive), each
+#: wrapped in @...@. URLs carry the literal version (Homebrew scans it from them, so an explicit
+#: `version` would be redundant).
+# Generated from https://github.com/machineink/akb/blob/main/packaging/homebrew/akb.rb.template
+class Akb < Formula
+  desc "Agentic knowledge base: OKF/AI-XF toolkit, MCP server and OCI bundle registry"
+  homepage "https://github.com/machineink/akb"
+  license "Apache-2.0"
+
+  on_macos do
+    on_arm do
+      url "@URL_BASE@/akb-@VERSION@-aarch64-apple-darwin.tar.gz"
+      sha256 "@SHA256_aarch64-apple-darwin@"
+    end
+    on_intel do
+      url "@URL_BASE@/akb-@VERSION@-x86_64-apple-darwin.tar.gz"
+      sha256 "@SHA256_x86_64-apple-darwin@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "@URL_BASE@/akb-@VERSION@-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "@SHA256_aarch64-unknown-linux-musl@"
+    end
+    on_intel do
+      url "@URL_BASE@/akb-@VERSION@-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "@SHA256_x86_64-unknown-linux-musl@"
+    end
+  end
+
+  def install
+    # LICENSE, NOTICE and README.md are installed into the prefix automatically (metafiles).
+    bin.install "akb", "akb-server"
+  end
+
+  test do
+    assert_match "\"version\": \"#{version}\"", shell_output("#{bin}/akb version")
+    system bin/"akb", "init", testpath/"kb", "--title", "Homebrew test"
+    assert_match "\"valid\": true", shell_output("#{bin}/akb validate #{testpath}/kb")
+    assert_match "OCI Distribution", shell_output("#{bin}/akb-server --help")
+  end
+end

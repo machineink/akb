@@ -1,0 +1,498 @@
+name: release
+# Builds akb and akb-server for six targets, packages them (release archives, NuGet packages, the
+# Homebrew formula, the WASM npm tarball), tests every package on native runners, and writes
+# SHA256SUMS and release notes. See packaging/README.md.
+#
+# - Tag pushes (v<version>, matching the Cargo.toml workspace version) also create the GitHub
+#   Release and then publish: nuget.org when the NUGET_API_KEY secret is set, the Homebrew tap
+#   (machineink/homebrew-tap) when HOMEBREW_TAP_TOKEN is set. Without a secret that step is a
+#   notice and succeeds.
+# - Manual runs (workflow_dispatch) are dry runs: everything is built and tested and uploaded as
+#   workflow artifacts; nothing is released or published.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Dry run (build, test and upload workflow artifacts only). Manual runs never publish; releases come from pushing a v<version> tag.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_ANALYTICS: "1"
+  HOMEBREW_NO_ENV_HINTS: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  meta:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version from Cargo.toml; tag runs require tag == v<version>
+        id: version
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Cannot read the workspace version from Cargo.toml (got '$version')"; exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match the Cargo.toml workspace version $version (expected v$version)"; exit 1
+            fi
+            publish=true
+          else
+            if [ "$DRY_RUN" != true ]; then
+              echo "::error::Manual runs are dry runs only. To release, push the tag v$version (see packaging/README.md)."; exit 1
+            fi
+            publish=false
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "::notice title=akb $version::publish=$publish (event: $GITHUB_EVENT_NAME, ref: $GITHUB_REF_NAME)"
+
+  build:
+    name: build ${{ matrix.target }}
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          - { target: aarch64-apple-darwin, os: macos-15 }
+          - { target: x86_64-pc-windows-msvc, os: windows-2025 }
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # Release (tag) builds start from a clean target directory; dry runs reuse the cache.
+      - uses: Swatinem/rust-cache@v2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          key: release-${{ matrix.target }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: musl C toolchain (aws-lc-sys is C)
+        if: contains(matrix.target, 'linux-musl')
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q musl-tools
+          echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
+      # The MSVC C runtime is linked statically, so the .exe files need no VC++ redistributable.
+      - name: Static MSVC runtime
+        if: runner.os == 'Windows'
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+
+      - name: cargo build --release --locked -p akb -p akb-server
+        run: cargo build --release --locked --target "$TARGET" -p akb -p akb-server
+
+      - name: Linux binaries are statically linked
+        if: contains(matrix.target, 'linux-musl')
+        run: |
+          for b in akb akb-server; do
+            f=target/$TARGET/release/$b
+            file "$f"
+            file "$f" | grep -Eq 'statically linked|static-pie linked'
+            if ldd "$f" 2>&1 | grep -q '=>'; then ldd "$f"; echo "::error::$b is dynamically linked"; exit 1; fi
+          done
+
+      - name: Package akb-${{ env.VERSION }}-${{ matrix.target }}
+        run: |
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python scripts/package-release.py "$VERSION" "$TARGET" "target/$TARGET/release" dist
+          ls -l dist
+
+      - name: Smoke test (akb version/validate, akb-server --help, scripts/smoke-test.sh against akb-server --memory)
+        if: runner.os != 'Windows'
+        run: |
+          x="$RUNNER_TEMP/x"
+          mkdir -p "$x"
+          tar -xzf "dist/akb-$VERSION-$TARGET.tar.gz" -C "$x"
+          bin="$x/akb-$VERSION-$TARGET"
+          ls -l "$bin"
+          "$bin/akb" version | tee "$RUNNER_TEMP/version.json"
+          python -c 'import json, sys; v = json.load(open(sys.argv[1])); assert v["version"] == sys.argv[2], v' "$RUNNER_TEMP/version.json" "$VERSION"
+          "$bin/akb" validate testdata/okfcli-valid > /dev/null
+          "$bin/akb" validate knowledge --now 2026-12-30T00:00:00Z > /dev/null
+          "$bin/akb-server" --help > /dev/null
+          "$bin/akb-server" --memory --listen 127.0.0.1:5099 > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          AKB="$bin/akb" scripts/smoke-test.sh http://127.0.0.1:5099 || { tail -50 "$RUNNER_TEMP/server.log"; exit 1; }
+          kill "$server"
+
+      - name: Smoke test (Windows; akb push/pull round trip against akb-server --memory)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $x = Join-Path $env:RUNNER_TEMP x
+          Expand-Archive "dist/akb-$env:VERSION-$env:TARGET.zip" -DestinationPath $x
+          $bin = Join-Path $x "akb-$env:VERSION-$env:TARGET"
+          $akb = Join-Path $bin akb.exe
+          $server = Join-Path $bin akb-server.exe
+          Get-ChildItem $bin | Format-Table Name, Length | Out-String | Write-Host
+
+          $v = & $akb version | ConvertFrom-Json
+          if ($v.version -ne $env:VERSION) { throw "akb version reports $($v.version), expected $env:VERSION" }
+          Write-Host "akb version: $($v.version)"
+          & $akb validate testdata/okfcli-valid | Out-Null
+          & $akb validate knowledge --now 2026-12-30T00:00:00Z | Out-Null
+          & $server --help | Out-Null
+
+          $log = Join-Path $env:RUNNER_TEMP server
+          $proc = Start-Process -FilePath $server -ArgumentList '--memory', '--listen', '127.0.0.1:5099' -PassThru -NoNewWindow `
+            -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
+          try {
+            $deadline = (Get-Date).AddSeconds(60)
+            while ($true) {
+              try { if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5099/readyz).StatusCode -eq 200) { break } }
+              catch { if ((Get-Date) -gt $deadline) { throw "akb-server not ready: $_" }; Start-Sleep -Seconds 1 }
+            }
+            $registry = @('--registry', '127.0.0.1:5099', '--insecure')
+            $push = & $akb push knowledge ai-xf://akb:smoke @registry | ConvertFrom-Json
+            if ($push.digest -notmatch '^sha512:[0-9a-f]{128}$') { throw "unexpected push digest: $($push.digest)" }
+            Write-Host "pushed ai-xf://akb:smoke@$($push.digest)"
+            $pulled = Join-Path $env:RUNNER_TEMP pulled
+            & $akb pull ai-xf://akb:smoke $pulled @registry | Out-Null
+
+            # Bundles never carry dot paths (OKF §3.2), e.g. knowledge/.gitignore.
+            function Get-BundleFiles([string] $root) {
+              $root = (Resolve-Path $root).Path
+              Get-ChildItem $root -Recurse -File -Force | ForEach-Object {
+                $rel = $_.FullName.Substring($root.Length + 1) -replace '\\', '/'
+                if (-not ($rel -split '/' | Where-Object { $_.StartsWith('.') })) {
+                  [pscustomobject]@{ Path = $rel; Hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+                }
+              } | Sort-Object Path
+            }
+            $want = @(Get-BundleFiles knowledge)
+            $got = @(Get-BundleFiles $pulled)
+            $diff = Compare-Object $want $got -Property Path, Hash
+            if ($diff) { $diff | Format-Table | Out-String | Write-Host; throw 'the pulled bundle differs from knowledge/' }
+            Write-Host "push/pull round trip: $($want.Count) files identical"
+            $fed = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5099/akb/v1/federation
+            if ($fed.Content -notmatch [regex]::Escape($push.digest)) { throw 'the federation does not list the pushed digest' }
+          } finally {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            Get-Content "$log.err" -ErrorAction SilentlyContinue | Select-Object -Last 20 | Write-Host
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: archive-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+  wasm:
+    needs: meta
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          key: release-wasm
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build, pack and smoke-test @machineink/akb-wasm
+        run: scripts/wasm-package.sh "$VERSION" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wasm
+          path: dist/akb-wasm-${{ env.VERSION }}.tgz
+          if-no-files-found: error
+
+  nuget-pack:
+    needs: [meta, build]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: packaging/nuget/pack.sh
+        run: packaging/nuget/pack.sh dist "$VERSION" nupkg
+      - name: Package contents
+        run: |
+          for p in nupkg/*.nupkg; do echo "== $p"; unzip -l "$p" | sed -n '4,$p' | grep -v -e '_rels/' -e 'package/services' -e 'Content_Types'; done
+          test "$(unzip -Z1 "nupkg/Akb.Native.$VERSION.nupkg" | grep -c '^runtimes/.*/native/akb')" = 12
+          test "$(ls nupkg/*.nupkg | wc -l)" = 8
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nupkg
+          path: nupkg/*.nupkg
+          if-no-files-found: error
+          compression-level: 0
+
+  nuget-test:
+    name: nuget-test ${{ matrix.os }}
+    needs: [meta, nuget-pack]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: nupkg
+          path: nupkg
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: dotnet tool install akb from a local feed; akb version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          dotnet --version
+          # Only the local feed: the packages under test, never nuget.org.
+          $feed = (Resolve-Path nupkg).Path
+          Set-Content nuget.config "<?xml version=`"1.0`" encoding=`"utf-8`"?><configuration><packageSources><clear /><add key=`"local`" value=`"$feed`" /></packageSources></configuration>"
+
+          function Assert-Version([string] $exe) {
+            $v = & $exe version | ConvertFrom-Json
+            if ($v.version -ne $env:VERSION) { throw "$exe reports version $($v.version), expected $env:VERSION" }
+            Write-Host "$exe -> akb $($v.version)"
+          }
+
+          dotnet tool install --global akb --version $env:VERSION --configfile nuget.config
+          $tools = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.dotnet/tools'
+          $env:PATH = $tools + [IO.Path]::PathSeparator + $env:PATH
+          dotnet tool list --global
+          Assert-Version (Get-Command akb).Source
+          akb validate --help | Out-Null
+
+          $toolPath = Join-Path $env:RUNNER_TEMP tools
+          dotnet tool install --tool-path $toolPath akb --version $env:VERSION --configfile nuget.config
+          Assert-Version (Join-Path $toolPath ($IsWindows ? 'akb.exe' : 'akb'))
+
+  homebrew-test:
+    name: homebrew-test ${{ matrix.os }}
+    needs: [meta, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+      - uses: Homebrew/actions/setup-homebrew@main
+      - name: Render the formula with file:// URLs of the built archives
+        run: |
+          packaging/homebrew/render.sh --url-base "file://$PWD/dist" "$VERSION" dist "$RUNNER_TEMP/akb.rb"
+          cat "$RUNNER_TEMP/akb.rb"
+      - name: brew style, audit, install and test (local tap machineink/tap)
+        run: |
+          brew --version
+          brew tap-new --no-git machineink/tap
+          tap=$(brew --repository machineink/tap)
+          cp "$RUNNER_TEMP/akb.rb" "$tap/Formula/akb.rb"
+          if brew commands --quiet | grep -qx trust; then brew trust machineink/tap; fi
+          brew style machineink/tap/akb
+          brew audit --strict --new --formula machineink/tap/akb
+          brew install --formula machineink/tap/akb
+          brew test machineink/tap/akb
+          akb version
+          ls "$(brew --prefix akb)"
+          brew uninstall --formula akb
+
+  assemble:
+    needs: [meta, build, wasm, nuget-pack]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: archive-*
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: wasm
+          path: assets
+      - uses: actions/download-artifact@v8
+        with:
+          name: nupkg
+          path: assets
+      - name: SHA256SUMS
+        working-directory: assets
+        run: |
+          # 6 archives, the WASM tarball and 8 NuGet packages.
+          ls -l
+          test "$(ls | wc -l)" = 15
+          sha256sum -- * | LC_ALL=C sort -k 2 > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+      - name: Release notes and the Homebrew formula with release URLs
+        run: |
+          mkdir extras
+          scripts/release-notes.sh "$VERSION" > extras/release-notes.md
+          packaging/homebrew/render.sh "$VERSION" assets/SHA256SUMS extras/akb.rb
+          cat extras/release-notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: assets/*
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-extras
+          path: extras/*
+          if-no-files-found: error
+
+  release:
+    needs: [meta, build, assemble, nuget-test, homebrew-test]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: assets
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-extras
+          path: extras
+      - name: gh release create v${{ env.VERSION }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "v$VERSION" assets/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "akb $VERSION" --notes-file extras/release-notes.md ${flags[@]+"${flags[@]}"}
+
+  publish-nuget:
+    needs: [meta, release]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Gate on NUGET_API_KEY
+        id: gate
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -n "$NUGET_API_KEY" ]; then echo "enabled=true" >> "$GITHUB_OUTPUT"; else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=nuget.org publish skipped::Set the NUGET_API_KEY repository secret to push the akb and Akb.Native packages (packaging/README.md)."
+          fi
+      - uses: actions/download-artifact@v8
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          name: nupkg
+          path: nupkg
+      - uses: actions/setup-dotnet@v6
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          dotnet-version: 10.0.x
+      - name: dotnet nuget push
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          # RID-specific packages first, so the akb pointer package never lists missing packages.
+          for p in nupkg/akb.{linux,osx,win}-*.nupkg nupkg/akb.[0-9]*.nupkg nupkg/Akb.Native.*.nupkg; do
+            dotnet nuget push "$p" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done
+
+  publish-homebrew:
+    needs: [meta, release]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - name: Gate on HOMEBREW_TAP_TOKEN
+        id: gate
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -n "$HOMEBREW_TAP_TOKEN" ]; then echo "enabled=true" >> "$GITHUB_OUTPUT"; else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Homebrew tap update skipped::Set the HOMEBREW_TAP_TOKEN repository secret (contents: write on machineink/homebrew-tap) to update Formula/akb.rb (packaging/README.md)."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.gate.outputs.enabled == 'true'
+      - uses: actions/download-artifact@v8
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          name: release-assets
+          path: assets
+      - name: Update Formula/akb.rb in machineink/homebrew-tap
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/machineink/homebrew-tap.git" "$RUNNER_TEMP/tap"
+          mkdir -p "$RUNNER_TEMP/tap/Formula"
+          packaging/homebrew/render.sh "$VERSION" assets/SHA256SUMS "$RUNNER_TEMP/tap/Formula/akb.rb"
+          cd "$RUNNER_TEMP/tap"
+          [ -f README.md ] || cp "$GITHUB_WORKSPACE/packaging/homebrew/TAP_README.md" README.md
+          git add Formula/akb.rb README.md
+          if git diff --cached --quiet; then echo "::notice::Formula/akb.rb is already at $VERSION"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "akb $VERSION"
+          git push origin HEAD:main

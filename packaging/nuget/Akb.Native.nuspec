@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  `Akb.Native`: the native akb and akb-server executables for every supported RID, as NuGet
+  native runtime assets (runtimes/<rid>/native/), for .NET applications that launch them.
+-->
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>Akb.Native</id>
+    <version>$version$</version>
+    <title>Akb.Native: native akb and akb-server executables</title>
+    <authors>Machine Ink</authors>
+    <owners>Machine Ink</owners>
+    <description>Native akb (CLI) and akb-server (OCI registry for OKF/AI-XF knowledge bundles) executables for linux-x64, linux-arm64, osx-x64, osx-arm64, win-x64 and win-arm64, as runtimes/&lt;rid&gt;/native assets for .NET applications that launch them as processes.</description>
+    <license type="expression">Apache-2.0</license>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectUrl>https://github.com/machineink/akb</projectUrl>
+    <repository type="git" url="https://github.com/machineink/akb.git" commit="$commit$" />
+    <readme>README.md</readme>
+    <copyright>Copyright 2026 Machine Ink and akb contributors</copyright>
+    <tags>okf ai-xf knowledge-base knowledge-graph linkml shacl sparql mcp oci registry native</tags>
+  </metadata>
+  <files>
+    <file src="**" target="" />
+  </files>
+</package>
