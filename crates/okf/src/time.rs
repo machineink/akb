@@ -10,7 +10,19 @@ use std::cmp::Ordering;
 use std::fmt;
 
 /// An absolute instant: seconds and nanoseconds since the Unix epoch (UTC).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub struct Instant {
     /// Seconds since 1970-01-01T00:00:00Z.
     pub secs: i64,
@@ -50,7 +62,10 @@ impl Instant {
 
     /// Construct from milliseconds since the epoch (e.g. JavaScript `Date.now()`).
     pub fn from_millis(ms: i64) -> Self {
-        Self { secs: ms.div_euclid(1000), nanos: (ms.rem_euclid(1000) as u32) * 1_000_000 }
+        Self {
+            secs: ms.div_euclid(1000),
+            nanos: (ms.rem_euclid(1000) as u32) * 1_000_000,
+        }
     }
 
     /// The current time from the system clock. Not available on `wasm32-unknown-unknown`,
@@ -60,7 +75,10 @@ impl Instant {
         let d = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default();
-        Self { secs: d.as_secs() as i64, nanos: d.subsec_nanos() }
+        Self {
+            secs: d.as_secs() as i64,
+            nanos: d.subsec_nanos(),
+        }
     }
 
     /// Parse an OKF timestamp, returning the instant and the form used.
@@ -72,7 +90,10 @@ impl Instant {
         let b = s.as_bytes();
         let (y, m, d) = parse_date(b).ok_or(TimestampError::Malformed)?;
         if b.len() == 10 {
-            return Ok((Self::from_secs(days_from_civil(y, m, d) * 86_400), TimestampForm::DateOnly));
+            return Ok((
+                Self::from_secs(days_from_civil(y, m, d) * 86_400),
+                TimestampForm::DateOnly,
+            ));
         }
         if !matches!(b[10], b'T' | b't' | b' ') || b.len() < 19 {
             return Err(TimestampError::Malformed);
@@ -115,7 +136,8 @@ impl Instant {
             }
             _ => return Err(TimestampError::Malformed),
         };
-        let secs = days_from_civil(y, m, d) * 86_400 + (hh * 3600 + mm * 60 + ss.min(59)) as i64 - offset_secs;
+        let secs = days_from_civil(y, m, d) * 86_400 + (hh * 3600 + mm * 60 + ss.min(59)) as i64
+            - offset_secs;
         Ok((Self { secs, nanos }, TimestampForm::DateTime))
     }
 
@@ -124,7 +146,9 @@ impl Instant {
     pub fn parse_lenient(s: &str) -> Option<Self> {
         match Self::parse_okf(s) {
             Ok((t, _)) => Some(t),
-            Err(TimestampError::NoOffset) => Self::parse_okf(&format!("{}Z", s.trim())).ok().map(|(t, _)| t),
+            Err(TimestampError::NoOffset) => Self::parse_okf(&format!("{}Z", s.trim()))
+                .ok()
+                .map(|(t, _)| t),
             Err(_) => None,
         }
     }
@@ -174,7 +198,11 @@ pub fn is_iso_date(s: &str) -> bool {
 
 fn two(b: &[u8], i: usize) -> Option<u32> {
     let (x, y) = (*b.get(i)?, *b.get(i + 1)?);
-    if x.is_ascii_digit() && y.is_ascii_digit() { Some(((x - b'0') * 10 + (y - b'0')) as u32) } else { None }
+    if x.is_ascii_digit() && y.is_ascii_digit() {
+        Some(((x - b'0') * 10 + (y - b'0')) as u32)
+    } else {
+        None
+    }
 }
 
 fn parse_date(b: &[u8]) -> Option<(i64, u32, u32)> {
@@ -243,9 +271,18 @@ mod tests {
 
     #[test]
     fn invalid() {
-        assert_eq!(Instant::parse_okf("2026-06-30T14:00:00"), Err(TimestampError::NoOffset));
-        assert_eq!(Instant::parse_okf("2026-02-30"), Err(TimestampError::Malformed));
-        assert_eq!(Instant::parse_okf("next tuesday"), Err(TimestampError::Malformed));
+        assert_eq!(
+            Instant::parse_okf("2026-06-30T14:00:00"),
+            Err(TimestampError::NoOffset)
+        );
+        assert_eq!(
+            Instant::parse_okf("2026-02-30"),
+            Err(TimestampError::Malformed)
+        );
+        assert_eq!(
+            Instant::parse_okf("next tuesday"),
+            Err(TimestampError::Malformed)
+        );
         assert_eq!(Instant::parse_okf(""), Err(TimestampError::Empty));
         assert!(Instant::parse_lenient("2026-06-30T14:00:00").is_some());
     }

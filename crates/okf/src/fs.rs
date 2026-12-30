@@ -46,10 +46,14 @@ pub fn load(root: impl AsRef<Path>) -> Result<Bundle, LoadError> {
 }
 
 /// Load a bundle with options.
+#[allow(clippy::field_reassign_with_default)] // private index fields rule out a struct literal
 pub fn load_with(root: impl AsRef<Path>, opts: &LoadOptions) -> Result<Bundle, LoadError> {
     let root = root.as_ref();
     let disp = root.display().to_string();
-    let canon = std::fs::canonicalize(root).map_err(|source| LoadError::Root { path: disp.clone(), source })?;
+    let canon = std::fs::canonicalize(root).map_err(|source| LoadError::Root {
+        path: disp.clone(),
+        source,
+    })?;
     if !canon.is_dir() {
         return Err(LoadError::NotADirectory(disp));
     }
@@ -63,9 +67,19 @@ pub fn load_with(root: impl AsRef<Path>, opts: &LoadOptions) -> Result<Bundle, L
     Ok(b)
 }
 
-fn walk(b: &mut Bundle, root: &Path, dir: &Path, rel: &str, opts: &LoadOptions, seen: &mut HashSet<PathBuf>) -> Result<(), LoadError> {
+fn walk(
+    b: &mut Bundle,
+    root: &Path,
+    dir: &Path,
+    rel: &str,
+    opts: &LoadOptions,
+    seen: &mut HashSet<PathBuf>,
+) -> Result<(), LoadError> {
     let mut entries: Vec<_> = std::fs::read_dir(dir)
-        .map_err(|source| LoadError::Read { path: dir.display().to_string(), source })?
+        .map_err(|source| LoadError::Read {
+            path: dir.display().to_string(),
+            source,
+        })?
         .filter_map(Result::ok)
         .collect();
     entries.sort_by_key(|e| e.file_name());
@@ -74,10 +88,17 @@ fn walk(b: &mut Bundle, root: &Path, dir: &Path, rel: &str, opts: &LoadOptions, 
         if name.starts_with('.') {
             continue;
         }
-        let rel_path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+        let rel_path = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
         let path = e.path();
         let Ok(meta) = std::fs::symlink_metadata(&path) else {
-            b.skipped.push(Skipped { path: rel_path, reason: "unreadable".into() });
+            b.skipped.push(Skipped {
+                path: rel_path,
+                reason: "unreadable".into(),
+            });
             continue;
         };
         let (target, is_dir) = if meta.file_type().is_symlink() {
@@ -87,11 +108,17 @@ fn walk(b: &mut Bundle, root: &Path, dir: &Path, rel: &str, opts: &LoadOptions, 
                     (t, d)
                 }
                 Ok(_) => {
-                    b.skipped.push(Skipped { path: rel_path, reason: "symlink-outside-root".into() });
+                    b.skipped.push(Skipped {
+                        path: rel_path,
+                        reason: "symlink-outside-root".into(),
+                    });
                     continue;
                 }
                 Err(_) => {
-                    b.skipped.push(Skipped { path: rel_path, reason: "broken-symlink".into() });
+                    b.skipped.push(Skipped {
+                        path: rel_path,
+                        reason: "broken-symlink".into(),
+                    });
                     continue;
                 }
             }
@@ -102,18 +129,27 @@ fn walk(b: &mut Bundle, root: &Path, dir: &Path, rel: &str, opts: &LoadOptions, 
             if let Some(marker) = &opts.nested_bundle_marker
                 && target.join(marker).is_file()
             {
-                b.skipped.push(Skipped { path: rel_path, reason: "nested-bundle".into() });
+                b.skipped.push(Skipped {
+                    path: rel_path,
+                    reason: "nested-bundle".into(),
+                });
                 continue;
             }
             let canon = std::fs::canonicalize(&target).unwrap_or(target.clone());
             if !seen.insert(canon) {
-                b.skipped.push(Skipped { path: rel_path, reason: "symlink-cycle".into() });
+                b.skipped.push(Skipped {
+                    path: rel_path,
+                    reason: "symlink-cycle".into(),
+                });
                 continue;
             }
             b.dirs.insert(rel_path.clone());
             walk(b, root, &target, &rel_path, opts, seen)?;
         } else if name.ends_with(".md") {
-            let bytes = std::fs::read(&target).map_err(|source| LoadError::Read { path: target.display().to_string(), source })?;
+            let bytes = std::fs::read(&target).map_err(|source| LoadError::Read {
+                path: target.display().to_string(),
+                source,
+            })?;
             b.add_file(&rel_path, Some(&bytes), Some(path.display().to_string()));
         } else {
             b.add_file(&rel_path, None, None);
@@ -163,20 +199,39 @@ pub const DEFAULT_SUBDIRS: [&str; 3] = ["tables", "datasets", "playbooks"];
 pub fn init_bundle(dir: impl AsRef<Path>, opts: &InitOptions) -> io::Result<InitReport> {
     let dir = dir.as_ref();
     if dir.exists() {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("path already exists: {}", dir.display())));
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("path already exists: {}", dir.display()),
+        ));
     }
     std::fs::create_dir_all(dir)?;
-    let subdirs: Vec<String> = opts.subdirs.clone().unwrap_or_else(|| DEFAULT_SUBDIRS.iter().map(|s| s.to_string()).collect());
+    let subdirs: Vec<String> = opts
+        .subdirs
+        .clone()
+        .unwrap_or_else(|| DEFAULT_SUBDIRS.iter().map(|s| s.to_string()).collect());
     let mut created = vec![];
     for s in &subdirs {
         std::fs::create_dir_all(dir.join(s))?;
         created.push(format!("{s}/"));
     }
     let mut files = vec![];
-    std::fs::write(dir.join("index.md"), crate::index::root_index_template(opts.title.as_deref(), opts.description.as_deref(), opts.license.as_deref(), &subdirs))?;
+    std::fs::write(
+        dir.join("index.md"),
+        crate::index::root_index_template(
+            opts.title.as_deref(),
+            opts.description.as_deref(),
+            opts.license.as_deref(),
+            &subdirs,
+        ),
+    )?;
     files.push("index.md".to_string());
     if let Some(date) = &opts.log_date {
-        std::fs::write(dir.join("log.md"), format!("# Directory Update Log\n\n## {date}\n* **Initialization**: Created the bundle.\n"))?;
+        std::fs::write(
+            dir.join("log.md"),
+            format!(
+                "# Directory Update Log\n\n## {date}\n* **Initialization**: Created the bundle.\n"
+            ),
+        )?;
         files.push("log.md".to_string());
     }
     std::fs::write(dir.join(".gitignore"), "# OKF bundle\n*.bak\n.DS_Store\n")?;

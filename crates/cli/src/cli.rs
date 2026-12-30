@@ -8,7 +8,13 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 /// All output is JSON on stdout; diagnostics go to stderr. Errors are JSON
 /// envelopes {"error": {kind, code, reason, message}} with stable exit codes.
 #[derive(Debug, Parser)]
-#[command(name = "okf", version, disable_version_flag = true, propagate_version = true, arg_required_else_help = false)]
+#[command(
+    name = "okf",
+    version,
+    disable_version_flag = true,
+    propagate_version = true,
+    arg_required_else_help = false
+)]
 pub struct Cli {
     /// Evaluate staleness at this instant instead of the system clock (RFC 3339).
     #[arg(long, global = true, env = "OKF_NOW", value_name = "INSTANT")]

@@ -2,14 +2,18 @@
 
 use rusalka_memory::{LinkSpec, MemoryStore, Remember, Update};
 use rusalka_okf::envelope::OkfError;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
-use crate::tools::{flag, list, now, num, obj, req, s, Entry, ToolSpec, Toolbox};
+use crate::tools::{Entry, ToolSpec, Toolbox, flag, list, now, num, obj, req, s};
 
 fn store(tb: &Toolbox, a: &Map<String, Value>, create: bool) -> Result<MemoryStore, OkfError> {
     let root = tb.memory_path(a)?;
     let actor = s(a, "actor").unwrap_or_else(|| tb.config.actor.clone());
-    if create { MemoryStore::open_or_init(root, actor, None, now(a)?) } else { MemoryStore::open(root, actor) }
+    if create {
+        MemoryStore::open_or_init(root, actor, None, now(a)?)
+    } else {
+        MemoryStore::open(root, actor)
+    }
 }
 
 fn mb() -> Value {
@@ -23,11 +27,20 @@ pub(crate) fn tools() -> Vec<Entry> {
                 name: "memory_recall",
                 title: "Recall memories",
                 description: "Ranked recall of current memories (deprecated ones only with all: true, each with its successor). Call this before memory_remember to avoid duplicates. Returns id, ref, title, score, trust tier, status, staleness and a snippet.",
-                input_schema: obj(json!({"bundle": mb(), "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "default": 10}, "tag": {"type": "string"}, "all": {"type": "boolean"}}), &["query"]),
+                input_schema: obj(
+                    json!({"bundle": mb(), "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "default": 10}, "tag": {"type": "string"}, "all": {"type": "boolean"}}),
+                    &["query"],
+                ),
                 read_only: true,
             },
             handler: |tb, a| {
-                let hits = store(tb, a, false)?.recall(&req(a, "query")?, num(a, "limit", 10), s(a, "tag"), flag(a, "all"), now(a)?)?;
+                let hits = store(tb, a, false)?.recall(
+                    &req(a, "query")?,
+                    num(a, "limit", 10),
+                    s(a, "tag"),
+                    flag(a, "all"),
+                    now(a)?,
+                )?;
                 Ok(json!({"results": hits, "count": hits.len()}))
             },
         },
@@ -46,10 +59,17 @@ pub(crate) fn tools() -> Vec<Entry> {
                 name: "memory_context",
                 title: "Memory context digest",
                 description: "A compact markdown digest of the memory for the context window: relevant or most trusted current memories, open contradictions and recent activity.",
-                input_schema: obj(json!({"bundle": mb(), "query": {"type": "string"}, "budget": {"type": "integer", "minimum": 500, "default": 6000}}), &[]),
+                input_schema: obj(
+                    json!({"bundle": mb(), "query": {"type": "string"}, "budget": {"type": "integer", "minimum": 500, "default": 6000}}),
+                    &[],
+                ),
                 read_only: true,
             },
-            handler: |tb, a| Ok(json!({"markdown": store(tb, a, false)?.context(s(a, "query").as_deref(), num(a, "budget", 6000), now(a)?)?})),
+            handler: |tb, a| {
+                Ok(
+                    json!({"markdown": store(tb, a, false)?.context(s(a, "query").as_deref(), num(a, "budget", 6000), now(a)?)?}),
+                )
+            },
         },
         Entry {
             spec: ToolSpec {
@@ -87,10 +107,23 @@ pub(crate) fn tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let links: Vec<LinkSpec> = match a.get("links") {
-                    Some(v) => serde_json::from_value(v.clone()).map_err(|e| OkfError::usage(format!("links: {e}")))?,
+                    Some(v) => serde_json::from_value(v.clone())
+                        .map_err(|e| OkfError::usage(format!("links: {e}")))?,
                     None => vec![],
                 };
-                let r = Remember { title: req(a, "title")?, content: req(a, "content")?, type_name: s(a, "type"), description: s(a, "description"), tags: list(a, "tags"), sources: list(a, "sources"), links, id: s(a, "id"), confidence: s(a, "confidence"), stale_after: s(a, "stale_after"), status: None };
+                let r = Remember {
+                    title: req(a, "title")?,
+                    content: req(a, "content")?,
+                    type_name: s(a, "type"),
+                    description: s(a, "description"),
+                    tags: list(a, "tags"),
+                    sources: list(a, "sources"),
+                    links,
+                    id: s(a, "id"),
+                    confidence: s(a, "confidence"),
+                    stale_after: s(a, "stale_after"),
+                    status: None,
+                };
                 let (rec, similar) = store(tb, a, true)?.remember(&r, now(a)?)?;
                 Ok(json!({"memory": rec, "similar": similar}))
             },
@@ -100,12 +133,25 @@ pub(crate) fn tools() -> Vec<Entry> {
                 name: "memory_update",
                 title: "Update memory",
                 description: "Replace or append content, or change title/tags/description. Moves generated.at, so earlier verifications stop counting toward trust (a human must re-verify).",
-                input_schema: obj(json!({"bundle": mb(), "id": {"type": "string"}, "content": {"type": "string"}, "append": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "actor": {"type": "string"}}), &["id"]),
+                input_schema: obj(
+                    json!({"bundle": mb(), "id": {"type": "string"}, "content": {"type": "string"}, "append": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "actor": {"type": "string"}}),
+                    &["id"],
+                ),
                 read_only: false,
             },
             handler: |tb, a| {
-                let u = Update { content: s(a, "content"), append: s(a, "append"), title: s(a, "title"), description: s(a, "description"), tags: a.get("tags").map(|_| list(a, "tags")) };
-                Ok(json!(store(tb, a, false)?.update(&req(a, "id")?, &u, now(a)?)?))
+                let u = Update {
+                    content: s(a, "content"),
+                    append: s(a, "append"),
+                    title: s(a, "title"),
+                    description: s(a, "description"),
+                    tags: a.get("tags").map(|_| list(a, "tags")),
+                };
+                Ok(json!(store(tb, a, false)?.update(
+                    &req(a, "id")?,
+                    &u,
+                    now(a)?
+                )?))
             },
         },
         Entry {
@@ -113,12 +159,19 @@ pub(crate) fn tools() -> Vec<Entry> {
                 name: "memory_verify",
                 title: "Verify memory",
                 description: "Record a verification event. Only record one when the content was actually checked; a human:<id> actor makes the memory human-reviewed.",
-                input_schema: obj(json!({"bundle": mb(), "id": {"type": "string"}, "by": {"type": "string", "description": "actor, e.g. human:jane or process:nightly-check"}}), &["id", "by"]),
+                input_schema: obj(
+                    json!({"bundle": mb(), "id": {"type": "string"}, "by": {"type": "string", "description": "actor, e.g. human:jane or process:nightly-check"}}),
+                    &["id", "by"],
+                ),
                 read_only: false,
             },
             handler: |tb, a| {
                 let by = req(a, "by")?;
-                Ok(json!(store(tb, a, false)?.verify(&req(a, "id")?, &by, now(a)?)?))
+                Ok(json!(store(tb, a, false)?.verify(
+                    &req(a, "id")?,
+                    &by,
+                    now(a)?
+                )?))
             },
         },
         Entry {
@@ -126,40 +179,83 @@ pub(crate) fn tools() -> Vec<Entry> {
                 name: "memory_link",
                 title: "Link memories",
                 description: "Add a typed AI-XF relationship from one memory to another (depends-on, supports, references, derived-from, part-of, relates-to, describes, …) with a body mirror link.",
-                input_schema: obj(json!({"bundle": mb(), "from": {"type": "string"}, "rel": {"type": "string"}, "to": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}), &["from", "rel", "to"]),
+                input_schema: obj(
+                    json!({"bundle": mb(), "from": {"type": "string"}, "rel": {"type": "string"}, "to": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}),
+                    &["from", "rel", "to"],
+                ),
                 read_only: false,
             },
-            handler: |tb, a| Ok(json!(store(tb, a, false)?.link(&req(a, "from")?, &req(a, "rel")?, &req(a, "to")?, s(a, "note").as_deref(), now(a)?)?)),
+            handler: |tb, a| {
+                Ok(json!(store(tb, a, false)?.link(
+                    &req(a, "from")?,
+                    &req(a, "rel")?,
+                    &req(a, "to")?,
+                    s(a, "note").as_deref(),
+                    now(a)?
+                )?))
+            },
         },
         Entry {
             spec: ToolSpec {
                 name: "memory_contradict",
                 title: "Record contradiction",
                 description: "Record that two memories disagree (an open contradicts edge). Do not rewrite either memory to make them agree; a person resolves it.",
-                input_schema: obj(json!({"bundle": mb(), "a": {"type": "string"}, "b": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}), &["a", "b"]),
+                input_schema: obj(
+                    json!({"bundle": mb(), "a": {"type": "string"}, "b": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}),
+                    &["a", "b"],
+                ),
                 read_only: false,
             },
-            handler: |tb, a| Ok(json!(store(tb, a, false)?.contradict(&req(a, "a")?, &req(a, "b")?, s(a, "note").as_deref(), now(a)?)?)),
+            handler: |tb, a| {
+                Ok(json!(store(tb, a, false)?.contradict(
+                    &req(a, "a")?,
+                    &req(a, "b")?,
+                    s(a, "note").as_deref(),
+                    now(a)?
+                )?))
+            },
         },
         Entry {
             spec: ToolSpec {
                 name: "memory_resolve",
                 title: "Resolve contradiction",
                 description: "Resolve a contradiction with an outcome: superseded (then retire the loser with memory_forget), reconciled, or both-stand.",
-                input_schema: obj(json!({"bundle": mb(), "a": {"type": "string"}, "b": {"type": "string"}, "outcome": {"type": "string", "enum": ["superseded", "reconciled", "both-stand"]}, "by": {"type": "string"}}), &["a", "b", "outcome", "by"]),
+                input_schema: obj(
+                    json!({"bundle": mb(), "a": {"type": "string"}, "b": {"type": "string"}, "outcome": {"type": "string", "enum": ["superseded", "reconciled", "both-stand"]}, "by": {"type": "string"}}),
+                    &["a", "b", "outcome", "by"],
+                ),
                 read_only: false,
             },
-            handler: |tb, a| Ok(json!(store(tb, a, false)?.resolve(&req(a, "a")?, &req(a, "b")?, &req(a, "outcome")?, &req(a, "by")?, now(a)?)?)),
+            handler: |tb, a| {
+                Ok(json!(store(tb, a, false)?.resolve(
+                    &req(a, "a")?,
+                    &req(a, "b")?,
+                    &req(a, "outcome")?,
+                    &req(a, "by")?,
+                    now(a)?
+                )?))
+            },
         },
         Entry {
             spec: ToolSpec {
                 name: "memory_forget",
                 title: "Retire memory",
                 description: "Retire a memory as a tombstone (status: deprecated, optional successor via superseded_by and a superseded-by/merged-into edge, log entry). Files are never deleted.",
-                input_schema: obj(json!({"bundle": mb(), "id": {"type": "string"}, "reason": {"type": "string"}, "successor": {"type": "string"}, "merged": {"type": "boolean"}, "actor": {"type": "string"}}), &["id"]),
+                input_schema: obj(
+                    json!({"bundle": mb(), "id": {"type": "string"}, "reason": {"type": "string"}, "successor": {"type": "string"}, "merged": {"type": "boolean"}, "actor": {"type": "string"}}),
+                    &["id"],
+                ),
                 read_only: false,
             },
-            handler: |tb, a| Ok(json!(store(tb, a, false)?.forget(&req(a, "id")?, s(a, "reason").as_deref(), s(a, "successor").as_deref(), flag(a, "merged"), now(a)?)?)),
+            handler: |tb, a| {
+                Ok(json!(store(tb, a, false)?.forget(
+                    &req(a, "id")?,
+                    s(a, "reason").as_deref(),
+                    s(a, "successor").as_deref(),
+                    flag(a, "merged"),
+                    now(a)?
+                )?))
+            },
         },
     ]
 }

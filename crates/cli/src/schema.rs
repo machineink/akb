@@ -2,20 +2,31 @@
 //! so it can never drift from the real command surface.
 
 use clap::{ArgAction, Command, CommandFactory};
-use rusalka_okf::envelope::{exit, EXIT_CODES};
-use serde_json::{json, Value};
+use rusalka_okf::envelope::{EXIT_CODES, exit};
+use serde_json::{Value, json};
 
 use crate::cli::Cli;
 
 /// File effects of commands that write.
 fn side_effects(path: &str) -> Option<Value> {
     let v = match path {
-        "init" => json!({"writes_files": true, "overwrites_existing": false, "targets": ["<bundle>/"]}),
-        "index" => json!({"writes_files": true, "overwrites_existing": true, "targets": ["index.md", "**/index.md"], "unless": "--dry-run", "preserves": "bundle-root index.md frontmatter"}),
-        "aixf canon" => json!({"writes_files": true, "overwrites_existing": true, "targets": ["<concept>.md"], "unless": "no --write"}),
-        "ontology import" | "ontology remove" | "ontology map" | "ontology unmap" => json!({"writes_files": true, "overwrites_existing": true, "targets": [".okf/ontology.yaml", ".okf/ontologies/*"]}),
-        "memory init" => json!({"writes_files": true, "overwrites_existing": false, "targets": ["<bundle>/index.md", "<bundle>/log.md", "<bundle>/manifest.ai-xf.yaml"]}),
-        "memory remember" | "memory update" | "memory verify" | "memory link" | "memory contradict" | "memory resolve" | "memory forget" => {
+        "init" => {
+            json!({"writes_files": true, "overwrites_existing": false, "targets": ["<bundle>/"]})
+        }
+        "index" => {
+            json!({"writes_files": true, "overwrites_existing": true, "targets": ["index.md", "**/index.md"], "unless": "--dry-run", "preserves": "bundle-root index.md frontmatter"})
+        }
+        "aixf canon" => {
+            json!({"writes_files": true, "overwrites_existing": true, "targets": ["<concept>.md"], "unless": "no --write"})
+        }
+        "ontology import" | "ontology remove" | "ontology map" | "ontology unmap" => {
+            json!({"writes_files": true, "overwrites_existing": true, "targets": [".okf/ontology.yaml", ".okf/ontologies/*"]})
+        }
+        "memory init" => {
+            json!({"writes_files": true, "overwrites_existing": false, "targets": ["<bundle>/index.md", "<bundle>/log.md", "<bundle>/manifest.ai-xf.yaml"]})
+        }
+        "memory remember" | "memory update" | "memory verify" | "memory link"
+        | "memory contradict" | "memory resolve" | "memory forget" => {
             json!({"writes_files": true, "overwrites_existing": true, "targets": ["<bundle>/memories/*.md", "<bundle>/log.md"], "deletes_files": false})
         }
         _ => return None,
@@ -27,7 +38,13 @@ fn exit_codes(path: &str) -> Vec<i32> {
     match path {
         "version" => vec![exit::OK],
         "schema" | "template" | "linkml schema" | "linkml classes" => vec![exit::OK, exit::USAGE],
-        _ => vec![exit::OK, exit::VALIDATION, exit::IO, exit::INTERNAL, exit::USAGE],
+        _ => vec![
+            exit::OK,
+            exit::VALIDATION,
+            exit::IO,
+            exit::INTERNAL,
+            exit::USAGE,
+        ],
     }
 }
 
@@ -46,7 +63,11 @@ fn stdout_format(path: &str) -> &'static str {
 
 fn describe(cmd: &Command, prefix: &str) -> Value {
     let name = cmd.get_name();
-    let path = if prefix.is_empty() { name.to_string() } else { format!("{prefix} {name}") };
+    let path = if prefix.is_empty() {
+        name.to_string()
+    } else {
+        format!("{prefix} {name}")
+    };
     let mut flags = vec![];
     let mut args = vec![];
     for a in cmd.get_arguments() {
@@ -54,7 +75,11 @@ fn describe(cmd: &Command, prefix: &str) -> Value {
         if matches!(id, "help" | "version" | "now") {
             continue;
         }
-        let values: Vec<String> = a.get_possible_values().iter().map(|p| p.get_name().to_string()).collect();
+        let values: Vec<String> = a
+            .get_possible_values()
+            .iter()
+            .map(|p| p.get_name().to_string())
+            .collect();
         let help = a.get_help().map(|h| h.to_string()).unwrap_or_default();
         if a.is_positional() {
             args.push(json!({"name": id.replace('_', "-"), "required": a.is_required_set(), "description": help}));
@@ -102,7 +127,11 @@ fn describe(cmd: &Command, prefix: &str) -> Value {
     if let Some(se) = side_effects(&path) {
         o["side_effects"] = se;
     }
-    let subs: Vec<Value> = cmd.get_subcommands().filter(|s| s.get_name() != "help").map(|s| describe(s, &path)).collect();
+    let subs: Vec<Value> = cmd
+        .get_subcommands()
+        .filter(|s| s.get_name() != "help")
+        .map(|s| describe(s, &path))
+        .collect();
     if !subs.is_empty() {
         o["subcommands"] = json!(subs);
     }
@@ -112,7 +141,10 @@ fn describe(cmd: &Command, prefix: &str) -> Value {
 /// Every top-level command.
 pub fn commands() -> Vec<Value> {
     let root = Cli::command();
-    root.get_subcommands().filter(|s| s.get_name() != "help").map(|s| describe(s, "")).collect()
+    root.get_subcommands()
+        .filter(|s| s.get_name() != "help")
+        .map(|s| describe(s, ""))
+        .collect()
 }
 
 /// The whole schema document.
@@ -134,7 +166,10 @@ pub fn find(name: &str) -> Option<Value> {
         if v["name"] == name {
             return Some(v.clone());
         }
-        v["subcommands"].as_array()?.iter().find_map(|s| walk(s, name))
+        v["subcommands"]
+            .as_array()?
+            .iter()
+            .find_map(|s| walk(s, name))
     }
     commands().iter().find_map(|c| walk(c, name))
 }

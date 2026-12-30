@@ -112,7 +112,9 @@ pub struct CoverageReport {
 
 impl OntologyManager {
     fn class_status(&self, class: &str) -> (Option<String>, MappingStatus) {
-        let Some(iri) = self.expand(class) else { return (None, MappingStatus::UnknownClass) };
+        let Some(iri) = self.expand(class) else {
+            return (None, MappingStatus::UnknownClass);
+        };
         let status = match self.lookup(&iri) {
             Some((_, t)) if t.is_class() && t.deprecated => MappingStatus::DeprecatedClass,
             Some((_, t)) if t.is_class() => MappingStatus::Mapped,
@@ -151,13 +153,39 @@ impl OntologyManager {
             .filter_map(|c| {
                 let class = c.frontmatter.str(CLASS_OVERRIDE_KEY)?.trim().to_string();
                 let (class_iri, status) = self.class_status(&class);
-                Some(OverrideCoverage { concept_id: c.id.clone(), path: c.path.clone(), class, class_iri, status })
+                Some(OverrideCoverage {
+                    concept_id: c.id.clone(),
+                    path: c.path.clone(),
+                    class,
+                    class_iri,
+                    status,
+                })
             })
             .collect();
-        let unmapped_count = types.iter().filter(|t| t.status == MappingStatus::Unmapped).count();
-        let covered = types.iter().filter(|t| matches!(t.status, MappingStatus::Mapped | MappingStatus::DeprecatedClass)).count();
-        let coverage_pct = if types.is_empty() { 100.0 } else { (covered as f64 * 1000.0 / types.len() as f64).round() / 10.0 };
-        CoverageReport { types, overrides, unmapped_count, coverage_pct }
+        let unmapped_count = types
+            .iter()
+            .filter(|t| t.status == MappingStatus::Unmapped)
+            .count();
+        let covered = types
+            .iter()
+            .filter(|t| {
+                matches!(
+                    t.status,
+                    MappingStatus::Mapped | MappingStatus::DeprecatedClass
+                )
+            })
+            .count();
+        let coverage_pct = if types.is_empty() {
+            100.0
+        } else {
+            (covered as f64 * 1000.0 / types.len() as f64).round() / 10.0
+        };
+        CoverageReport {
+            types,
+            overrides,
+            unmapped_count,
+            coverage_pct,
+        }
     }
 }
 
@@ -165,7 +193,11 @@ fn finding(rule: &'static str, concept_id: &str, message: String) -> Finding {
     let def = RULES.iter().find(|d| d.id == rule);
     Finding {
         concept_id: concept_id.to_string(),
-        path: if concept_id.is_empty() { String::new() } else { format!("{concept_id}.md") },
+        path: if concept_id.is_empty() {
+            String::new()
+        } else {
+            format!("{concept_id}.md")
+        },
         rule: rule.to_string(),
         severity: def.map(|d| d.v03).unwrap_or(Severity::Warning),
         message,
@@ -180,7 +212,11 @@ impl CoverageReport {
     pub fn findings(&self) -> Vec<Finding> {
         let mut out = Vec::new();
         for t in &self.types {
-            let first = t.concept_ids.first().map(String::as_str).unwrap_or_default();
+            let first = t
+                .concept_ids
+                .first()
+                .map(String::as_str)
+                .unwrap_or_default();
             let class = t.mapped_class.as_deref().unwrap_or_default();
             match t.status {
                 MappingStatus::Mapped => {}
@@ -206,11 +242,16 @@ impl CoverageReport {
                 MappingStatus::UnknownClass => out.push(finding(
                     RULE_UNKNOWN_CLASS,
                     &o.concept_id,
-                    format!("{CLASS_OVERRIDE_KEY} `{}` is not a class of any registered ontology", o.class),
+                    format!(
+                        "{CLASS_OVERRIDE_KEY} `{}` is not a class of any registered ontology",
+                        o.class
+                    ),
                 )),
-                MappingStatus::DeprecatedClass => {
-                    out.push(finding(RULE_DEPRECATED_CLASS, &o.concept_id, format!("{CLASS_OVERRIDE_KEY} `{}` is deprecated", o.class)))
-                }
+                MappingStatus::DeprecatedClass => out.push(finding(
+                    RULE_DEPRECATED_CLASS,
+                    &o.concept_id,
+                    format!("{CLASS_OVERRIDE_KEY} `{}` is deprecated", o.class),
+                )),
                 MappingStatus::Mapped | MappingStatus::Unmapped => {}
             }
         }

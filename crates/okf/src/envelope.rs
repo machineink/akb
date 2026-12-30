@@ -35,10 +35,16 @@ pub mod exit {
 /// Exit code documentation, in stable order.
 pub const EXIT_CODES: [(i32, &str); 5] = [
     (exit::OK, "success"),
-    (exit::VALIDATION, "validation error, concept not found, or promoted warning"),
+    (
+        exit::VALIDATION,
+        "validation error, concept not found, or promoted warning",
+    ),
     (exit::IO, "filesystem or I/O error"),
     (exit::INTERNAL, "internal error (unexpected)"),
-    (exit::USAGE, "usage error (missing args, unknown command or flag)"),
+    (
+        exit::USAGE,
+        "usage error (missing args, unknown command or flag)",
+    ),
 ];
 
 /// A structured error.
@@ -56,19 +62,35 @@ pub struct OkfError {
 impl OkfError {
     /// Validation error.
     pub fn validation(msg: impl Into<String>) -> Self {
-        Self { kind: Kind::Validation, message: msg.into(), hint: None }
+        Self {
+            kind: Kind::Validation,
+            message: msg.into(),
+            hint: None,
+        }
     }
     /// I/O error.
     pub fn io(msg: impl Into<String>) -> Self {
-        Self { kind: Kind::Io, message: msg.into(), hint: None }
+        Self {
+            kind: Kind::Io,
+            message: msg.into(),
+            hint: None,
+        }
     }
     /// Usage error.
     pub fn usage(msg: impl Into<String>) -> Self {
-        Self { kind: Kind::Usage, message: msg.into(), hint: None }
+        Self {
+            kind: Kind::Usage,
+            message: msg.into(),
+            hint: None,
+        }
     }
     /// Internal error.
     pub fn internal(msg: impl Into<String>) -> Self {
-        Self { kind: Kind::Internal, message: msg.into(), hint: None }
+        Self {
+            kind: Kind::Internal,
+            message: msg.into(),
+            hint: None,
+        }
     }
     /// Attach a hint.
     pub fn with_hint(mut self, hint: impl Into<String>) -> Self {
@@ -92,7 +114,8 @@ impl OkfError {
             Kind::Internal => (500, "internalError"),
             Kind::Usage => (400, "usageError"),
         };
-        let mut inner = json!({"kind": self.kind, "code": code, "reason": reason, "message": self.message});
+        let mut inner =
+            json!({"kind": self.kind, "code": code, "reason": reason, "message": self.message});
         if let Some(h) = &self.hint {
             inner["hint"] = json!(h);
         }

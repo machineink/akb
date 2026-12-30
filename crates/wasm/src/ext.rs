@@ -4,16 +4,20 @@ use rusalka_okf::SpecVersion;
 use serde_json::json;
 use wasm_bindgen::prelude::*;
 
-use crate::{from_js, to_js, WasmBundle};
+use crate::{WasmBundle, from_js, to_js};
 
 fn view(schema: Option<String>) -> Result<rusalka_linkml::SchemaView, JsError> {
-    rusalka_linkml::view_for(schema.as_deref().unwrap_or("okf")).map_err(|e| JsError::new(&e.to_string()))
+    rusalka_linkml::view_for(schema.as_deref().unwrap_or("okf"))
+        .map_err(|e| JsError::new(&e.to_string()))
 }
 
 /// Validate one frontmatter object against `okf` (default), `aixf`, or LinkML YAML text.
 /// Returns `{class, issues}`.
 #[wasm_bindgen(js_name = linkmlValidateFrontmatter)]
-pub fn linkml_validate_frontmatter(frontmatter: JsValue, schema: Option<String>) -> Result<JsValue, JsError> {
+pub fn linkml_validate_frontmatter(
+    frontmatter: JsValue,
+    schema: Option<String>,
+) -> Result<JsValue, JsError> {
     let fm: serde_json::Map<String, serde_json::Value> = from_js(frontmatter)?;
     let (class, issues) = rusalka_linkml::validate_okf_frontmatter(&view(schema)?, &fm);
     to_js(&json!({"class": class, "issues": issues}))
@@ -42,9 +46,12 @@ impl WasmBundle {
     /// Validate every concept against a LinkML schema (`okf` default, `aixf`, or YAML text).
     #[wasm_bindgen(js_name = linkmlValidate)]
     pub fn linkml_validate(&self, schema: Option<String>) -> Result<JsValue, JsError> {
-        let r = rusalka_linkml::validate_bundle(&view(schema)?, &self.inner, self.inner.spec_version());
+        let r =
+            rusalka_linkml::validate_bundle(&view(schema)?, &self.inner, self.inner.spec_version());
         let _ = SpecVersion::V03;
-        to_js(&json!({"valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}))
+        to_js(
+            &json!({"valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}),
+        )
     }
 }
 
@@ -83,7 +90,9 @@ impl WasmBundle {
         let mut r = rusalka_okf::validate::validate(&self.inner, opts);
         r.extend(rusalka_aixf::validate::validate(&aixf_of(self), opts));
         r.sort();
-        to_js(&json!({"valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}))
+        to_js(
+            &json!({"valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}),
+        )
     }
 
     /// AI-XF typed edges.

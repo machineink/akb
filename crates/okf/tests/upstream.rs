@@ -2,10 +2,12 @@
 
 use std::path::PathBuf;
 
-use rusalka_okf::{fs, validate, Instant};
+use rusalka_okf::{Instant, fs, validate};
 
 fn testdata(p: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata").join(p)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata")
+        .join(p)
 }
 
 fn now() -> Instant {
@@ -18,9 +20,18 @@ fn upstream_bundles_have_no_errors() {
         let b = fs::load(testdata(&format!("upstream/{name}"))).unwrap();
         assert!(!b.concepts.is_empty(), "{name}");
         let rep = validate::validate(&b, validate::Options::at(now()));
-        let errors: Vec<_> = rep.findings.iter().filter(|f| f.severity == rusalka_okf::rules::Severity::Error).collect();
+        let errors: Vec<_> = rep
+            .findings
+            .iter()
+            .filter(|f| f.severity == rusalka_okf::rules::Severity::Error)
+            .collect();
         assert!(errors.is_empty(), "{name}: {errors:#?}");
-        eprintln!("{name}: {} concepts, {} warnings, {} infos", b.concepts.len(), rep.warnings, rep.infos);
+        eprintln!(
+            "{name}: {} concepts, {} warnings, {} infos",
+            b.concepts.len(),
+            rep.warnings,
+            rep.infos
+        );
         for f in rep.findings.iter().take(12) {
             eprintln!("  {} {} {}", f.severity.as_str(), f.rule, f.message);
         }

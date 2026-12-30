@@ -56,7 +56,11 @@ impl OntologyDiff {
 }
 
 fn of_kind(info: &OntologyInfo, kind: TermKind) -> BTreeSet<&str> {
-    info.terms.values().filter(|t| t.kind == Some(kind)).map(|t| t.iri.as_str()).collect()
+    info.terms
+        .values()
+        .filter(|t| t.kind == Some(kind))
+        .map(|t| t.iri.as_str())
+        .collect()
 }
 
 fn minus(a: &BTreeSet<&str>, b: &BTreeSet<&str>) -> Vec<String> {
@@ -73,7 +77,10 @@ pub fn diff(old_text: &str, new_text: &str, format: OntologyFormat) -> Result<On
 /// Compare two parsed ontologies.
 pub fn diff_parsed(old: &OntologyInfo, new: &OntologyInfo) -> OntologyDiff {
     let (oc, nc) = (of_kind(old, TermKind::Class), of_kind(new, TermKind::Class));
-    let (op, np) = (of_kind(old, TermKind::Property), of_kind(new, TermKind::Property));
+    let (op, np) = (
+        of_kind(old, TermKind::Property),
+        of_kind(new, TermKind::Property),
+    );
     let mut d = OntologyDiff {
         added_classes: minus(&nc, &oc),
         removed_classes: minus(&oc, &nc),
@@ -82,9 +89,15 @@ pub fn diff_parsed(old: &OntologyInfo, new: &OntologyInfo) -> OntologyDiff {
         ..Default::default()
     };
     for (iri, o) in &old.terms {
-        let Some(n) = new.terms.get(iri) else { continue };
+        let Some(n) = new.terms.get(iri) else {
+            continue;
+        };
         if o.label() != n.label() {
-            d.relabelled.push(Relabel { iri: iri.clone(), old: o.label().map(str::to_string), new: n.label().map(str::to_string) });
+            d.relabelled.push(Relabel {
+                iri: iri.clone(),
+                old: o.label().map(str::to_string),
+                new: n.label().map(str::to_string),
+            });
         }
         if n.deprecated && !o.deprecated {
             d.newly_deprecated.push(iri.clone());

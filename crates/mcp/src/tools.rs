@@ -8,8 +8,10 @@
 use std::path::PathBuf;
 
 use rusalka_okf::envelope::OkfError;
-use rusalka_okf::{authoring, graph, rules, search, validate, Bundle, Concept, Instant, SpecVersion, TrustTier};
-use serde_json::{json, Map, Value};
+use rusalka_okf::{
+    Bundle, Concept, Instant, SpecVersion, TrustTier, authoring, graph, rules, search, validate,
+};
+use serde_json::{Map, Value, json};
 
 /// Server configuration.
 #[derive(Debug, Clone, Default)]
@@ -66,7 +68,10 @@ pub fn bundle_prop() -> Value {
 impl Toolbox {
     /// Build the registry with every built-in tool.
     pub fn new(config: Config) -> Self {
-        let mut tb = Toolbox { config, entries: vec![] };
+        let mut tb = Toolbox {
+            config,
+            entries: vec![],
+        };
         tb.entries.extend(core_tools());
         tb.entries.extend(crate::ext_tools::tools());
         tb
@@ -74,14 +79,24 @@ impl Toolbox {
 
     /// Tool specs visible under the configuration.
     pub fn list(&self) -> Vec<&ToolSpec> {
-        self.entries.iter().map(|e| &e.spec).filter(|s| s.read_only || !self.config.read_only).collect()
+        self.entries
+            .iter()
+            .map(|e| &e.spec)
+            .filter(|s| s.read_only || !self.config.read_only)
+            .collect()
     }
 
     /// Call a tool.
     pub fn call(&self, name: &str, args: &Map<String, Value>) -> Result<Value, OkfError> {
-        let e = self.entries.iter().find(|e| e.spec.name == name).ok_or_else(|| OkfError::usage(format!("unknown tool {name:?}")))?;
+        let e = self
+            .entries
+            .iter()
+            .find(|e| e.spec.name == name)
+            .ok_or_else(|| OkfError::usage(format!("unknown tool {name:?}")))?;
         if !e.spec.read_only && self.config.read_only {
-            return Err(OkfError::usage(format!("tool {name} writes files and the server is read-only")));
+            return Err(OkfError::usage(format!(
+                "tool {name} writes files and the server is read-only"
+            )));
         }
         (e.handler)(self, args)
     }
@@ -98,20 +113,32 @@ impl Toolbox {
     pub fn memory_path(&self, args: &Map<String, Value>) -> Result<PathBuf, OkfError> {
         match args.get("bundle").and_then(Value::as_str) {
             Some(p) if !p.trim().is_empty() => Ok(PathBuf::from(p)),
-            _ => self.config.memory.clone().or_else(|| self.config.bundle.clone()).ok_or_else(|| OkfError::usage("memory bundle is required (start the server with --memory or --bundle)")),
+            _ => self
+                .config
+                .memory
+                .clone()
+                .or_else(|| self.config.bundle.clone())
+                .ok_or_else(|| {
+                    OkfError::usage(
+                        "memory bundle is required (start the server with --memory or --bundle)",
+                    )
+                }),
         }
     }
 
     /// Load the bundle named by the arguments.
     pub fn load(&self, args: &Map<String, Value>) -> Result<Bundle, OkfError> {
         let p = self.bundle_path(args)?;
-        rusalka_okf::fs::load(&p).map_err(|e| OkfError::io(format!("load bundle {}: {e}", p.display())))
+        rusalka_okf::fs::load(&p)
+            .map_err(|e| OkfError::io(format!("load bundle {}: {e}", p.display())))
     }
 }
 
 /// String argument.
 pub fn s(args: &Map<String, Value>, k: &str) -> Option<String> {
-    args.get(k).and_then(|v| v.as_str().map(str::to_string)).filter(|x| !x.trim().is_empty())
+    args.get(k)
+        .and_then(|v| v.as_str().map(str::to_string))
+        .filter(|x| !x.trim().is_empty())
 }
 
 /// Required string argument.
@@ -126,13 +153,18 @@ pub fn flag(args: &Map<String, Value>, k: &str) -> bool {
 
 /// Integer argument.
 pub fn num(args: &Map<String, Value>, k: &str, default: usize) -> usize {
-    args.get(k).and_then(Value::as_u64).map_or(default, |n| n as usize)
+    args.get(k)
+        .and_then(Value::as_u64)
+        .map_or(default, |n| n as usize)
 }
 
 /// String list argument.
 pub fn list(args: &Map<String, Value>, k: &str) -> Vec<String> {
     match args.get(k) {
-        Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
         Some(Value::String(x)) if !x.is_empty() => vec![x.clone()],
         _ => vec![],
     }
@@ -142,7 +174,9 @@ pub fn list(args: &Map<String, Value>, k: &str) -> Vec<String> {
 pub fn now(args: &Map<String, Value>) -> Result<Instant, OkfError> {
     match s(args, "now") {
         None => Ok(Instant::now()),
-        Some(n) => Instant::parse_okf(&n).map(|(t, _)| t).map_err(|e| OkfError::usage(format!("now {n:?}: {e}"))),
+        Some(n) => Instant::parse_okf(&n)
+            .map(|(t, _)| t)
+            .map_err(|e| OkfError::usage(format!("now {n:?}: {e}"))),
     }
 }
 
@@ -155,7 +189,9 @@ pub fn namespace(b: &Bundle) -> String {
     {
         return ns.to_string();
     }
-    root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+    root.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
 }
 
 /// Identity fields for one concept item.
@@ -176,10 +212,20 @@ pub fn item(ns: &str, c: &Concept) -> Value {
 
 fn find<'a>(b: &'a Bundle, r: &str) -> Option<&'a Concept> {
     let r = r.strip_prefix("ai-xf://").unwrap_or(r);
-    b.get(r).or_else(|| b.concepts.iter().find(|c| c.frontmatter.str("id").as_deref() == Some(r))).or_else(|| {
-        // namespace/id
-        r.split_once('/').and_then(|(_, id)| b.concepts.iter().find(|c| c.frontmatter.str("id").as_deref() == Some(id)))
-    })
+    b.get(r)
+        .or_else(|| {
+            b.concepts
+                .iter()
+                .find(|c| c.frontmatter.str("id").as_deref() == Some(r))
+        })
+        .or_else(|| {
+            // namespace/id
+            r.split_once('/').and_then(|(_, id)| {
+                b.concepts
+                    .iter()
+                    .find(|c| c.frontmatter.str("id").as_deref() == Some(id))
+            })
+        })
 }
 
 fn filters(args: &Map<String, Value>) -> search::Filters {
@@ -196,7 +242,9 @@ fn filters(args: &Map<String, Value>) -> search::Filters {
 }
 
 fn spec_arg(args: &Map<String, Value>) -> Option<SpecVersion> {
-    s(args, "okf_version").as_deref().and_then(SpecVersion::parse)
+    s(args, "okf_version")
+        .as_deref()
+        .and_then(SpecVersion::parse)
 }
 
 fn core_tools() -> Vec<Entry> {
@@ -212,7 +260,8 @@ fn core_tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let b = tb.load(a)?;
-                let mut v = serde_json::to_value(authoring::describe(&b)).map_err(|e| OkfError::internal(e.to_string()))?;
+                let mut v = serde_json::to_value(authoring::describe(&b))
+                    .map_err(|e| OkfError::internal(e.to_string()))?;
                 v["namespace"] = json!(namespace(&b));
                 v["bundle"] = json!(b.root);
                 Ok(v)
@@ -234,7 +283,10 @@ fn core_tools() -> Vec<Entry> {
                 let ns = namespace(&b);
                 let now = now(a)?;
                 let f = filters(a);
-                let all: Vec<Value> = search::search(&b, &f, now).into_iter().map(|c| item(&ns, c)).collect();
+                let all: Vec<Value> = search::search(&b, &f, now)
+                    .into_iter()
+                    .map(|c| item(&ns, c))
+                    .collect();
                 let total = all.len();
                 let items: Vec<Value> = all.into_iter().take(num(a, "limit", usize::MAX)).collect();
                 Ok(json!({"namespace": ns, "items": items, "count": items.len(), "total": total}))
@@ -281,7 +333,8 @@ fn core_tools() -> Vec<Entry> {
                 let b = tb.load(a)?;
                 let ns = namespace(&b);
                 let r = req(a, "id")?;
-                let c = find(&b, &r).ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))?;
+                let c = find(&b, &r)
+                    .ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))?;
                 let fm = &c.frontmatter;
                 let now = now(a)?;
                 let mut v = item(&ns, c);
@@ -309,9 +362,15 @@ fn core_tools() -> Vec<Entry> {
             handler: |tb, a| {
                 let b = tb.load(a)?;
                 let r = req(a, "id")?;
-                let c = find(&b, &r).ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))?;
+                let c = find(&b, &r)
+                    .ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))?;
                 let ns = namespace(&b);
-                let items: Vec<Value> = graph::backlinks(&b, &c.id).unwrap_or_default().iter().filter_map(|i| b.get(i)).map(|c| item(&ns, c)).collect();
+                let items: Vec<Value> = graph::backlinks(&b, &c.id)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|i| b.get(i))
+                    .map(|c| item(&ns, c))
+                    .collect();
                 Ok(json!({"concept_id": c.id, "items": items, "count": items.len()}))
             },
         },
@@ -334,12 +393,19 @@ fn core_tools() -> Vec<Entry> {
                 name: "okf_validate",
                 title: "Validate bundle",
                 description: "Validate against OKF v0.3 (or the declared okf_version). Every finding has a stable rule ID, severity, file path, line and, where available, a suggestion. Use after writing concepts; fix errors first.",
-                input_schema: obj(json!({"bundle": b(), "strict_citations": {"type": "boolean"}, "okf_version": {"type": "string", "enum": ["0.2", "0.3"]}, "aixf": {"type": "boolean", "description": "also run AI-XF checks"}, "path": {"type": "string", "description": "only findings for this file"}}), &[]),
+                input_schema: obj(
+                    json!({"bundle": b(), "strict_citations": {"type": "boolean"}, "okf_version": {"type": "string", "enum": ["0.2", "0.3"]}, "aixf": {"type": "boolean", "description": "also run AI-XF checks"}, "path": {"type": "string", "description": "only findings for this file"}}),
+                    &[],
+                ),
                 read_only: true,
             },
             handler: |tb, a| {
                 let b = tb.load(a)?;
-                let opts = validate::Options { now: now(a)?, strict_citations: flag(a, "strict_citations"), spec_version: spec_arg(a) };
+                let opts = validate::Options {
+                    now: now(a)?,
+                    strict_citations: flag(a, "strict_citations"),
+                    spec_version: spec_arg(a),
+                };
                 let mut r = validate::validate(&b, opts);
                 if flag(a, "aixf") {
                     crate::ext_tools::aixf_checks(&b, opts, &mut r)?;
@@ -348,7 +414,9 @@ fn core_tools() -> Vec<Entry> {
                 if let Some(p) = s(a, "path") {
                     r.findings.retain(|f| f.path == p || f.concept_id == p);
                 }
-                Ok(json!({"valid": r.is_valid(), "spec_version": r.spec_version, "errors": r.errors, "warnings": r.warnings, "infos": r.infos, "findings": r.findings}))
+                Ok(
+                    json!({"valid": r.is_valid(), "spec_version": r.spec_version, "errors": r.errors, "warnings": r.warnings, "infos": r.infos, "findings": r.findings}),
+                )
             },
         },
         Entry {
@@ -356,7 +424,10 @@ fn core_tools() -> Vec<Entry> {
                 name: "okf_template",
                 title: "Concept template",
                 description: "A draft concept in Markdown for a type (Table, Playbook, Metric, Meeting Note, Attested Computation, or any other). Replace placeholders with verified facts.",
-                input_schema: obj(json!({"type": {"type": "string", "default": "Reference"}}), &[]),
+                input_schema: obj(
+                    json!({"type": {"type": "string", "default": "Reference"}}),
+                    &[],
+                ),
                 read_only: true,
             },
             handler: |_tb, a| {
@@ -370,7 +441,10 @@ fn core_tools() -> Vec<Entry> {
                 name: "okf_schema",
                 title: "Authoring schema and rules",
                 description: "OKF v0.3 authoring conventions (fields, timestamps, actors, citations, Attested Computation contract) and the validation rule catalog with severities and suggestions.",
-                input_schema: obj(json!({"topic": {"type": "string", "enum": ["concept", "rules"], "default": "concept"}}), &[]),
+                input_schema: obj(
+                    json!({"topic": {"type": "string", "enum": ["concept", "rules"], "default": "concept"}}),
+                    &[],
+                ),
                 read_only: true,
             },
             handler: |_tb, a| match s(a, "topic").as_deref() {
@@ -383,24 +457,37 @@ fn core_tools() -> Vec<Entry> {
                 name: "okf_write_concept",
                 title: "Write concept",
                 description: "Create or replace a concept file from full Markdown (frontmatter + body), then validate that file. Refuses reserved names and paths outside the bundle. Prefer memory_* tools for agent memories.",
-                input_schema: obj(json!({"bundle": b(), "path": {"type": "string", "description": "bundle-relative path ending in .md"}, "markdown": {"type": "string"}, "overwrite": {"type": "boolean", "default": false}}), &["path", "markdown"]),
+                input_schema: obj(
+                    json!({"bundle": b(), "path": {"type": "string", "description": "bundle-relative path ending in .md"}, "markdown": {"type": "string"}, "overwrite": {"type": "boolean", "default": false}}),
+                    &["path", "markdown"],
+                ),
                 read_only: false,
             },
             handler: |tb, a| {
                 let root = tb.bundle_path(a)?;
                 let path = req(a, "path")?;
                 let md = req(a, "markdown")?;
-                let norm = rusalka_okf::paths::normalize(path.trim_start_matches('/')).filter(|p| p.ends_with(".md") && !p.split('/').any(|seg| seg.starts_with('.'))).ok_or_else(|| OkfError::usage(format!("invalid concept path {path:?}")))?;
+                let norm = rusalka_okf::paths::normalize(path.trim_start_matches('/'))
+                    .filter(|p| p.ends_with(".md") && !p.split('/').any(|seg| seg.starts_with('.')))
+                    .ok_or_else(|| OkfError::usage(format!("invalid concept path {path:?}")))?;
                 let name = norm.rsplit('/').next().unwrap_or(&norm).to_lowercase();
                 if rusalka_okf::bundle::RESERVED.contains(&name.as_str()) {
                     return Err(OkfError::usage(format!("{name} is reserved (OKF §3.1)")));
                 }
-                rusalka_okf::bundle::parse_concept(&norm, &md).map_err(|e| OkfError::validation(format!("not a concept: {}", serde_json::to_string(&e).unwrap_or_default())))?;
+                rusalka_okf::bundle::parse_concept(&norm, &md).map_err(|e| {
+                    OkfError::validation(format!(
+                        "not a concept: {}",
+                        serde_json::to_string(&e).unwrap_or_default()
+                    ))
+                })?;
                 let full = root.join(&norm);
                 if full.exists() && !flag(a, "overwrite") {
-                    return Err(OkfError::validation(format!("{norm} exists; pass overwrite: true to replace it")));
+                    return Err(OkfError::validation(format!(
+                        "{norm} exists; pass overwrite: true to replace it"
+                    )));
                 }
-                rusalka_okf::fs::write_file(&root, &norm, &md).map_err(|e| OkfError::io(e.to_string()))?;
+                rusalka_okf::fs::write_file(&root, &norm, &md)
+                    .map_err(|e| OkfError::io(e.to_string()))?;
                 let b = rusalka_okf::fs::load(&root).map_err(|e| OkfError::io(e.to_string()))?;
                 let mut r = validate::validate(&b, validate::Options::at(now(a)?));
                 r.findings.retain(|f| f.path == norm);

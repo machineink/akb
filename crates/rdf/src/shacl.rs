@@ -41,7 +41,9 @@ pub static RULES: [RuleDef; 3] = [
         v02: Severity::Error,
         v03: Severity::Error,
         description: "the RDF projection violates a SHACL shape (sh:Violation)",
-        suggestion: Some("Fix the frontmatter value named by the result path, or adjust the shapes."),
+        suggestion: Some(
+            "Fix the frontmatter value named by the result path, or adjust the shapes.",
+        ),
     },
     RuleDef {
         id: RULE_WARNING,
@@ -124,14 +126,18 @@ pub fn default_shapes(schema: SchemaChoice) -> Result<String> {
 
 fn skolem(n: &NamedOrBlankNode) -> NamedOrBlankNode {
     match n {
-        NamedOrBlankNode::BlankNode(b) => NamedNode::new_unchecked(format!("{SKOLEM_PREFIX}{}", b.as_str())).into(),
+        NamedOrBlankNode::BlankNode(b) => {
+            NamedNode::new_unchecked(format!("{SKOLEM_PREFIX}{}", b.as_str())).into()
+        }
         other => other.clone(),
     }
 }
 
 fn skolem_term(t: &Term) -> Term {
     match t {
-        Term::BlankNode(b) => NamedNode::new_unchecked(format!("{SKOLEM_PREFIX}{}", b.as_str())).into(),
+        Term::BlankNode(b) => {
+            NamedNode::new_unchecked(format!("{SKOLEM_PREFIX}{}", b.as_str())).into()
+        }
         other => other.clone(),
     }
 }
@@ -150,19 +156,39 @@ fn term_str(t: &grafeo::rdf::Term) -> String {
 
 /// Validate the projection against `shapes_turtle`.
 pub fn validate(projection: &Projection, shapes_turtle: &str) -> Result<ShaclReport> {
-    let err = |e: &dyn std::fmt::Display| RdfError::Engine { engine: "grafeo", message: e.to_string() };
-    let skolemized: Vec<Triple> =
-        projection.triples.iter().map(|t| Triple::new(skolem(&t.subject), t.predicate.clone(), skolem_term(&t.object))).collect();
+    let err = |e: &dyn std::fmt::Display| RdfError::Engine {
+        engine: "grafeo",
+        message: e.to_string(),
+    };
+    let skolemized: Vec<Triple> = projection
+        .triples
+        .iter()
+        .map(|t| {
+            Triple::new(
+                skolem(&t.subject),
+                t.predicate.clone(),
+                skolem_term(&t.object),
+            )
+        })
+        .collect();
     let db = grafeo::GrafeoDB::new_in_memory();
-    db.load_rdf_text(&triples_to_ntriples(&skolemized), grafeo::RdfFormat::NTriples, None).map_err(|e| err(&e))?;
-    db.load_rdf_text(shapes_turtle, grafeo::RdfFormat::Turtle, Some(SHAPES_GRAPH)).map_err(|e| RdfError::Parse(format!("shapes: {e}")))?;
+    db.load_rdf_text(
+        &triples_to_ntriples(&skolemized),
+        grafeo::RdfFormat::NTriples,
+        None,
+    )
+    .map_err(|e| err(&e))?;
+    db.load_rdf_text(shapes_turtle, grafeo::RdfFormat::Turtle, Some(SHAPES_GRAPH))
+        .map_err(|e| RdfError::Parse(format!("shapes: {e}")))?;
     let report = db.validate_shacl(SHAPES_GRAPH).map_err(|e| err(&e))?;
 
     // Blank node label → holder (subject of the triple whose object it is).
     let mut parent: HashMap<String, NamedOrBlankNode> = HashMap::new();
     for t in &projection.triples {
         if let Term::BlankNode(b) = &t.object {
-            parent.entry(b.as_str().to_string()).or_insert_with(|| t.subject.clone());
+            parent
+                .entry(b.as_str().to_string())
+                .or_insert_with(|| t.subject.clone());
         }
     }
     let concept_of = |focus: &str| -> Option<String> {
@@ -184,12 +210,24 @@ pub fn validate(projection: &Projection, shapes_turtle: &str) -> Result<ShaclRep
     let mut severities: BTreeMap<usize, ShaclSeverity> = BTreeMap::new();
     let mut paths: BTreeMap<usize, String> = BTreeMap::new();
     for t in report.to_triples() {
-        let Some(idx) = t.subject().as_blank_node().and_then(|b| b.id().strip_prefix("result_")).and_then(|i| i.parse::<usize>().ok()) else {
+        let Some(idx) = t
+            .subject()
+            .as_blank_node()
+            .and_then(|b| b.id().strip_prefix("result_"))
+            .and_then(|i| i.parse::<usize>().ok())
+        else {
             continue;
         };
-        let Some(p) = t.predicate().as_iri().map(|i| i.as_str().to_string()) else { continue };
+        let Some(p) = t.predicate().as_iri().map(|i| i.as_str().to_string()) else {
+            continue;
+        };
         if p == format!("{SH}resultSeverity") {
-            let sev = match t.object().as_iri().map(|i| i.as_str().trim_start_matches(SH).to_string()).as_deref() {
+            let sev = match t
+                .object()
+                .as_iri()
+                .map(|i| i.as_str().trim_start_matches(SH).to_string())
+                .as_deref()
+            {
                 Some("Warning") => ShaclSeverity::Warning,
                 Some("Info") => ShaclSeverity::Info,
                 _ => ShaclSeverity::Violation,
@@ -202,16 +240,25 @@ pub fn validate(projection: &Projection, shapes_turtle: &str) -> Result<ShaclRep
         }
     }
 
-    let mut out = ShaclReport { conforms: report.conforms, ..Default::default() };
+    let mut out = ShaclReport {
+        conforms: report.conforms,
+        ..Default::default()
+    };
     for (i, r) in report.results.iter().enumerate() {
         let focus_node = term_str(&r.focus_node);
-        let severity = severities.get(&i).copied().unwrap_or(ShaclSeverity::Violation);
+        let severity = severities
+            .get(&i)
+            .copied()
+            .unwrap_or(ShaclSeverity::Violation);
         match severity {
             ShaclSeverity::Violation => out.violations += 1,
             ShaclSeverity::Warning => out.warnings += 1,
             ShaclSeverity::Info => out.infos += 1,
         }
-        let path = paths.get(&i).cloned().or_else(|| r.result_path.as_ref().map(|p| format!("{p:?}")));
+        let path = paths
+            .get(&i)
+            .cloned()
+            .or_else(|| r.result_path.as_ref().map(|p| format!("{p:?}")));
         out.results.push(ShaclResult {
             concept_id: concept_of(&focus_node),
             focus_node,
@@ -244,7 +291,10 @@ pub fn to_findings(report: &ShaclReport) -> Vec<Finding> {
                 ShaclSeverity::Warning => (RULE_WARNING, Severity::Warning),
                 ShaclSeverity::Info => (RULE_INFO, Severity::Info),
             };
-            let mut message = r.message.clone().unwrap_or_else(|| format!("{} failed", local_name(&r.constraint)));
+            let mut message = r
+                .message
+                .clone()
+                .unwrap_or_else(|| format!("{} failed", local_name(&r.constraint)));
             if let Some(p) = &r.path {
                 message.push_str(&format!(" (path {p}"));
                 if let Some(v) = &r.value {
@@ -255,7 +305,11 @@ pub fn to_findings(report: &ShaclReport) -> Vec<Finding> {
                 message.push_str(&format!(" (value {v})"));
             }
             let concept_id = r.concept_id.clone().unwrap_or_default();
-            let path = if concept_id.is_empty() { String::new() } else { format!("{concept_id}.md") };
+            let path = if concept_id.is_empty() {
+                String::new()
+            } else {
+                format!("{concept_id}.md")
+            };
             Finding {
                 concept_id,
                 path,
@@ -263,7 +317,10 @@ pub fn to_findings(report: &ShaclReport) -> Vec<Finding> {
                 severity,
                 message,
                 line: None,
-                suggestion: rules::rule(rule).or_else(|| RULES.iter().find(|d| d.id == rule)).and_then(|d| d.suggestion).map(str::to_string),
+                suggestion: rules::rule(rule)
+                    .or_else(|| RULES.iter().find(|d| d.id == rule))
+                    .and_then(|d| d.suggestion)
+                    .map(str::to_string),
             }
         })
         .collect()

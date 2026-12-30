@@ -8,16 +8,20 @@
 //! map to `null`. Nothing touches a filesystem or the system clock: the
 //! current time comes from `Date.now()` unless `nowMillis` is given.
 
-use rusalka_okf::{authoring, bundle::InputFile, graph, index, rules, search, validate, Bundle, Instant, SpecVersion};
+use rusalka_okf::{
+    Bundle, Instant, SpecVersion, authoring, bundle::InputFile, graph, index, rules, search,
+    validate,
+};
 use serde::Serialize;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use wasm_bindgen::prelude::*;
 
 mod ext;
 pub use ext::*;
 
 pub(crate) fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsError> {
-    v.serialize(&serde_wasm_bindgen::Serializer::json_compatible()).map_err(|e| JsError::new(&e.to_string()))
+    v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|e| JsError::new(&e.to_string()))
 }
 
 pub(crate) fn from_js<T: serde::de::DeserializeOwned>(v: JsValue) -> Result<T, JsError> {
@@ -55,7 +59,12 @@ pub fn parse_yaml(text: &str) -> Result<JsValue, JsError> {
 /// or throws when the file is not a concept (no frontmatter, no type, invalid YAML).
 #[wasm_bindgen(js_name = parseConcept)]
 pub fn parse_concept(path: &str, text: &str) -> Result<JsValue, JsError> {
-    let c = rusalka_okf::bundle::parse_concept(path, text).map_err(|e| JsError::new(&format!("not a concept: {}", serde_json::to_string(&e).unwrap_or_default())))?;
+    let c = rusalka_okf::bundle::parse_concept(path, text).map_err(|e| {
+        JsError::new(&format!(
+            "not a concept: {}",
+            serde_json::to_string(&e).unwrap_or_default()
+        ))
+    })?;
     to_js(&concept_json(&c))
 }
 
@@ -84,7 +93,10 @@ pub fn concept_schema() -> Result<JsValue, JsError> {
 /// The rule catalog.
 #[wasm_bindgen]
 pub fn rules(okf_version: Option<String>) -> Result<JsValue, JsError> {
-    let v = okf_version.as_deref().and_then(SpecVersion::parse).unwrap_or(SpecVersion::V03);
+    let v = okf_version
+        .as_deref()
+        .and_then(SpecVersion::parse)
+        .unwrap_or(SpecVersion::V03);
     to_js(&rules::catalog(v))
 }
 
@@ -101,12 +113,18 @@ impl WasmBundle {
     #[wasm_bindgen(constructor)]
     pub fn new(files: JsValue, root: Option<String>) -> Result<WasmBundle, JsError> {
         let map: Map<String, Value> = from_js(files)?;
-        let files: Vec<(String, Option<String>)> = map.into_iter().map(|(k, v)| (k, v.as_str().map(str::to_string))).collect();
+        let files: Vec<(String, Option<String>)> = map
+            .into_iter()
+            .map(|(k, v)| (k, v.as_str().map(str::to_string)))
+            .collect();
         let inputs = files.iter().map(|(p, t)| match t {
             Some(t) => InputFile::text(p.clone(), t.clone()),
             None => InputFile::asset(p.clone()),
         });
-        Ok(WasmBundle { inner: Bundle::from_files(root.unwrap_or_else(|| "bundle".into()), inputs), files })
+        Ok(WasmBundle {
+            inner: Bundle::from_files(root.unwrap_or_else(|| "bundle".into()), inputs),
+            files,
+        })
     }
 
     /// Bundle metadata from the root index.md.
@@ -116,13 +134,27 @@ impl WasmBundle {
 
     /// Every concept.
     pub fn concepts(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.concepts.iter().map(concept_json).collect::<Vec<_>>())
+        to_js(
+            &self
+                .inner
+                .concepts
+                .iter()
+                .map(concept_json)
+                .collect::<Vec<_>>(),
+        )
     }
 
     /// Paths of `.md` files that are not concepts, with the reason.
     #[wasm_bindgen(js_name = nonConcepts)]
     pub fn non_concepts(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.non_concepts.iter().map(|n| json!({"path": n.path, "reason": n.reason})).collect::<Vec<_>>())
+        to_js(
+            &self
+                .inner
+                .non_concepts
+                .iter()
+                .map(|n| json!({"path": n.path, "reason": n.reason}))
+                .collect::<Vec<_>>(),
+        )
     }
 
     /// One concept by ID, or `undefined`.
@@ -135,9 +167,22 @@ impl WasmBundle {
 
     /// Validate. Options: `{nowMillis?, strictCitations?, okfVersion?: "0.2"|"0.3"}`.
     pub fn validate(&self, opts: JsValue) -> Result<JsValue, JsError> {
-        let o: ValidateOpts = if opts.is_undefined() || opts.is_null() { ValidateOpts::default() } else { from_js(opts)? };
-        let r = validate::validate(&self.inner, validate::Options { now: now_from(o.now_millis), strict_citations: o.strict_citations, spec_version: o.okf_version.as_deref().and_then(SpecVersion::parse) });
-        to_js(&json!({"valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "infos": r.infos, "specVersion": r.spec_version, "findings": r.findings}))
+        let o: ValidateOpts = if opts.is_undefined() || opts.is_null() {
+            ValidateOpts::default()
+        } else {
+            from_js(opts)?
+        };
+        let r = validate::validate(
+            &self.inner,
+            validate::Options {
+                now: now_from(o.now_millis),
+                strict_citations: o.strict_citations,
+                spec_version: o.okf_version.as_deref().and_then(SpecVersion::parse),
+            },
+        );
+        to_js(
+            &json!({"valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "infos": r.infos, "specVersion": r.spec_version, "findings": r.findings}),
+        )
     }
 
     /// The bundle graph with statistics.
@@ -153,13 +198,33 @@ impl WasmBundle {
 
     /// Filter concepts: `{tag?, type?, text?, status?, stale?, min_trust?, current?, prefix?}`.
     pub fn search(&self, filters: JsValue, now_millis: Option<f64>) -> Result<JsValue, JsError> {
-        let f: search::Filters = if filters.is_undefined() || filters.is_null() { Default::default() } else { from_js(filters)? };
-        to_js(&search::search(&self.inner, &f, now_from(now_millis)).into_iter().map(|c| c.id.clone()).collect::<Vec<_>>())
+        let f: search::Filters = if filters.is_undefined() || filters.is_null() {
+            Default::default()
+        } else {
+            from_js(filters)?
+        };
+        to_js(
+            &search::search(&self.inner, &f, now_from(now_millis))
+                .into_iter()
+                .map(|c| c.id.clone())
+                .collect::<Vec<_>>(),
+        )
     }
 
     /// Ranked full-text search.
-    pub fn rank(&self, query: &str, limit: Option<usize>, now_millis: Option<f64>) -> Result<JsValue, JsError> {
-        to_js(&search::rank(&self.inner, query, &Default::default(), now_from(now_millis), limit.unwrap_or(20)))
+    pub fn rank(
+        &self,
+        query: &str,
+        limit: Option<usize>,
+        now_millis: Option<f64>,
+    ) -> Result<JsValue, JsError> {
+        to_js(&search::rank(
+            &self.inner,
+            query,
+            &Default::default(),
+            now_from(now_millis),
+            limit.unwrap_or(20),
+        ))
     }
 
     /// Counts by type, tag, status and trust tier.
@@ -170,6 +235,11 @@ impl WasmBundle {
     /// Planned index.md files: `[{path, action, contents}]`.
     #[wasm_bindgen(js_name = indexPlan)]
     pub fn index_plan(&self) -> Result<JsValue, JsError> {
-        to_js(&index::plan(&self.inner).into_iter().map(|w| json!({"path": w.path, "action": w.action, "contents": w.contents})).collect::<Vec<_>>())
+        to_js(
+            &index::plan(&self.inner)
+                .into_iter()
+                .map(|w| json!({"path": w.path, "action": w.action, "contents": w.contents}))
+                .collect::<Vec<_>>(),
+        )
     }
 }

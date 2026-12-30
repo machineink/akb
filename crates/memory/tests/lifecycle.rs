@@ -1,5 +1,5 @@
 use rusalka_memory::{LinkSpec, MemoryStore, Remember, Update};
-use rusalka_okf::{validate, Instant, TrustTier};
+use rusalka_okf::{Instant, TrustTier, validate};
 
 fn t(s: &str) -> Instant {
     Instant::parse_okf(s).unwrap().0
@@ -14,7 +14,17 @@ fn full_lifecycle_keeps_bundle_valid() {
     assert_eq!(store.namespace(), "team-mem");
 
     let (a, similar) = store
-        .remember(&Remember { title: "Deploys on Fridays fail more often".into(), content: "Observed in Q2 incident review.".into(), tags: vec!["ops".into()], sources: vec!["https://wiki.example/q2-review".into()], confidence: Some("medium".into()), ..Default::default() }, now)
+        .remember(
+            &Remember {
+                title: "Deploys on Fridays fail more often".into(),
+                content: "Observed in Q2 incident review.".into(),
+                tags: vec!["ops".into()],
+                sources: vec!["https://wiki.example/q2-review".into()],
+                confidence: Some("medium".into()),
+                ..Default::default()
+            },
+            now,
+        )
         .unwrap();
     assert!(similar.is_empty());
     assert_eq!(a.id, "deploys-on-fridays-fail-more-often");
@@ -22,43 +32,112 @@ fn full_lifecycle_keeps_bundle_valid() {
     assert_eq!(a.trust_tier, TrustTier::Unverified);
 
     let (b, similar) = store
-        .remember(&Remember { title: "Friday deploys are as safe as any other day".into(), content: "After canary rollout, failure rates equalised.".into(), links: vec![LinkSpec { rel: "relates-to".into(), to: a.id.clone(), note: None }], ..Default::default() }, now)
+        .remember(
+            &Remember {
+                title: "Friday deploys are as safe as any other day".into(),
+                content: "After canary rollout, failure rates equalised.".into(),
+                links: vec![LinkSpec {
+                    rel: "relates-to".into(),
+                    to: a.id.clone(),
+                    note: None,
+                }],
+                ..Default::default()
+            },
+            now,
+        )
         .unwrap();
-    assert!(similar.iter().any(|h| h.id == a.id), "recall-before-write surfaces the related memory");
+    assert!(
+        similar.iter().any(|h| h.id == a.id),
+        "recall-before-write surfaces the related memory"
+    );
     assert!(b.body.contains("## Related\n\n- relates-to: [Deploys on Fridays fail more often](deploys-on-fridays-fail-more-often.md)"));
 
     // Contradiction stays open until resolved; both memories stay intact.
-    store.contradict(&b.id, &a.id, Some("canary data disagrees"), now).unwrap();
+    store
+        .contradict(&b.id, &a.id, Some("canary data disagrees"), now)
+        .unwrap();
     let ctx = store.context(None, 4000, now).unwrap();
     assert!(ctx.contains("## Open contradictions"), "{ctx}");
 
     // Verification: human review gives human-reviewed; a later edit resets it.
     let later = t("2026-07-02T09:00:00Z");
-    assert_eq!(store.verify(&a.id, "human:jane", later).unwrap().trust_tier, TrustTier::HumanReviewed);
-    let edited = store.update(&a.id, &Update { append: Some("Also seen in Q3.".into()), ..Default::default() }, t("2026-07-03T00:00:00Z")).unwrap();
+    assert_eq!(
+        store.verify(&a.id, "human:jane", later).unwrap().trust_tier,
+        TrustTier::HumanReviewed
+    );
+    let edited = store
+        .update(
+            &a.id,
+            &Update {
+                append: Some("Also seen in Q3.".into()),
+                ..Default::default()
+            },
+            t("2026-07-03T00:00:00Z"),
+        )
+        .unwrap();
     assert_eq!(edited.trust_tier, TrustTier::Unverified);
     assert!(edited.body.contains("Also seen in Q3."));
 
-    store.resolve(&b.id, &a.id, "superseded", "human:jane", later).unwrap();
-    let gone = store.forget(&a.id, Some("superseded by canary data"), Some(&b.id), false, later).unwrap();
+    store
+        .resolve(&b.id, &a.id, "superseded", "human:jane", later)
+        .unwrap();
+    let gone = store
+        .forget(
+            &a.id,
+            Some("superseded by canary data"),
+            Some(&b.id),
+            false,
+            later,
+        )
+        .unwrap();
     assert_eq!(gone.status, "deprecated");
-    assert_eq!(gone.frontmatter["superseded_by"], "friday-deploys-are-as-safe-as-any-other-day.md");
+    assert_eq!(
+        gone.frontmatter["superseded_by"],
+        "friday-deploys-are-as-safe-as-any-other-day.md"
+    );
 
     // Recall hides tombstones unless asked, and points to the successor.
-    let hits = store.recall("friday deploys", 10, None, false, later).unwrap();
-    assert_eq!(hits.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(), vec![b.id.as_str()]);
-    let all = store.recall("friday deploys", 10, None, true, later).unwrap();
-    assert_eq!(all.iter().find(|h| h.id == a.id).unwrap().successor.as_deref(), Some(b.id.as_str()));
+    let hits = store
+        .recall("friday deploys", 10, None, false, later)
+        .unwrap();
+    assert_eq!(
+        hits.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(),
+        vec![b.id.as_str()]
+    );
+    let all = store
+        .recall("friday deploys", 10, None, true, later)
+        .unwrap();
+    assert_eq!(
+        all.iter()
+            .find(|h| h.id == a.id)
+            .unwrap()
+            .successor
+            .as_deref(),
+        Some(b.id.as_str())
+    );
 
     // The memory bundle is a valid OKF v0.3 bundle with no warnings beyond recommendations.
     let bundle = store.bundle().unwrap();
     let rep = validate::validate(&bundle, validate::Options::at(later));
     assert!(rep.is_valid(), "{:#?}", rep.findings);
-    let unexpected: Vec<_> = rep.findings.iter().filter(|f| !f.rule.ends_with("-recommended") && f.rule != "okf/trust/verified-before-change").collect();
+    let unexpected: Vec<_> = rep
+        .findings
+        .iter()
+        .filter(|f| {
+            !f.rule.ends_with("-recommended") && f.rule != "okf/trust/verified-before-change"
+        })
+        .collect();
     assert!(unexpected.is_empty(), "{unexpected:#?}");
 
     let log = std::fs::read_to_string(root.join("log.md")).unwrap();
-    for w in ["Initialization", "Creation", "Update", "Contradiction", "Resolution", "Deprecation"] {
+    for w in [
+        "Initialization",
+        "Creation",
+        "Update",
+        "Contradiction",
+        "Resolution",
+        "Deprecation",
+    ] {
         assert!(log.contains(&format!("**{w}**")), "log missing {w}:\n{log}");
     }
     let stats = store.stats(later).unwrap();

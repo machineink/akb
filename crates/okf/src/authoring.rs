@@ -22,8 +22,12 @@ pub fn template(type_name: &str) -> Result<String, TemplateError> {
     }
     let mut extra = String::new();
     let body = match t {
-        "Table" => "# Schema\n\n| Column | Type | Description |\n|---|---|---|\n| example | STRING | Replace me |\n\n# Examples",
-        "Playbook" => "# Trigger\n\nDescribe the trigger.\n\n# Steps\n\n1. Replace with the first step.",
+        "Table" => {
+            "# Schema\n\n| Column | Type | Description |\n|---|---|---|\n| example | STRING | Replace me |\n\n# Examples"
+        }
+        "Playbook" => {
+            "# Trigger\n\nDescribe the trigger.\n\n# Steps\n\n1. Replace with the first step."
+        }
         "Meeting Note" => "# Context\n\n# Decisions\n\n# Next steps",
         "Metric" => "# Definition\n\nDefine the metric and link the computation that produces it.",
         TYPE_ATTESTED_COMPUTATION => {
@@ -125,7 +129,9 @@ pub fn describe(b: &Bundle) -> Description {
         let fm = &c.frontmatter;
         *d.types.entry(c.type_name()).or_default() += 1;
         *d.status.entry(fm.effective_status()).or_default() += 1;
-        *d.trust.entry(fm.trust_tier().as_str().to_string()).or_default() += 1;
+        *d.trust
+            .entry(fm.trust_tier().as_str().to_string())
+            .or_default() += 1;
         let mut tags = fm.tags();
         tags.sort();
         tags.dedup();
@@ -142,7 +148,15 @@ mod tests {
 
     #[test]
     fn templates_parse_as_concepts() {
-        for t in ["Reference", "Table", "Playbook", "Meeting Note", "Metric", "Attested Computation", "Odd \"quoted\" type"] {
+        for t in [
+            "Reference",
+            "Table",
+            "Playbook",
+            "Meeting Note",
+            "Metric",
+            "Attested Computation",
+            "Odd \"quoted\" type",
+        ] {
             let md = template(t).unwrap();
             let c = crate::bundle::parse_concept("x.md", &md).unwrap();
             assert_eq!(c.type_name(), t);

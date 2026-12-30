@@ -169,7 +169,16 @@ pub fn severity(id: &str, v: SpecVersion) -> Severity {
 
 /// Every rule ID, sorted.
 pub fn ids() -> Vec<&'static str> {
-    let mut v: Vec<_> = RULES.iter().map(|r| r.id).chain(EXTENSION_RULES.lock().map(|g| g.iter().map(|r| r.id).collect::<Vec<_>>()).unwrap_or_default()).collect();
+    let mut v: Vec<_> = RULES
+        .iter()
+        .map(|r| r.id)
+        .chain(
+            EXTENSION_RULES
+                .lock()
+                .map(|g| g.iter().map(|r| r.id).collect::<Vec<_>>())
+                .unwrap_or_default(),
+        )
+        .collect();
     v.sort_unstable();
     v.dedup();
     v
@@ -227,7 +236,10 @@ pub fn register_extension_rules(defs: &'static [RuleDef]) {
 }
 
 fn extension_rule(id: &str) -> Option<&'static RuleDef> {
-    EXTENSION_RULES.lock().ok().and_then(|g| g.iter().copied().find(|r| r.id == id))
+    EXTENSION_RULES
+        .lock()
+        .ok()
+        .and_then(|g| g.iter().copied().find(|r| r.id == id))
 }
 
 #[cfg(test)]
@@ -238,21 +250,47 @@ mod tests {
     fn ids_are_well_formed_and_unique() {
         let mut seen = std::collections::HashSet::new();
         for r in RULES {
-            assert!(r.id.starts_with("okf/") && r.id.matches('/').count() == 2, "{}", r.id);
+            assert!(
+                r.id.starts_with("okf/") && r.id.matches('/').count() == 2,
+                "{}",
+                r.id
+            );
             assert!(seen.insert(r.id), "duplicate {}", r.id);
         }
         // Reference rule IDs from okfcli must keep existing.
         for id in [
-            "okf/frontmatter/type-required", "okf/frontmatter/title-recommended", "okf/frontmatter/description-recommended",
-            "okf/frontmatter/tags-recommended", "okf/frontmatter/timestamp-future", "okf/body/empty", "okf/links/broken",
-            "okf/lifecycle/status-invalid", "okf/lifecycle/stale-after-invalid", "okf/lifecycle/stale",
-            "okf/trust/generated-by-required", "okf/trust/generated-at-invalid", "okf/trust/verified-incomplete",
-            "okf/trust/verified-at-invalid", "okf/trust/actor-convention", "okf/legacy/timestamp", "okf/legacy/citations",
-            "okf/sources/resource-required", "okf/sources/usage-window-missing", "okf/sources/footnote-unmatched",
-            "okf/sources/footnote-undefined", "okf/sources/footnote-unreferenced", "okf/sources/footnote-duplicate",
-            "okf/sources/id-duplicate", "okf/computation/runtime-required", "okf/computation/duplicate",
-            "okf/computation/missing", "okf/computation/parameter-incomplete", "okf/computation/path-missing",
-            "okf/reserved/index-frontmatter", "okf/reserved/index-frontmatter-key", "okf/reserved/okf-version-unknown",
+            "okf/frontmatter/type-required",
+            "okf/frontmatter/title-recommended",
+            "okf/frontmatter/description-recommended",
+            "okf/frontmatter/tags-recommended",
+            "okf/frontmatter/timestamp-future",
+            "okf/body/empty",
+            "okf/links/broken",
+            "okf/lifecycle/status-invalid",
+            "okf/lifecycle/stale-after-invalid",
+            "okf/lifecycle/stale",
+            "okf/trust/generated-by-required",
+            "okf/trust/generated-at-invalid",
+            "okf/trust/verified-incomplete",
+            "okf/trust/verified-at-invalid",
+            "okf/trust/actor-convention",
+            "okf/legacy/timestamp",
+            "okf/legacy/citations",
+            "okf/sources/resource-required",
+            "okf/sources/usage-window-missing",
+            "okf/sources/footnote-unmatched",
+            "okf/sources/footnote-undefined",
+            "okf/sources/footnote-unreferenced",
+            "okf/sources/footnote-duplicate",
+            "okf/sources/id-duplicate",
+            "okf/computation/runtime-required",
+            "okf/computation/duplicate",
+            "okf/computation/missing",
+            "okf/computation/parameter-incomplete",
+            "okf/computation/path-missing",
+            "okf/reserved/index-frontmatter",
+            "okf/reserved/index-frontmatter-key",
+            "okf/reserved/okf-version-unknown",
             "okf/reserved/log-date-heading",
         ] {
             assert!(rule(id).is_some(), "missing reference rule {id}");

@@ -7,7 +7,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::bundle::{split_frontmatter, Split};
+use crate::bundle::{Split, split_frontmatter};
 use crate::yaml::{self, YamlError};
 
 /// Errors from editing.
@@ -24,17 +24,30 @@ pub enum EditError {
 /// `true` when `s` can be written as a plain YAML scalar and reads back as the same string
 /// under both YAML 1.2 core and YAML 1.1 resolvers.
 pub fn plain_safe(s: &str) -> bool {
-    if s.is_empty() || s != s.trim() || s.contains(['#', '\n', '\r', '\t', '"', '\'', '\\']) || s.contains(": ") || s.ends_with(':') {
+    if s.is_empty()
+        || s != s.trim()
+        || s.contains(['#', '\n', '\r', '\t', '"', '\'', '\\'])
+        || s.contains(": ")
+        || s.ends_with(':')
+    {
         return false;
     }
     let first = s.chars().next().unwrap_or(' ');
-    if !(first.is_alphabetic() || first == '_' || first == '/' || s.starts_with("./") || s.starts_with("../")) {
+    if !(first.is_alphabetic()
+        || first == '_'
+        || first == '/'
+        || s.starts_with("./")
+        || s.starts_with("../"))
+    {
         return false;
     }
     if s.chars().any(|c| (c as u32) < 0x20) {
         return false;
     }
-    !matches!(s.to_ascii_lowercase().as_str(), "null" | "true" | "false" | "yes" | "no" | "y" | "n" | "on" | "off" | "~")
+    !matches!(
+        s.to_ascii_lowercase().as_str(),
+        "null" | "true" | "false" | "yes" | "no" | "y" | "n" | "on" | "off" | "~"
+    )
 }
 
 fn is_timestamp_like(s: &str) -> bool {
@@ -68,7 +81,15 @@ fn is_scalar(v: &Value) -> bool {
 /// Emit `key: value` in block style at `indent` spaces, with a trailing newline.
 pub fn emit_entry(key: &str, v: &Value, indent: usize) -> String {
     let pad = " ".repeat(indent);
-    let k = if plain_safe(key) || key.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')) { key.to_string() } else { serde_json::to_string(key).unwrap_or_default() };
+    let k = if plain_safe(key)
+        || key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    {
+        key.to_string()
+    } else {
+        serde_json::to_string(key).unwrap_or_default()
+    };
     if is_scalar(v) {
         return format!("{pad}{k}: {}\n", scalar(v));
     }
@@ -143,7 +164,11 @@ pub fn render(front: &str, body: &str) -> String {
 fn key_spans(front: &str) -> Result<Vec<(String, usize, usize)>, YamlError> {
     let doc = yaml::parse(front)?;
     let n = front.lines().count();
-    let starts: Vec<(String, usize)> = doc.key_lines.iter().map(|(k, l)| (k.clone(), l - 1)).collect();
+    let starts: Vec<(String, usize)> = doc
+        .key_lines
+        .iter()
+        .map(|(k, l)| (k.clone(), l - 1))
+        .collect();
     let mut spans = vec![];
     for (i, (k, s)) in starts.iter().enumerate() {
         let e = starts.get(i + 1).map_or(n, |(_, ns)| *ns);
@@ -162,7 +187,10 @@ pub fn set_in_front(front: &str, key: &str, v: &Value) -> Result<String, YamlErr
         Some((_, s, e)) => {
             // Keep trailing comment/blank lines that belong between keys.
             let mut end = *e;
-            while end > *s + 1 && (lines[end - 1].trim().is_empty() || lines[end - 1].trim_start().starts_with('#')) {
+            while end > *s + 1
+                && (lines[end - 1].trim().is_empty()
+                    || lines[end - 1].trim_start().starts_with('#'))
+            {
                 end -= 1;
             }
             for l in &lines[..*s] {
@@ -189,8 +217,15 @@ pub fn set_in_front(front: &str, key: &str, v: &Value) -> Result<String, YamlErr
 /// Remove one top-level key from frontmatter text.
 pub fn remove_in_front(front: &str, key: &str) -> Result<String, YamlError> {
     let spans = key_spans(front)?;
-    let Some((_, s, e)) = spans.iter().find(|(k, _, _)| k == key) else { return Ok(front.to_string()) };
-    Ok(front.lines().enumerate().filter(|(i, _)| i < s || i >= e).map(|(_, l)| format!("{l}\n")).collect())
+    let Some((_, s, e)) = spans.iter().find(|(k, _, _)| k == key) else {
+        return Ok(front.to_string());
+    };
+    Ok(front
+        .lines()
+        .enumerate()
+        .filter(|(i, _)| i < s || i >= e)
+        .map(|(_, l)| format!("{l}\n"))
+        .collect())
 }
 
 /// Set a top-level key in a whole document, preserving everything else.
@@ -229,10 +264,21 @@ mod tests {
         let out = set_key(DOC, "tags", &json!(["a", "b", "c"])).unwrap();
         assert!(out.contains("# a comment that must survive\ntitle: 'Quoted'\ntags:\n  - a\n  - b\n  - c\n\ngenerated:\n  by: x/1\n"), "{out}");
         assert!(out.ends_with("---\n\nBody.\n"));
-        let out = set_key(DOC, "generated", &json!({"by": "y/2", "at": "2026-02-02T00:00:00Z"})).unwrap();
-        assert!(out.contains("generated:\n  by: y/2\n  at: \"2026-02-02T00:00:00Z\"\n---\n"), "{out}");
+        let out = set_key(
+            DOC,
+            "generated",
+            &json!({"by": "y/2", "at": "2026-02-02T00:00:00Z"}),
+        )
+        .unwrap();
+        assert!(
+            out.contains("generated:\n  by: y/2\n  at: \"2026-02-02T00:00:00Z\"\n---\n"),
+            "{out}"
+        );
         let out = set_key(DOC, "status", &json!("draft")).unwrap();
-        assert!(out.contains("  at: \"2026-01-01T00:00:00Z\"\nstatus: draft\n---"), "{out}");
+        assert!(
+            out.contains("  at: \"2026-01-01T00:00:00Z\"\nstatus: draft\n---"),
+            "{out}"
+        );
     }
 
     #[test]

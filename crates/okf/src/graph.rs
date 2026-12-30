@@ -124,14 +124,24 @@ pub fn build(b: &Bundle) -> Graph {
     let mut g = Graph::default();
     let mut edges: BTreeMap<(String, String), BTreeSet<EdgeKind>> = BTreeMap::new();
     for c in &b.concepts {
-        g.nodes.push(Node { id: c.id.clone(), type_name: c.type_name() });
+        g.nodes.push(Node {
+            id: c.id.clone(),
+            type_name: c.type_name(),
+        });
         for (t, k) in targets(b, c) {
             edges.entry((c.id.clone(), t)).or_default().insert(k);
         }
     }
     for ((from, to), kinds) in edges {
-        g.backlinks.entry(to.clone()).or_default().push(from.clone());
-        g.edges.push(Edge { from, to, kinds: kinds.into_iter().collect() });
+        g.backlinks
+            .entry(to.clone())
+            .or_default()
+            .push(from.clone());
+        g.edges.push(Edge {
+            from,
+            to,
+            kinds: kinds.into_iter().collect(),
+        });
     }
     g
 }
@@ -145,10 +155,24 @@ impl Graph {
             *degree.entry(&e.from).or_default() += 1;
             *degree.entry(&e.to).or_default() += 1;
         }
-        let isolated = self.nodes.iter().filter(|x| !degree.contains_key(x.id.as_str())).count();
+        let isolated = self
+            .nodes
+            .iter()
+            .filter(|x| !degree.contains_key(x.id.as_str()))
+            .count();
         let max_backlinks = self.backlinks.values().map(Vec::len).max().unwrap_or(0);
-        let density_pct = if n > 1 && !self.edges.is_empty() { self.edges.len() as f64 / (n * (n - 1)) as f64 * 100.0 } else { 0.0 };
-        Stats { node_count: n, edge_count: self.edges.len(), isolated, max_backlinks, density_pct }
+        let density_pct = if n > 1 && !self.edges.is_empty() {
+            self.edges.len() as f64 / (n * (n - 1)) as f64 * 100.0
+        } else {
+            0.0
+        };
+        Stats {
+            node_count: n,
+            edge_count: self.edges.len(),
+            isolated,
+            max_backlinks,
+            density_pct,
+        }
     }
 
     /// Concepts linking to `id`, sorted.
@@ -182,7 +206,13 @@ pub fn successor_chain(b: &Bundle, id: &str) -> Vec<String> {
         if cur.frontmatter.effective_status() != "deprecated" {
             break;
         }
-        let Some(next) = cur.frontmatter.superseded_by().and_then(|s| b.resolve_ref(&cur.path, &s, true).concept_id().map(str::to_string)) else { break };
+        let Some(next) = cur.frontmatter.superseded_by().and_then(|s| {
+            b.resolve_ref(&cur.path, &s, true)
+                .concept_id()
+                .map(str::to_string)
+        }) else {
+            break;
+        };
         if chain.contains(&next) {
             break;
         }
@@ -204,20 +234,44 @@ mod tests {
         let b = Bundle::from_files(
             "m",
             [
-                InputFile::text("metrics/rev.md", "---\ntype: Metric\n---\nSee [c](../computations/rev.md) and [self](rev.md).\n"),
-                InputFile::text("computations/rev.md", "---\ntype: Attested Computation\nexecutor: { resource: /skills/run.md }\nsources: [{ resource: ../metrics/old.md }]\n---\n"),
+                InputFile::text(
+                    "metrics/rev.md",
+                    "---\ntype: Metric\n---\nSee [c](../computations/rev.md) and [self](rev.md).\n",
+                ),
+                InputFile::text(
+                    "computations/rev.md",
+                    "---\ntype: Attested Computation\nexecutor: { resource: /skills/run.md }\nsources: [{ resource: ../metrics/old.md }]\n---\n",
+                ),
                 InputFile::text("skills/run.md", "---\ntype: Skill\n---\n"),
-                InputFile::text("metrics/old.md", "---\ntype: Metric\nstatus: deprecated\nsuperseded_by: rev.md\n---\n"),
+                InputFile::text(
+                    "metrics/old.md",
+                    "---\ntype: Metric\nstatus: deprecated\nsuperseded_by: rev.md\n---\n",
+                ),
                 InputFile::text("lonely.md", "---\ntype: X\n---\n"),
             ],
         );
         let g = build(&b);
-        let e: Vec<_> = g.edges.iter().map(|e| (e.from.as_str(), e.to.as_str())).collect();
-        assert_eq!(e, vec![("computations/rev", "metrics/old"), ("computations/rev", "skills/run"), ("metrics/old", "metrics/rev"), ("metrics/rev", "computations/rev")]);
+        let e: Vec<_> = g
+            .edges
+            .iter()
+            .map(|e| (e.from.as_str(), e.to.as_str()))
+            .collect();
+        assert_eq!(
+            e,
+            vec![
+                ("computations/rev", "metrics/old"),
+                ("computations/rev", "skills/run"),
+                ("metrics/old", "metrics/rev"),
+                ("metrics/rev", "computations/rev")
+            ]
+        );
         let s = g.stats();
         assert_eq!((s.node_count, s.edge_count, s.isolated), (5, 4, 1));
         assert_eq!(backlinks(&b, "metrics/rev").unwrap(), vec!["metrics/old"]);
-        assert_eq!(successor_chain(&b, "metrics/old"), vec!["metrics/old", "metrics/rev"]);
+        assert_eq!(
+            successor_chain(&b, "metrics/old"),
+            vec!["metrics/old", "metrics/rev"]
+        );
         assert!(backlinks(&b, "nope").is_none());
     }
 }

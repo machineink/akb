@@ -44,7 +44,17 @@ fn escape_link_text(s: &str) -> String {
 }
 
 fn encode_path(p: &str) -> String {
-    p.split('/').map(|seg| percent_encoding::utf8_percent_encode(seg, percent_encoding::NON_ALPHANUMERIC).to_string().replace("%2E", ".").replace("%2D", "-").replace("%5F", "_").replace("%7E", "~")).collect::<Vec<_>>().join("/")
+    p.split('/')
+        .map(|seg| {
+            percent_encoding::utf8_percent_encode(seg, percent_encoding::NON_ALPHANUMERIC)
+                .to_string()
+                .replace("%2E", ".")
+                .replace("%2D", "-")
+                .replace("%5F", "_")
+                .replace("%7E", "~")
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Plan an `index.md` for every directory that contains concepts (recursively).
@@ -78,8 +88,15 @@ pub fn plan(b: &Bundle) -> Vec<IndexWrite> {
     let mut out = vec![];
     for dir in &populated {
         let mut sb = String::new();
-        let index_path = if dir.is_empty() { "index.md".to_string() } else { format!("{dir}/index.md") };
-        let existing = b.reserved.iter().find(|r| r.kind == ReservedKind::Index && r.path == index_path);
+        let index_path = if dir.is_empty() {
+            "index.md".to_string()
+        } else {
+            format!("{dir}/index.md")
+        };
+        let existing = b
+            .reserved
+            .iter()
+            .find(|r| r.kind == ReservedKind::Index && r.path == index_path);
         if dir.is_empty()
             && let Some(raw) = existing.and_then(|r| r.raw_front.as_ref())
         {
@@ -98,14 +115,21 @@ pub fn plan(b: &Bundle) -> Vec<IndexWrite> {
         let mut groups: BTreeMap<String, Vec<&Concept>> = BTreeMap::new();
         for c in by_dir.get(dir).into_iter().flatten() {
             let t = c.type_name();
-            groups.entry(if t.is_empty() { "Concepts".into() } else { t }).or_default().push(c);
+            groups
+                .entry(if t.is_empty() { "Concepts".into() } else { t })
+                .or_default()
+                .push(c);
         }
         for (ty, mut cs) in groups {
             cs.sort_by_key(|c| (c.display_title().to_lowercase(), c.id.clone()));
             sb.push_str(&format!("# {ty}\n\n"));
             for c in cs {
                 let file = c.path.rsplit('/').next().unwrap_or(&c.path);
-                let mut line = format!("* [{}]({})", escape_link_text(&c.display_title()), encode_path(file));
+                let mut line = format!(
+                    "* [{}]({})",
+                    escape_link_text(&c.display_title()),
+                    encode_path(file)
+                );
                 if let Some(d) = c.frontmatter.description() {
                     line.push_str(" - ");
                     line.push_str(&one_line(&d));
@@ -118,13 +142,20 @@ pub fn plan(b: &Bundle) -> Vec<IndexWrite> {
             }
             sb.push('\n');
         }
-        let subdirs: Vec<&String> = populated.iter().filter(|d| !d.is_empty() && paths::dir_of(d) == dir.as_str()).collect();
+        let subdirs: Vec<&String> = populated
+            .iter()
+            .filter(|d| !d.is_empty() && paths::dir_of(d) == dir.as_str())
+            .collect();
         if !subdirs.is_empty() {
             sb.push_str("# Directories\n\n");
             for s in subdirs {
                 let name = s.rsplit('/').next().unwrap_or(s);
                 let n = counts.get(s.as_str()).copied().unwrap_or(0);
-                sb.push_str(&format!("* [{name}/]({}/) - {n} concept{}\n", encode_path(name), if n == 1 { "" } else { "s" }));
+                sb.push_str(&format!(
+                    "* [{name}/]({}/) - {n} concept{}\n",
+                    encode_path(name),
+                    if n == 1 { "" } else { "s" }
+                ));
             }
             sb.push('\n');
         }
@@ -134,13 +165,22 @@ pub fn plan(b: &Bundle) -> Vec<IndexWrite> {
             Some(r) if r.source == contents => Action::Unchanged,
             Some(_) => Action::Overwrite,
         };
-        out.push(IndexWrite { path: index_path, action, contents });
+        out.push(IndexWrite {
+            path: index_path,
+            action,
+            contents,
+        });
     }
     out
 }
 
 /// Root `index.md` for a new bundle.
-pub fn root_index_template(title: Option<&str>, description: Option<&str>, license: Option<&str>, subdirs: &[String]) -> String {
+pub fn root_index_template(
+    title: Option<&str>,
+    description: Option<&str>,
+    license: Option<&str>,
+    subdirs: &[String],
+) -> String {
     let q = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| format!("\"{s}\""));
     let mut s = format!("---\nokf_version: \"{}\"\n", crate::bundle::LATEST_VERSION);
     if let Some(t) = title {
@@ -172,21 +212,52 @@ mod tests {
         let b = Bundle::from_files(
             "m",
             [
-                InputFile::text("index.md", "---\nokf_version: \"0.3\"\n# keep this comment\ntitle: Acme\n---\n\nhand written\n"),
-                InputFile::text("tables/orders.md", "---\ntype: Table\ntitle: Orders\ndescription: One row\n  per order.\n---\n"),
-                InputFile::text("tables/old.md", "---\ntype: Table\nstatus: deprecated\n---\n"),
+                InputFile::text(
+                    "index.md",
+                    "---\nokf_version: \"0.3\"\n# keep this comment\ntitle: Acme\n---\n\nhand written\n",
+                ),
+                InputFile::text(
+                    "tables/orders.md",
+                    "---\ntype: Table\ntitle: Orders\ndescription: One row\n  per order.\n---\n",
+                ),
+                InputFile::text(
+                    "tables/old.md",
+                    "---\ntype: Table\nstatus: deprecated\n---\n",
+                ),
                 InputFile::text("a/b/c.md", "---\ntype: Note\n---\n"),
             ],
         );
         let p = plan(&b);
         let paths: Vec<_> = p.iter().map(|w| (w.path.as_str(), w.action)).collect();
-        assert_eq!(paths, vec![("index.md", Action::Overwrite), ("a/index.md", Action::Create), ("a/b/index.md", Action::Create), ("tables/index.md", Action::Create)]);
-        assert!(p[0].contents.starts_with("---\nokf_version: \"0.3\"\n# keep this comment\ntitle: Acme\n---\n\n"));
+        assert_eq!(
+            paths,
+            vec![
+                ("index.md", Action::Overwrite),
+                ("a/index.md", Action::Create),
+                ("a/b/index.md", Action::Create),
+                ("tables/index.md", Action::Create)
+            ]
+        );
+        assert!(
+            p[0].contents.starts_with(
+                "---\nokf_version: \"0.3\"\n# keep this comment\ntitle: Acme\n---\n\n"
+            )
+        );
         assert!(p[0].contents.contains("* [a/](a/) - 1 concept\n"));
         let t = &p[3].contents;
         assert!(t.contains("# Table\n\n* [old](old.md) (deprecated)\n* [Orders](orders.md) - One row per order.\n"), "{t}");
         // Regenerating from the planned output is a fixed point.
-        let again = Bundle::from_files("m", p.iter().map(|w| InputFile::text(w.path.clone(), w.contents.clone())).chain(b.concepts.iter().map(|c| InputFile::text(c.path.clone(), format!("---\n{}---\n{}", c.raw_front, c.body)))));
+        let again = Bundle::from_files(
+            "m",
+            p.iter()
+                .map(|w| InputFile::text(w.path.clone(), w.contents.clone()))
+                .chain(b.concepts.iter().map(|c| {
+                    InputFile::text(
+                        c.path.clone(),
+                        format!("---\n{}---\n{}", c.raw_front, c.body),
+                    )
+                })),
+        );
         assert!(plan(&again).iter().all(|w| w.action == Action::Unchanged));
     }
 }

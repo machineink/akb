@@ -2,10 +2,13 @@
 
 use std::sync::Arc;
 
-use rmcp::model::{CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool};
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, ListToolsResult,
+    PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+};
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::tools::Toolbox;
 
@@ -18,7 +21,9 @@ pub struct OkfServer {
 impl OkfServer {
     /// Wrap a toolbox.
     pub fn new(toolbox: Toolbox) -> Self {
-        Self { toolbox: Arc::new(toolbox) }
+        Self {
+            toolbox: Arc::new(toolbox),
+        }
     }
 
     /// The tool catalog in MCP wire form.
@@ -52,19 +57,34 @@ impl ServerHandler for OkfServer {
         info.name = "okf".into();
         info.title = Some("OKF knowledge bundles".into());
         info.version = env!("CARGO_PKG_VERSION").into();
-        info.description = Some("Open Knowledge Format, AI-XF, LinkML, SPARQL/SHACL, ontology and agent-memory tools".into());
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_server_info(info).with_instructions(INSTRUCTIONS)
+        info.description = Some(
+            "Open Knowledge Format, AI-XF, LinkML, SPARQL/SHACL, ontology and agent-memory tools"
+                .into(),
+        );
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(info)
+            .with_instructions(INSTRUCTIONS)
     }
 
-    async fn list_tools(&self, _request: Option<PaginatedRequestParams>, _context: RequestContext<RoleServer>) -> Result<ListToolsResult, ErrorData> {
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
         Ok(ListToolsResult::with_all_items(self.tools()))
     }
 
-    async fn call_tool(&self, request: CallToolRequestParams, _context: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
         let args: Map<String, Value> = request.arguments.unwrap_or_default();
         let tb = Arc::clone(&self.toolbox);
         let name = request.name.to_string();
-        let result = tokio::task::spawn_blocking(move || tb.call(&name, &args)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        let result = tokio::task::spawn_blocking(move || tb.call(&name, &args))
+            .await
+            .map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
         Ok(match result {
             Ok(v) => CallToolResult::structured(v),
             Err(e) => CallToolResult::structured_error(e.envelope()),
@@ -75,7 +95,9 @@ impl ServerHandler for OkfServer {
 
 /// Serve on stdin/stdout until the client disconnects.
 pub async fn serve_stdio(toolbox: Toolbox) -> anyhow::Result<()> {
-    let service = OkfServer::new(toolbox).serve(rmcp::transport::stdio()).await?;
+    let service = OkfServer::new(toolbox)
+        .serve(rmcp::transport::stdio())
+        .await?;
     service.waiting().await?;
     Ok(())
 }

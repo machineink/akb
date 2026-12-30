@@ -2,9 +2,12 @@
 
 use std::collections::HashSet;
 
-use rusalka_okf::envelope::{exit, OkfError};
-use rusalka_okf::{authoring, graph, index, rules, sarif, search, validate, Bundle, Instant, SpecVersion, TrustTier};
-use serde_json::{json, Map, Value};
+use rusalka_okf::envelope::{OkfError, exit};
+use rusalka_okf::{
+    Bundle, Instant, SpecVersion, TrustTier, authoring, graph, index, rules, sarif, search,
+    validate,
+};
+use serde_json::{Map, Value, json};
 
 use crate::cli::{CheckArgs, GraphFormat, ReportFormat, SpecArg};
 use crate::out::{self, CmdResult};
@@ -31,12 +34,25 @@ pub fn describe(bundle: &str) -> CmdResult {
 }
 
 pub fn template(type_name: &str) -> CmdResult {
-    let md = authoring::template(type_name).map_err(|_| OkfError::usage("usage: okf template [--type <name>] (type must be a non-empty single line)"))?;
+    let md = authoring::template(type_name).map_err(|_| {
+        OkfError::usage(
+            "usage: okf template [--type <name>] (type must be a non-empty single line)",
+        )
+    })?;
     out::json(&json!({"command": "template", "type": type_name.trim(), "markdown": md}))
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn init(bundle: &str, title: Option<String>, description: Option<String>, license: Option<String>, dirs: Vec<String>, log: bool, aixf: Option<String>, now: Instant) -> CmdResult {
+pub fn init(
+    bundle: &str,
+    title: Option<String>,
+    description: Option<String>,
+    license: Option<String>,
+    dirs: Vec<String>,
+    log: bool,
+    aixf: Option<String>,
+    now: Instant,
+) -> CmdResult {
     let opts = rusalka_okf::fs::InitOptions {
         title: title.clone(),
         description: description.clone(),
@@ -44,23 +60,40 @@ pub fn init(bundle: &str, title: Option<String>, description: Option<String>, li
         subdirs: if dirs.is_empty() { None } else { Some(dirs) },
         log_date: log.then(|| now.to_date_string()),
     };
-    let mut rep = rusalka_okf::fs::init_bundle(bundle, &opts).map_err(|e| OkfError::io(format!("create bundle {bundle}: {e}")))?;
+    let mut rep = rusalka_okf::fs::init_bundle(bundle, &opts)
+        .map_err(|e| OkfError::io(format!("create bundle {bundle}: {e}")))?;
     if let Some(ns) = aixf {
         let manifest = rusalka_aixf_manifest(&ns, title.as_deref(), description.as_deref(), now);
-        rusalka_okf::fs::write_file(bundle, "manifest.ai-xf.yaml", &manifest).map_err(|e| OkfError::io(format!("write manifest: {e}")))?;
+        rusalka_okf::fs::write_file(bundle, "manifest.ai-xf.yaml", &manifest)
+            .map_err(|e| OkfError::io(format!("write manifest: {e}")))?;
         rep.files.push("manifest.ai-xf.yaml".into());
     }
-    out::json(&json!({"command": "init", "bundle": bundle, "created": rep.created, "files": rep.files, "index": "index.md", "gitignore": ".gitignore", "okf_version": rusalka_okf::bundle::LATEST_VERSION}))
+    out::json(
+        &json!({"command": "init", "bundle": bundle, "created": rep.created, "files": rep.files, "index": "index.md", "gitignore": ".gitignore", "okf_version": rusalka_okf::bundle::LATEST_VERSION}),
+    )
 }
 
 /// Minimal AI-XF manifest text (AI-XF §10.3).
-pub fn rusalka_aixf_manifest(ns: &str, title: Option<&str>, description: Option<&str>, now: Instant) -> String {
+pub fn rusalka_aixf_manifest(
+    ns: &str,
+    title: Option<&str>,
+    description: Option<&str>,
+    now: Instant,
+) -> String {
     let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
-    let mut m = format!("ai-xf: \"0.6\"\nname: {}\nnamespace: {}\n", q(title.unwrap_or(ns)), q(ns));
+    let mut m = format!(
+        "ai-xf: \"0.6\"\nname: {}\nnamespace: {}\n",
+        q(title.unwrap_or(ns)),
+        q(ns)
+    );
     if let Some(d) = description {
         m.push_str(&format!("description: {}\n", q(d)));
     }
-    m.push_str(&format!("producer: okf/{}\ngenerated: \"{}\"\nconformance: 1\n", env!("CARGO_PKG_VERSION"), now.to_rfc3339()));
+    m.push_str(&format!(
+        "producer: okf/{}\ngenerated: \"{}\"\nconformance: 1\n",
+        env!("CARGO_PKG_VERSION"),
+        now.to_rfc3339()
+    ));
     m
 }
 
@@ -69,7 +102,9 @@ pub fn check_promote(ids: &[String], cmd: &str) -> Result<HashSet<String>, OkfEr
     let mut set = HashSet::new();
     for id in ids {
         if !rules::known(id) {
-            return Err(OkfError::usage(format!("unknown rule ID {id:?} for --promote (see okf schema {cmd})")));
+            return Err(OkfError::usage(format!(
+                "unknown rule ID {id:?} for --promote (see okf schema {cmd})"
+            )));
         }
         set.insert(id.clone());
     }
@@ -78,7 +113,11 @@ pub fn check_promote(ids: &[String], cmd: &str) -> Result<HashSet<String>, OkfEr
 
 /// Run OKF (+ optional AI-XF/LinkML/SHACL) checks and build the report.
 pub fn run_checks(b: &Bundle, c: &CheckArgs, now: Instant) -> Result<validate::Report, OkfError> {
-    let opts = validate::Options { now, strict_citations: c.strict_citations, spec_version: spec(c.okf_version) };
+    let opts = validate::Options {
+        now,
+        strict_citations: c.strict_citations,
+        spec_version: spec(c.okf_version),
+    };
     let mut report = validate::validate(b, opts);
     crate::extcmd::extra_checks(b, c, opts, &mut report)?;
     report.sort();
@@ -95,15 +134,36 @@ pub fn check(c: &CheckArgs, strict: bool, exit_zero: bool, now: Instant) -> CmdR
 }
 
 /// Shared tail of validate/lint/aixf validate.
-pub fn report_out(cmd: &str, root: &str, r: validate::Report, strict: bool, exit_zero: bool, promoted: &HashSet<String>, format: ReportFormat) -> CmdResult {
+pub fn report_out(
+    cmd: &str,
+    root: &str,
+    r: validate::Report,
+    strict: bool,
+    exit_zero: bool,
+    promoted: &HashSet<String>,
+    format: ReportFormat,
+) -> CmdResult {
     let mut failed = strict && !r.is_valid();
-    let kept: Vec<_> = r.findings.iter().filter(|f| strict || f.severity != rules::Severity::Error).cloned().collect();
-    if kept.iter().any(|f| f.severity != rules::Severity::Error && promoted.contains(&f.rule)) {
+    let kept: Vec<_> = r
+        .findings
+        .iter()
+        .filter(|f| strict || f.severity != rules::Severity::Error)
+        .cloned()
+        .collect();
+    if kept
+        .iter()
+        .any(|f| f.severity != rules::Severity::Error && promoted.contains(&f.rule))
+    {
         failed = true;
     }
     match format {
         ReportFormat::Sarif => {
-            out::json(&sarif::to_sarif(&kept, "okf", env!("CARGO_PKG_VERSION"), "https://github.com/okfcli/rusalka"))?;
+            out::json(&sarif::to_sarif(
+                &kept,
+                "okf",
+                env!("CARGO_PKG_VERSION"),
+                "https://github.com/okfcli/rusalka",
+            ))?;
         }
         ReportFormat::Json => {
             out::json(&json!({
@@ -118,24 +178,33 @@ pub fn report_out(cmd: &str, root: &str, r: validate::Report, strict: bool, exit
             }))?;
         }
     }
-    Ok(if failed && !exit_zero { exit::VALIDATION } else { exit::OK })
+    Ok(if failed && !exit_zero {
+        exit::VALIDATION
+    } else {
+        exit::OK
+    })
 }
 
 pub fn index_cmd(bundle: &str, dry_run: bool) -> CmdResult {
     let b = load(bundle)?;
     let plan = index::plan(&b);
     if dry_run {
-        return out::json(&json!({"command": "index", "bundle": b.root, "dry_run": true, "indexes": plan, "count": plan.len()}));
+        return out::json(
+            &json!({"command": "index", "bundle": b.root, "dry_run": true, "indexes": plan, "count": plan.len()}),
+        );
     }
     let mut written = vec![];
     for w in &plan {
         if w.action == index::Action::Unchanged {
             continue;
         }
-        let p = rusalka_okf::fs::write_file(&b.root, &w.path, &w.contents).map_err(|e| OkfError::io(format!("write {}: {e}", w.path)))?;
+        let p = rusalka_okf::fs::write_file(&b.root, &w.path, &w.contents)
+            .map_err(|e| OkfError::io(format!("write {}: {e}", w.path)))?;
         written.push(p.display().to_string());
     }
-    out::json(&json!({"command": "index", "bundle": b.root, "indexes_written": written, "unchanged": plan.iter().filter(|w| w.action == index::Action::Unchanged).map(|w| &w.path).collect::<Vec<_>>(), "count": written.len()}))
+    out::json(
+        &json!({"command": "index", "bundle": b.root, "indexes_written": written, "unchanged": plan.iter().filter(|w| w.action == index::Action::Unchanged).map(|w| &w.path).collect::<Vec<_>>(), "count": written.len()}),
+    )
 }
 
 pub fn list(bundle: &str, now: Instant) -> CmdResult {
@@ -155,7 +224,9 @@ pub fn list(bundle: &str, now: Instant) -> CmdResult {
             })
         })
         .collect();
-    out::json(&json!({"command": "list", "bundle": b.root, "concepts": concepts, "count": concepts.len(), "non_concepts": b.non_concepts.iter().map(|n| &n.path).collect::<Vec<_>>()}))
+    out::json(
+        &json!({"command": "list", "bundle": b.root, "concepts": concepts, "count": concepts.len(), "non_concepts": b.non_concepts.iter().map(|n| &n.path).collect::<Vec<_>>()}),
+    )
 }
 
 /// Full JSON view of one concept.
@@ -163,10 +234,16 @@ pub fn concept_json(b: &Bundle, c: &rusalka_okf::Concept, now: Instant) -> Value
     let fm = &c.frontmatter;
     let mut o = Map::new();
     o.insert("id".into(), json!(c.id));
-    o.insert("path".into(), json!(c.abs_path.clone().unwrap_or_else(|| c.path.clone())));
+    o.insert(
+        "path".into(),
+        json!(c.abs_path.clone().unwrap_or_else(|| c.path.clone())),
+    );
     o.insert("type".into(), json!(c.type_name()));
     o.insert("title".into(), json!(fm.title().unwrap_or_default()));
-    o.insert("description".into(), json!(fm.description().unwrap_or_default()));
+    o.insert(
+        "description".into(),
+        json!(fm.description().unwrap_or_default()),
+    );
     o.insert("resource".into(), json!(fm.resource().unwrap_or_default()));
     o.insert("tags".into(), json!(fm.tags()));
     o.insert("status".into(), json!(fm.effective_status()));
@@ -188,7 +265,10 @@ pub fn concept_json(b: &Bundle, c: &rusalka_okf::Concept, now: Instant) -> Value
     }
     if let Some(s) = fm.superseded_by() {
         o.insert("superseded_by".into(), json!(s));
-        o.insert("successor_chain".into(), json!(graph::successor_chain(b, &c.id)));
+        o.insert(
+            "successor_chain".into(),
+            json!(graph::successor_chain(b, &c.id)),
+        );
     }
     let s = fm.sources();
     if !s.is_empty() {
@@ -215,8 +295,16 @@ pub fn concept_json(b: &Bundle, c: &rusalka_okf::Concept, now: Instant) -> Value
     }
     if fm.is_attested_computation() {
         let a = rusalka_okf::markdown::analyse(&c.body);
-        let inline = rusalka_okf::markdown::computation_section(&a).and_then(|s| s.computation(b.legacy_fallbacks()).cloned());
-        o.insert("attestable".into(), json!(fm.runtime().is_some() && fm.attester().and_then(|a| a.resource).is_some() && (inline.is_some() || fm.computation().is_some())));
+        let inline = rusalka_okf::markdown::computation_section(&a)
+            .and_then(|s| s.computation(b.legacy_fallbacks()).cloned());
+        o.insert(
+            "attestable".into(),
+            json!(
+                fm.runtime().is_some()
+                    && fm.attester().and_then(|a| a.resource).is_some()
+                    && (inline.is_some() || fm.computation().is_some())
+            ),
+        );
         if let Some(code) = inline {
             o.insert("inline_computation".into(), json!(code));
         }
@@ -228,12 +316,21 @@ pub fn concept_json(b: &Bundle, c: &rusalka_okf::Concept, now: Instant) -> Value
 
 pub fn show(bundle: &str, id: &str, now: Instant) -> CmdResult {
     let b = load(bundle)?;
-    let c = b.get(id).ok_or_else(|| OkfError::validation(format!("concept not found: {id}")).with_hint("list concept IDs with okf list <bundle>"))?;
+    let c = b.get(id).ok_or_else(|| {
+        OkfError::validation(format!("concept not found: {id}"))
+            .with_hint("list concept IDs with okf list <bundle>")
+    })?;
     out::json(&json!({"command": "show", "bundle": b.root, "concept": concept_json(&b, c, now)}))
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn search_cmd(bundle: &str, f: search::Filters, query: Option<String>, limit: usize, now: Instant) -> CmdResult {
+pub fn search_cmd(
+    bundle: &str,
+    f: search::Filters,
+    query: Option<String>,
+    limit: usize,
+    now: Instant,
+) -> CmdResult {
     let b = load(bundle)?;
     if let Some(q) = query {
         let hits = search::rank(&b, &q, &f, now, limit);
@@ -241,10 +338,14 @@ pub fn search_cmd(bundle: &str, f: search::Filters, query: Option<String>, limit
             .iter()
             .filter_map(|h| b.get(&h.id).map(|c| json!({"id": c.id, "type": c.type_name(), "title": c.frontmatter.title().unwrap_or_default(), "score": h.score, "trust_tier": c.frontmatter.trust_tier(), "status": c.frontmatter.effective_status()})))
             .collect();
-        return out::json(&json!({"command": "search", "bundle": b.root, "query": q, "filters": f, "results": results, "count": results.len()}));
+        return out::json(
+            &json!({"command": "search", "bundle": b.root, "query": q, "filters": f, "results": results, "count": results.len()}),
+        );
     }
     let results: Vec<Value> = search::search(&b, &f, now).iter().map(|c| json!({"id": c.id, "type": c.type_name(), "title": c.frontmatter.title().unwrap_or_default()})).collect();
-    out::json(&json!({"command": "search", "bundle": b.root, "filters": f, "results": results, "count": results.len()}))
+    out::json(
+        &json!({"command": "search", "bundle": b.root, "filters": f, "results": results, "count": results.len()}),
+    )
 }
 
 pub fn parse_trust(s: Option<String>) -> Option<TrustTier> {
@@ -254,13 +355,19 @@ pub fn parse_trust(s: Option<String>) -> Option<TrustTier> {
 pub fn backlinks(bundle: &str, id: &str) -> CmdResult {
     let b = load(bundle)?;
     let links = graph::backlinks(&b, id).unwrap_or_default();
-    out::json(&json!({"command": "backlinks", "bundle": b.root, "concept_id": id, "backlinks": links, "count": links.len()}))
+    out::json(
+        &json!({"command": "backlinks", "bundle": b.root, "concept_id": id, "backlinks": links, "count": links.len()}),
+    )
 }
 
 pub fn graph_cmd(bundle: &str, format: GraphFormat, typed: bool) -> CmdResult {
     let b = load(bundle)?;
     let g = graph::build(&b);
-    let typed_edges = if typed { crate::extcmd::typed_edges(&b)? } else { vec![] };
+    let typed_edges = if typed {
+        crate::extcmd::typed_edges(&b)?
+    } else {
+        vec![]
+    };
     match format {
         GraphFormat::Json => {
             let s = g.stats();
@@ -281,17 +388,44 @@ pub fn graph_cmd(bundle: &str, format: GraphFormat, typed: bool) -> CmdResult {
             out::json(&v)
         }
         GraphFormat::Dot => {
-            let mut s = String::from("digraph okf {\n  rankdir=LR;\n  node [shape=box, fontname=\"Helvetica\"];\n");
+            let mut s = String::from(
+                "digraph okf {\n  rankdir=LR;\n  node [shape=box, fontname=\"Helvetica\"];\n",
+            );
             for n in &g.nodes {
-                s.push_str(&format!("  {} [label={}];\n", q(&n.id), q(&format!("{}\\n({})", n.id, n.type_name))));
+                s.push_str(&format!(
+                    "  {} [label={}];\n",
+                    q(&n.id),
+                    q(&format!("{}\\n({})", n.id, n.type_name))
+                ));
             }
             for e in &g.edges {
-                let kinds: Vec<String> = e.kinds.iter().map(|k| serde_json::to_value(k).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()).collect();
-                s.push_str(&format!("  {} -> {} [label={}];\n", q(&e.from), q(&e.to), q(&kinds.join(","))));
+                let kinds: Vec<String> = e
+                    .kinds
+                    .iter()
+                    .map(|k| {
+                        serde_json::to_value(k)
+                            .ok()
+                            .and_then(|v| v.as_str().map(str::to_string))
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                s.push_str(&format!(
+                    "  {} -> {} [label={}];\n",
+                    q(&e.from),
+                    q(&e.to),
+                    q(&kinds.join(","))
+                ));
             }
             for e in &typed_edges {
-                if let (Some(f), Some(t), Some(r)) = (e["from"].as_str(), e["to"].as_str(), e["rel"].as_str()) {
-                    s.push_str(&format!("  {} -> {} [label={}, style=dashed];\n", q(f), q(t), q(r)));
+                if let (Some(f), Some(t), Some(r)) =
+                    (e["from"].as_str(), e["to"].as_str(), e["rel"].as_str())
+                {
+                    s.push_str(&format!(
+                        "  {} -> {} [label={}, style=dashed];\n",
+                        q(f),
+                        q(t),
+                        q(r)
+                    ));
                 }
             }
             s.push_str("}\n");
@@ -301,13 +435,19 @@ pub fn graph_cmd(bundle: &str, format: GraphFormat, typed: bool) -> CmdResult {
             let id = |s: &str| format!("n{:x}", fxhash(s));
             let mut s = String::from("flowchart LR\n");
             for n in &g.nodes {
-                s.push_str(&format!("  {}[\"{}\"]\n", id(&n.id), n.id.replace('"', "'")));
+                s.push_str(&format!(
+                    "  {}[\"{}\"]\n",
+                    id(&n.id),
+                    n.id.replace('"', "'")
+                ));
             }
             for e in &g.edges {
                 s.push_str(&format!("  {} --> {}\n", id(&e.from), id(&e.to)));
             }
             for e in &typed_edges {
-                if let (Some(f), Some(t), Some(r)) = (e["from"].as_str(), e["to"].as_str(), e["rel"].as_str()) {
+                if let (Some(f), Some(t), Some(r)) =
+                    (e["from"].as_str(), e["to"].as_str(), e["rel"].as_str())
+                {
                     s.push_str(&format!("  {} -. {} .-> {}\n", id(f), r, id(t)));
                 }
             }
@@ -321,5 +461,7 @@ fn q(s: &str) -> String {
 }
 
 fn fxhash(s: &str) -> u64 {
-    s.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
+    s.bytes().fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x100000001b3)
+    })
 }

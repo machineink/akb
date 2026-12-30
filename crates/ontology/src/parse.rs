@@ -58,7 +58,9 @@ impl OntologyFormat {
         match name.trim().to_ascii_lowercase().as_str() {
             "turtle" | "ttl" => Some(OntologyFormat::Turtle),
             "ntriples" | "n-triples" | "nt" => Some(OntologyFormat::NTriples),
-            "rdfxml" | "rdf-xml" | "rdf/xml" | "xml" | "rdf" | "owl" => Some(OntologyFormat::RdfXml),
+            "rdfxml" | "rdf-xml" | "rdf/xml" | "xml" | "rdf" | "owl" => {
+                Some(OntologyFormat::RdfXml)
+            }
             _ => None,
         }
     }
@@ -66,11 +68,21 @@ impl OntologyFormat {
     /// Detect the format from a file name and its text: `.ttl` and `.nt` by
     /// extension; otherwise RDF/XML when the text starts like XML, else Turtle.
     pub fn detect(path: &Path, text: &str) -> Self {
-        match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        match path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
             Some("ttl") | Some("turtle") => OntologyFormat::Turtle,
             Some("nt") => OntologyFormat::NTriples,
-            _ if text.trim_start_matches('\u{feff}').trim_start().starts_with('<')
-                && (text.contains("<?xml") || text.contains("rdf:RDF") || text.contains("<RDF")) =>
+            _ if text
+                .trim_start_matches('\u{feff}')
+                .trim_start()
+                .starts_with('<')
+                && (text.contains("<?xml")
+                    || text.contains("rdf:RDF")
+                    || text.contains("<RDF")) =>
             {
                 OntologyFormat::RdfXml
             }
@@ -92,7 +104,10 @@ pub fn parse_triples(text: &str, format: OntologyFormat) -> Result<Vec<Triple>> 
     RdfParser::from_format(format.rdf_format())
         .without_named_graphs()
         .for_slice(text.as_bytes())
-        .map(|q| q.map(|q| Triple::new(q.subject, q.predicate, q.object)).map_err(|e| OntologyError::Parse(e.to_string())))
+        .map(|q| {
+            q.map(|q| Triple::new(q.subject, q.predicate, q.object))
+                .map_err(|e| OntologyError::Parse(e.to_string()))
+        })
         .collect()
 }
 
@@ -184,11 +199,15 @@ pub struct OntologyInfo {
 impl OntologyInfo {
     /// Classes, sorted by IRI.
     pub fn classes(&self) -> impl Iterator<Item = &OntologyTerm> {
-        self.terms.values().filter(|t| t.kind == Some(TermKind::Class))
+        self.terms
+            .values()
+            .filter(|t| t.kind == Some(TermKind::Class))
     }
     /// Properties, sorted by IRI.
     pub fn properties(&self) -> impl Iterator<Item = &OntologyTerm> {
-        self.terms.values().filter(|t| t.kind == Some(TermKind::Property))
+        self.terms
+            .values()
+            .filter(|t| t.kind == Some(TermKind::Property))
     }
     /// The most frequent namespace among defined terms (ties: shortest, then alphabetical).
     pub fn detected_namespace(&self) -> Option<String> {
@@ -199,7 +218,14 @@ impl OntologyInfo {
                 *counts.entry(ns).or_default() += 1;
             }
         }
-        counts.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.len().cmp(&a.0.len())).then(b.0.cmp(a.0))).map(|(ns, _)| ns.to_string())
+        counts
+            .into_iter()
+            .max_by(|a, b| {
+                a.1.cmp(&b.1)
+                    .then(b.0.len().cmp(&a.0.len()))
+                    .then(b.0.cmp(a.0))
+            })
+            .map(|(ns, _)| ns.to_string())
     }
 }
 
@@ -220,7 +246,12 @@ fn literal_text(t: &Term) -> Option<(u8, String)> {
         Term::Literal(l) => {
             let prio = match l.language() {
                 None => 0,
-                Some(lang) if lang.eq_ignore_ascii_case("en") || lang.to_ascii_lowercase().starts_with("en-") => 0,
+                Some(lang)
+                    if lang.eq_ignore_ascii_case("en")
+                        || lang.to_ascii_lowercase().starts_with("en-") =>
+                {
+                    0
+                }
                 Some(_) => 1,
             };
             Some((prio, l.value().to_string()))
@@ -262,7 +293,9 @@ pub fn parse_ontology(text: &str, format: OntologyFormat) -> Result<OntologyInfo
     let mut raw: BTreeMap<String, Raw> = BTreeMap::new();
     let mut order: Vec<String> = Vec::new();
     for t in &triples {
-        let NamedOrBlankNode::NamedNode(s) = &t.subject else { continue };
+        let NamedOrBlankNode::NamedNode(s) = &t.subject else {
+            continue;
+        };
         let s = s.as_str().to_string();
         if !raw.contains_key(&s) {
             order.push(s.clone());
@@ -277,16 +310,24 @@ pub fn parse_ontology(text: &str, format: OntologyFormat) -> Result<OntologyInfo
         let (ns, local) = p.split_at(namespace_of(p).len());
         match (ns, local) {
             (RDF, "type") => r.types.extend(obj_iri),
-            (RDFS, "label") | (SKOS, "prefLabel") => text.into_iter().for_each(|l| push_sorted(&mut r.labels, l)),
-            (SKOS, "definition") => text.into_iter().for_each(|l| push_sorted(&mut r.comments, l)),
+            (RDFS, "label") | (SKOS, "prefLabel") => {
+                text.into_iter().for_each(|l| push_sorted(&mut r.labels, l))
+            }
+            (SKOS, "definition") => text
+                .into_iter()
+                .for_each(|l| push_sorted(&mut r.comments, l)),
             (RDFS, "comment") | (DCTERMS, "description") => {
                 if let Some(l) = text {
                     push_sorted(&mut r.comments, l.clone());
                     push_sorted(&mut r.descriptions, l);
                 }
             }
-            (DC11, "description") => text.into_iter().for_each(|l| push_sorted(&mut r.descriptions, l)),
-            (DCTERMS, "title") | (DC11, "title") => text.into_iter().for_each(|l| push_sorted(&mut r.titles, l)),
+            (DC11, "description") => text
+                .into_iter()
+                .for_each(|l| push_sorted(&mut r.descriptions, l)),
+            (DCTERMS, "title") | (DC11, "title") => {
+                text.into_iter().for_each(|l| push_sorted(&mut r.titles, l))
+            }
             (RDFS, "subClassOf") | (RDFS, "subPropertyOf") | (SKOS, "broader") => {
                 if let Some(o) = obj_iri
                     && !r.parents.contains(&o)
@@ -294,7 +335,9 @@ pub fn parse_ontology(text: &str, format: OntologyFormat) -> Result<OntologyInfo
                     r.parents.push(o);
                 }
             }
-            (OWL, "deprecated") => r.deprecated |= text.is_some_and(|(_, v)| matches!(v.trim(), "true" | "1")),
+            (OWL, "deprecated") => {
+                r.deprecated |= text.is_some_and(|(_, v)| matches!(v.trim(), "true" | "1"))
+            }
             (RDFS, "domain") => r.domain.extend(obj_iri),
             (RDFS, "range") => r.range.extend(obj_iri),
             (OWL, "versionInfo") => {
@@ -313,7 +356,10 @@ pub fn parse_ontology(text: &str, format: OntologyFormat) -> Result<OntologyInfo
 
     let mut info = OntologyInfo::default();
     let owl_ontology = format!("{OWL}Ontology");
-    if let Some(iri) = order.iter().find(|s| raw.get(*s).is_some_and(|r| r.types.contains(&owl_ontology))) {
+    if let Some(iri) = order
+        .iter()
+        .find(|s| raw.get(*s).is_some_and(|r| r.types.contains(&owl_ontology)))
+    {
         info.ontology_iri = Some(iri.clone());
     }
     for (iri, r) in raw {
@@ -336,7 +382,11 @@ pub fn parse_ontology(text: &str, format: OntologyFormat) -> Result<OntologyInfo
         if kind.is_none() {
             continue;
         }
-        let declared_as = r.types.into_iter().filter(|t| class_type(t) || property_type(t)).collect();
+        let declared_as = r
+            .types
+            .into_iter()
+            .filter(|t| class_type(t) || property_type(t))
+            .collect();
         info.terms.insert(
             iri.clone(),
             OntologyTerm {
@@ -380,8 +430,14 @@ ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:B .
         let b = &info.terms["http://ex.org/o#B"];
         assert!(b.deprecated);
         assert_eq!(b.parents, vec!["http://ex.org/o#A"]);
-        assert_eq!(info.terms["http://ex.org/o#p"].domain, vec!["http://ex.org/o#A"]);
-        assert_eq!(info.detected_namespace().as_deref(), Some("http://ex.org/o#"));
+        assert_eq!(
+            info.terms["http://ex.org/o#p"].domain,
+            vec!["http://ex.org/o#A"]
+        );
+        assert_eq!(
+            info.detected_namespace().as_deref(),
+            Some("http://ex.org/o#")
+        );
     }
 
     #[test]
@@ -390,7 +446,10 @@ ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:B .
 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:owl="http://www.w3.org/2002/07/owl#">
   <owl:Class rdf:about="http://ex.org/x#Thing"><rdfs:label>Thing</rdfs:label></owl:Class>
 </rdf:RDF>"#;
-        assert_eq!(OntologyFormat::detect(Path::new("x.owl"), xml), OntologyFormat::RdfXml);
+        assert_eq!(
+            OntologyFormat::detect(Path::new("x.owl"), xml),
+            OntologyFormat::RdfXml
+        );
         let info = parse_ontology(xml, OntologyFormat::RdfXml).expect("parse");
         assert_eq!(info.terms["http://ex.org/x#Thing"].label(), Some("Thing"));
         assert!(parse_ontology("not turtle", OntologyFormat::Turtle).is_err());

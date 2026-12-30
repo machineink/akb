@@ -32,7 +32,14 @@ pub fn text(s: &str) -> CmdResult {
 pub fn fail(e: &OkfError) -> i32 {
     let env: Value = e.envelope();
     println!("{}", serde_json::to_string_pretty(&env).unwrap_or_default());
-    eprintln!("error[{}]: {}", serde_json::to_value(e.kind).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(), e.message);
+    eprintln!(
+        "error[{}]: {}",
+        serde_json::to_value(e.kind)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default(),
+        e.message
+    );
     if let Some(h) = &e.hint {
         eprintln!("hint: {h}");
     }

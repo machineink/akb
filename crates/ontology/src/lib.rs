@@ -31,8 +31,9 @@ pub use coverage::{CoverageReport, MappingStatus, OverrideCoverage, TypeCoverage
 pub use diff::{HierarchyChange, OntologyDiff, Relabel, diff};
 pub use export::{enrich_projection, ontology_triples};
 pub use manager::{
-    CLASS_OVERRIDE_KEY, CONFIG_PATH, Candidate, Mapping, ONTOLOGIES_DIR, OntologyConfig, OntologyDetails, OntologyEntry,
-    OntologyManager, OntologySummary, RemoveOutcome, TermSummary, TypeSuggestions,
+    CLASS_OVERRIDE_KEY, CONFIG_PATH, Candidate, Mapping, ONTOLOGIES_DIR, OntologyConfig,
+    OntologyDetails, OntologyEntry, OntologyManager, OntologySummary, RemoveOutcome, TermSummary,
+    TypeSuggestions,
 };
 pub use parse::{OntologyFormat, OntologyInfo, OntologyTerm, TermKind, parse_ontology};
 
@@ -54,7 +55,9 @@ pub enum OntologyError {
     #[error("ontology parse error: {0}")]
     Parse(String),
     /// The import source is neither a file nor a built-in ontology.
-    #[error("no file or built-in ontology named `{0}` (built-ins: skos, dcterms, dcat, prov, schema, okf, aixf)")]
+    #[error(
+        "no file or built-in ontology named `{0}` (built-ins: skos, dcterms, dcat, prov, schema, okf, aixf)"
+    )]
     SourceNotFound(String),
     /// A prefix is not a valid Turtle prefix name.
     #[error("invalid prefix `{0}`: use a letter followed by letters, digits, `_` or `-`")]

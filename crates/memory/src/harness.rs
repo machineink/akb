@@ -5,10 +5,17 @@
 //! injects `okf memory context` into the conversation. Nothing is written;
 //! the caller decides where the snippets go.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// Harnesses with known configuration shapes.
-pub const HARNESSES: [&str; 6] = ["claude-code", "codex", "cursor", "gemini-cli", "pi", "generic"];
+pub const HARNESSES: [&str; 6] = [
+    "claude-code",
+    "codex",
+    "cursor",
+    "gemini-cli",
+    "pi",
+    "generic",
+];
 
 /// Curation policy to paste into an agent's instructions (after AI-XF CURATOR.md, non-normative).
 pub const AGENT_INSTRUCTIONS: &str = "\
@@ -24,7 +31,8 @@ You have a persistent memory stored as an OKF knowledge bundle (tools memory_* a
 /// Configuration snippets for one harness.
 pub fn install(harness: &str, bundle: &str) -> Option<Value> {
     let args = json!(["mcp", "--memory", bundle, "--bundle", bundle]);
-    let server = json!({"command": "okf", "args": args, "env": {"OKF_ACTOR": format!("{harness}/agent")}});
+    let server =
+        json!({"command": "okf", "args": args, "env": {"OKF_ACTOR": format!("{harness}/agent")}});
     let context_cmd = format!("okf memory context {} --raw", shell_quote(bundle));
     let v = match harness {
         "claude-code" => json!({
@@ -80,7 +88,13 @@ pub fn install(harness: &str, bundle: &str) -> Option<Value> {
 }
 
 fn shell_quote(s: &str) -> String {
-    if s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-~".contains(c)) { s.to_string() } else { format!("'{}'", s.replace('\'', "'\\''")) }
+    if s.chars()
+        .all(|c| c.is_ascii_alphanumeric() || "/._-~".contains(c))
+    {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
 }
 
 fn toml_str(s: &str) -> String {
@@ -95,7 +109,12 @@ mod tests {
     fn every_harness_has_config() {
         for h in HARNESSES {
             let v = install(h, "/tmp/mem").unwrap();
-            assert!(v["session_start_command"].as_str().unwrap().contains("okf memory context"));
+            assert!(
+                v["session_start_command"]
+                    .as_str()
+                    .unwrap()
+                    .contains("okf memory context")
+            );
         }
         assert!(install("nope", "x").is_none());
     }

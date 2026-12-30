@@ -34,11 +34,17 @@ pub struct InputFile {
 impl InputFile {
     /// A file with text contents.
     pub fn text(path: impl Into<String>, text: impl Into<String>) -> Self {
-        Self { path: path.into(), contents: Some(text.into().into_bytes()) }
+        Self {
+            path: path.into(),
+            contents: Some(text.into().into_bytes()),
+        }
     }
     /// An asset whose contents are not needed.
     pub fn asset(path: impl Into<String>) -> Self {
-        Self { path: path.into(), contents: None }
+        Self {
+            path: path.into(),
+            contents: None,
+        }
     }
 }
 
@@ -73,20 +79,25 @@ pub fn split_frontmatter(text: &str) -> Split {
         return Split::NoFrontmatter;
     };
     let mut offset = 0usize;
-    let mut line_no = 2usize;
-    for line in rest.split_inclusive('\n') {
+    for (line_no, line) in (2usize..).zip(rest.split_inclusive('\n')) {
         if line.trim_end_matches(['\n', '\r']) == "---" {
             let front = rest[..offset].replace("\r\n", "\n");
             let mut body = &rest[offset + line.len()..];
             let mut body_line = line_no + 1;
-            if let Some(b) = body.strip_prefix("\r\n").or_else(|| body.strip_prefix('\n')) {
+            if let Some(b) = body
+                .strip_prefix("\r\n")
+                .or_else(|| body.strip_prefix('\n'))
+            {
                 body = b;
                 body_line += 1;
             }
-            return Split::Parts { front, body: body.to_string(), body_line };
+            return Split::Parts {
+                front,
+                body: body.to_string(),
+                body_line,
+            };
         }
         offset += line.len();
-        line_no += 1;
     }
     Split::Unclosed
 }
@@ -113,7 +124,9 @@ pub struct Concept {
 impl Concept {
     /// Display title: `title`, else the file stem (OKF §4.1).
     pub fn display_title(&self) -> String {
-        self.frontmatter.title().unwrap_or_else(|| self.id.rsplit('/').next().unwrap_or(&self.id).to_string())
+        self.frontmatter
+            .title()
+            .unwrap_or_else(|| self.id.rsplit('/').next().unwrap_or(&self.id).to_string())
     }
     /// `type`.
     pub fn type_name(&self) -> String {
@@ -357,12 +370,20 @@ fn is_hidden(path: &str) -> bool {
 
 impl Bundle {
     /// Build a bundle from in-memory files. Hidden paths are ignored (§3.2 rule 4).
-    pub fn from_files(root: impl Into<String>, files: impl IntoIterator<Item = InputFile>) -> Bundle {
+    #[allow(clippy::field_reassign_with_default)] // private index fields rule out a struct literal
+    pub fn from_files(
+        root: impl Into<String>,
+        files: impl IntoIterator<Item = InputFile>,
+    ) -> Bundle {
         let mut b = Bundle::default();
         b.root = root.into();
         b.dirs.insert(String::new());
         for f in files {
-            let path = f.path.trim_start_matches("./").trim_start_matches('/').replace('\\', "/");
+            let path = f
+                .path
+                .trim_start_matches("./")
+                .trim_start_matches('/')
+                .replace('\\', "/");
             if path.is_empty() || is_hidden(&path) {
                 continue;
             }
@@ -377,7 +398,12 @@ impl Bundle {
         b
     }
 
-    pub(crate) fn add_file(&mut self, path: &str, contents: Option<&[u8]>, abs_path: Option<String>) {
+    pub(crate) fn add_file(
+        &mut self,
+        path: &str,
+        contents: Option<&[u8]>,
+        abs_path: Option<String>,
+    ) {
         b_add(self, path, contents, abs_path);
     }
 
@@ -385,7 +411,12 @@ impl Bundle {
         self.concepts.sort_by(|a, b| a.id.cmp(&b.id));
         self.reserved.sort_by(|a, b| a.path.cmp(&b.path));
         self.non_concepts.sort_by(|a, b| a.path.cmp(&b.path));
-        self.by_id = self.concepts.iter().enumerate().map(|(i, c)| (c.id.clone(), i)).collect();
+        self.by_id = self
+            .concepts
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.id.clone(), i))
+            .collect();
         self.md_paths.clear();
         for c in &self.concepts {
             self.md_paths.insert(c.path.clone(), PathClass::Concept);
@@ -436,7 +467,9 @@ impl Bundle {
 
     /// Reserved file by path or ID (`sub/index`).
     pub fn reserved_file(&self, path_or_id: &str) -> Option<&ReservedFile> {
-        self.reserved.iter().find(|r| r.path == path_or_id || r.id == path_or_id)
+        self.reserved
+            .iter()
+            .find(|r| r.path == path_or_id || r.id == path_or_id)
     }
 
     /// Declared version, if any.
@@ -446,7 +479,9 @@ impl Bundle {
 
     /// The spec generation to apply: the declared version, else the latest.
     pub fn spec_version(&self) -> SpecVersion {
-        self.declared_version().and_then(SpecVersion::parse).unwrap_or(SpecVersion::V03)
+        self.declared_version()
+            .and_then(SpecVersion::parse)
+            .unwrap_or(SpecVersion::V03)
     }
 
     /// v0.2-or-earlier compatibility fallbacks apply: declared ≤ 0.2 or undeclared (§12.1).
@@ -460,7 +495,9 @@ impl Bundle {
     /// Classify a normalised bundle-relative path.
     pub fn classify(&self, path: &str) -> TargetKind {
         match self.md_paths.get(path) {
-            Some(PathClass::Concept) => TargetKind::Concept { id: paths::concept_id(path) },
+            Some(PathClass::Concept) => TargetKind::Concept {
+                id: paths::concept_id(path),
+            },
             Some(PathClass::Reserved) => TargetKind::Reserved,
             Some(PathClass::NonConcept) => TargetKind::NonConcept,
             None if self.assets.contains(path) => TargetKind::Asset,
@@ -471,7 +508,10 @@ impl Bundle {
 
     /// Existing path that differs from `path` only by case.
     pub fn case_variant(&self, path: &str) -> Option<&str> {
-        self.lower_paths.get(&path.to_lowercase()).map(String::as_str).filter(|p| *p != path)
+        self.lower_paths
+            .get(&path.to_lowercase())
+            .map(String::as_str)
+            .filter(|p| *p != path)
     }
 
     /// Resolve a body link (`path_field = false`) or path field (`true`) written in `from_file`.
@@ -482,32 +522,59 @@ impl Bundle {
     pub fn resolve_ref(&self, from_file: &str, target: &str, path_field: bool) -> Resolution {
         let resolved = paths::resolve(from_file, target);
         let Resolved::InBundle { path, rooted, .. } = &resolved else {
-            return Resolution { resolved, target: TargetKind::Missing, via: ResolvedVia::Direct };
+            return Resolution {
+                resolved,
+                target: TargetKind::Missing,
+                via: ResolvedVia::Direct,
+            };
         };
         let direct = self.classify(path);
         if direct != TargetKind::Missing {
-            return Resolution { target: direct, resolved, via: ResolvedVia::Direct };
+            return Resolution {
+                target: direct,
+                resolved,
+                via: ResolvedVia::Direct,
+            };
         }
         if !path_field && !path.ends_with(".md") {
             let with_md = format!("{path}.md");
             if let k @ TargetKind::Concept { .. } = self.classify(&with_md) {
-                return Resolution { target: k, resolved, via: ResolvedVia::AddedMd };
+                return Resolution {
+                    target: k,
+                    resolved,
+                    via: ResolvedVia::AddedMd,
+                };
             }
         }
-        if path_field && !rooted && self.legacy_fallbacks() {
-            if let Resolved::InBundle { path: rp, .. } = paths::resolve_from_root(target) {
-                let k = self.classify(&rp);
-                if k != TargetKind::Missing {
-                    return Resolution { target: k, resolved, via: ResolvedVia::RootFallback };
-                }
+        if path_field
+            && !rooted
+            && self.legacy_fallbacks()
+            && let Resolved::InBundle { path: rp, .. } = paths::resolve_from_root(target)
+        {
+            let k = self.classify(&rp);
+            if k != TargetKind::Missing {
+                return Resolution {
+                    target: k,
+                    resolved,
+                    via: ResolvedVia::RootFallback,
+                };
             }
         }
-        Resolution { resolved, target: TargetKind::Missing, via: ResolvedVia::Direct }
+        Resolution {
+            resolved,
+            target: TargetKind::Missing,
+            via: ResolvedVia::Direct,
+        }
     }
 
     /// Concepts whose `type` equals `type_name` (case-insensitive).
-    pub fn concepts_of_type<'a>(&'a self, type_name: &'a str) -> impl Iterator<Item = &'a Concept> + 'a {
-        self.concepts.iter().filter(move |c| c.type_name().eq_ignore_ascii_case(type_name))
+    pub fn concepts_of_type<'a>(
+        &'a self,
+        type_name: &'a str,
+    ) -> impl Iterator<Item = &'a Concept> + 'a {
+        self.concepts
+            .iter()
+            .filter(move |c| c.type_name().eq_ignore_ascii_case(type_name))
     }
 }
 
@@ -518,16 +585,30 @@ fn b_add(b: &mut Bundle, path: &str, contents: Option<&[u8]>, abs_path: Option<S
     }
     let name = file_name(path);
     let Some(bytes) = contents else {
-        b.non_concepts.push(NonConcept { path: path.into(), reason: NotConceptReason::NotUtf8, frontmatter: None, body: String::new() });
+        b.non_concepts.push(NonConcept {
+            path: path.into(),
+            reason: NotConceptReason::NotUtf8,
+            frontmatter: None,
+            body: String::new(),
+        });
         return;
     };
     let Ok(text) = std::str::from_utf8(bytes) else {
-        b.non_concepts.push(NonConcept { path: path.into(), reason: NotConceptReason::NotUtf8, frontmatter: None, body: String::new() });
+        b.non_concepts.push(NonConcept {
+            path: path.into(),
+            reason: NotConceptReason::NotUtf8,
+            frontmatter: None,
+            body: String::new(),
+        });
         return;
     };
     let reserved = RESERVED.iter().find(|r| name.eq_ignore_ascii_case(r));
     if let Some(r) = reserved {
-        let kind = if *r == "index.md" { ReservedKind::Index } else { ReservedKind::Log };
+        let kind = if *r == "index.md" {
+            ReservedKind::Index
+        } else {
+            ReservedKind::Log
+        };
         let mut rf = ReservedFile {
             kind,
             path: path.into(),
@@ -543,9 +624,17 @@ fn b_add(b: &mut Bundle, path: &str, contents: Option<&[u8]>, abs_path: Option<S
         match split_frontmatter(text) {
             Split::NoFrontmatter => {}
             Split::Unclosed => {
-                rf.front_error = Some(YamlError { message: "frontmatter block not closed: missing closing ---".into(), line: 1, column: 1 })
+                rf.front_error = Some(YamlError {
+                    message: "frontmatter block not closed: missing closing ---".into(),
+                    line: 1,
+                    column: 1,
+                })
             }
-            Split::Parts { front, body, body_line } => {
+            Split::Parts {
+                front,
+                body,
+                body_line,
+            } => {
                 rf.body = body;
                 rf.body_line = body_line;
                 match yaml::parse_mapping(&front) {
@@ -568,18 +657,37 @@ fn b_add(b: &mut Bundle, path: &str, contents: Option<&[u8]>, abs_path: Option<S
             frontmatter: None,
             body: text.into(),
         }),
-        Split::Unclosed => b.non_concepts.push(NonConcept { path: path.into(), reason: NotConceptReason::Unclosed, frontmatter: None, body: text.into() }),
-        Split::Parts { front, body, body_line } => match yaml::parse_mapping(&front) {
+        Split::Unclosed => b.non_concepts.push(NonConcept {
+            path: path.into(),
+            reason: NotConceptReason::Unclosed,
+            frontmatter: None,
+            body: text.into(),
+        }),
+        Split::Parts {
+            front,
+            body,
+            body_line,
+        } => match yaml::parse_mapping(&front) {
             Err(e) => b.non_concepts.push(NonConcept {
                 path: path.into(),
-                reason: NotConceptReason::InvalidYaml { error: YamlErrorInfo { message: e.message, line: e.line + 1 } },
+                reason: NotConceptReason::InvalidYaml {
+                    error: YamlErrorInfo {
+                        message: e.message,
+                        line: e.line + 1,
+                    },
+                },
                 frontmatter: None,
                 body,
             }),
             Ok((map, doc)) => {
                 let fm = make_fm(map, doc);
                 if fm.type_name().is_none_or(|t| t.is_empty()) {
-                    b.non_concepts.push(NonConcept { path: path.into(), reason: NotConceptReason::NoType, frontmatter: Some(fm), body });
+                    b.non_concepts.push(NonConcept {
+                        path: path.into(),
+                        reason: NotConceptReason::NoType,
+                        frontmatter: Some(fm),
+                        body,
+                    });
                 } else {
                     b.concepts.push(Concept {
                         id: paths::concept_id(path),
@@ -615,7 +723,12 @@ pub fn parse_concept(path: &str, text: &str) -> Result<Concept, NotConceptReason
     if let Some(c) = b.concepts.into_iter().next() {
         return Ok(c);
     }
-    Err(b.non_concepts.into_iter().next().map(|n| n.reason).unwrap_or(NotConceptReason::NoFrontmatter))
+    Err(b
+        .non_concepts
+        .into_iter()
+        .next()
+        .map(|n| n.reason)
+        .unwrap_or(NotConceptReason::NoFrontmatter))
 }
 
 #[cfg(test)]
@@ -626,8 +739,14 @@ mod tests {
         Bundle::from_files(
             "mem",
             [
-                InputFile::text("index.md", "---\nokf_version: \"0.3\"\ntitle: T\n---\n\n# Index\n"),
-                InputFile::text("tables/orders.md", "---\ntype: Table\ntitle: Orders\n---\n\nSee [c](customers.md).\n"),
+                InputFile::text(
+                    "index.md",
+                    "---\nokf_version: \"0.3\"\ntitle: T\n---\n\n# Index\n",
+                ),
+                InputFile::text(
+                    "tables/orders.md",
+                    "---\ntype: Table\ntitle: Orders\n---\n\nSee [c](customers.md).\n",
+                ),
                 InputFile::text("tables/customers.md", "---\ntype: Table\n---\nbody\n"),
                 InputFile::text("README.md", "# Readme\n"),
                 InputFile::text("notype.md", "---\ntitle: x\n---\n"),
@@ -641,7 +760,10 @@ mod tests {
     #[test]
     fn discovery() {
         let b = sample();
-        assert_eq!(b.concepts.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec!["tables/customers", "tables/orders"]);
+        assert_eq!(
+            b.concepts.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            vec!["tables/customers", "tables/orders"]
+        );
         assert_eq!(b.non_concepts.len(), 3);
         assert_eq!(b.metadata.okf_version.as_deref(), Some("0.3"));
         assert_eq!(b.spec_version(), SpecVersion::V03);
@@ -660,12 +782,25 @@ mod tests {
         let r = b.resolve_ref("tables/orders.md", "customers.md", false);
         assert_eq!(r.concept_id(), Some("tables/customers"));
         let r = b.resolve_ref("tables/orders.md", "/tables/customers", false);
-        assert_eq!((r.concept_id(), r.via), (Some("tables/customers"), ResolvedVia::AddedMd));
+        assert_eq!(
+            (r.concept_id(), r.via),
+            (Some("tables/customers"), ResolvedVia::AddedMd)
+        );
         assert!(b.resolve_ref("index.md", "missing.md", false).is_broken());
-        assert_eq!(b.resolve_ref("index.md", "attesters/", false).target, TargetKind::Directory);
-        assert_eq!(b.resolve_ref("tables/orders.md", "../attesters/check.py", true).target, TargetKind::Asset);
+        assert_eq!(
+            b.resolve_ref("index.md", "attesters/", false).target,
+            TargetKind::Directory
+        );
+        assert_eq!(
+            b.resolve_ref("tables/orders.md", "../attesters/check.py", true)
+                .target,
+            TargetKind::Asset
+        );
         // v0.3 bundle: no root fallback for bare path fields.
-        assert!(b.resolve_ref("tables/orders.md", "attesters/check.py", true).is_broken());
+        assert!(
+            b.resolve_ref("tables/orders.md", "attesters/check.py", true)
+                .is_broken()
+        );
     }
 
     #[test]
@@ -674,7 +809,11 @@ mod tests {
         assert_eq!(split_frontmatter("---\na: 1\n"), Split::Unclosed);
         assert_eq!(
             split_frontmatter("\u{feff}---\r\na: 1\r\n---\r\n\r\nbody"),
-            Split::Parts { front: "a: 1\n".into(), body: "body".into(), body_line: 5 }
+            Split::Parts {
+                front: "a: 1\n".into(),
+                body: "body".into(),
+                body_line: 5
+            }
         );
     }
 }

@@ -5,9 +5,12 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::bundle::{Bundle, Concept, NotConceptReason, ReservedFile, ReservedKind, Resolution, ResolvedVia, SpecVersion, TargetKind, KNOWN_VERSIONS};
+use crate::bundle::{
+    Bundle, Concept, KNOWN_VERSIONS, NotConceptReason, ReservedFile, ReservedKind, Resolution,
+    ResolvedVia, SpecVersion, TargetKind,
+};
 use crate::markdown::{self, BodyAnalysis, LinkKind};
-use crate::model::{timestamp_problem, ActorKind, FrontLink};
+use crate::model::{ActorKind, FrontLink, timestamp_problem};
 use crate::paths::{self, Resolved};
 use crate::rules::{self as r, Severity};
 use crate::time::Instant;
@@ -56,7 +59,15 @@ impl Report {
     }
 
     /// Add a finding with the rule's severity under `v`.
-    pub fn add(&mut self, v: SpecVersion, id: &str, path: &str, rule: &str, message: String, line: Option<usize>) {
+    pub fn add(
+        &mut self,
+        v: SpecVersion,
+        id: &str,
+        path: &str,
+        rule: &str,
+        message: String,
+        line: Option<usize>,
+    ) {
         let severity = r::severity(rule, v);
         match severity {
             Severity::Error => self.errors += 1,
@@ -64,7 +75,15 @@ impl Report {
             Severity::Info => self.infos += 1,
         }
         let suggestion = r::rule(rule).and_then(|d| d.suggestion).map(str::to_string);
-        self.findings.push(Finding { concept_id: id.into(), path: path.into(), rule: rule.into(), severity, message, line, suggestion });
+        self.findings.push(Finding {
+            concept_id: id.into(),
+            path: path.into(),
+            rule: rule.into(),
+            severity,
+            message,
+            line,
+            suggestion,
+        });
     }
 
     /// Merge findings from another report (e.g. an extension validator).
@@ -77,7 +96,13 @@ impl Report {
 
     /// Sort findings by path, line, rule for stable output.
     pub fn sort(&mut self) {
-        self.findings.sort_by(|a, b| (a.path.as_str(), a.line.unwrap_or(0), a.rule.as_str()).cmp(&(b.path.as_str(), b.line.unwrap_or(0), b.rule.as_str())));
+        self.findings.sort_by(|a, b| {
+            (a.path.as_str(), a.line.unwrap_or(0), a.rule.as_str()).cmp(&(
+                b.path.as_str(),
+                b.line.unwrap_or(0),
+                b.rule.as_str(),
+            ))
+        });
     }
 }
 
@@ -95,7 +120,11 @@ pub struct Options {
 impl Options {
     /// Options at `now`.
     pub fn at(now: Instant) -> Self {
-        Self { now, strict_citations: false, spec_version: None }
+        Self {
+            now,
+            strict_citations: false,
+            spec_version: None,
+        }
     }
 }
 
@@ -115,7 +144,15 @@ impl Ctx<'_> {
 /// Validate a bundle.
 pub fn validate(b: &Bundle, opts: Options) -> Report {
     let v = opts.spec_version.unwrap_or_else(|| b.spec_version());
-    let mut cx = Ctx { b, v, opts, report: Report { spec_version: Some(v), ..Default::default() } };
+    let mut cx = Ctx {
+        b,
+        v,
+        opts,
+        report: Report {
+            spec_version: Some(v),
+            ..Default::default()
+        },
+    };
     bundle_checks(&mut cx);
     for c in &b.concepts {
         let a = markdown::analyse(&c.body);
@@ -134,25 +171,69 @@ fn bundle_checks(cx: &mut Ctx<'_>) {
     for n in &b.non_concepts {
         let id = paths::concept_id(&n.path);
         match &n.reason {
-            NotConceptReason::NoFrontmatter => cx.add(&id, &n.path, r::BUNDLE_NOT_A_CONCEPT, format!("{} has no YAML frontmatter block, so it is not a concept (OKF §3.2)", n.path), Some(1)),
+            NotConceptReason::NoFrontmatter => cx.add(
+                &id,
+                &n.path,
+                r::BUNDLE_NOT_A_CONCEPT,
+                format!(
+                    "{} has no YAML frontmatter block, so it is not a concept (OKF §3.2)",
+                    n.path
+                ),
+                Some(1),
+            ),
             NotConceptReason::NoType => {
-                let line = n.frontmatter.as_ref().and_then(|f| f.line_of("type")).or(Some(1));
+                let line = n
+                    .frontmatter
+                    .as_ref()
+                    .and_then(|f| f.line_of("type"))
+                    .or(Some(1));
                 cx.add(&id, &n.path, r::FM_TYPE_REQUIRED, "frontmatter: 'type' is required; without it the file is not a concept (OKF §3.2, §4.1)".into(), line);
                 if let Some(fm) = &n.frontmatter {
                     yaml_notes(cx, &id, &n.path, fm);
                 }
             }
-            NotConceptReason::Unclosed => cx.add(&id, &n.path, r::FM_UNCLOSED, "frontmatter block not closed: missing closing ---".into(), Some(1)),
-            NotConceptReason::InvalidYaml { error } => cx.add(&id, &n.path, r::FM_INVALID, format!("frontmatter does not parse: {}", error.message), Some(error.line)),
-            NotConceptReason::NotUtf8 => cx.add(&id, &n.path, r::BUNDLE_NOT_UTF8, format!("{} is not valid UTF-8", n.path), None),
+            NotConceptReason::Unclosed => cx.add(
+                &id,
+                &n.path,
+                r::FM_UNCLOSED,
+                "frontmatter block not closed: missing closing ---".into(),
+                Some(1),
+            ),
+            NotConceptReason::InvalidYaml { error } => cx.add(
+                &id,
+                &n.path,
+                r::FM_INVALID,
+                format!("frontmatter does not parse: {}", error.message),
+                Some(error.line),
+            ),
+            NotConceptReason::NotUtf8 => cx.add(
+                &id,
+                &n.path,
+                r::BUNDLE_NOT_UTF8,
+                format!("{} is not valid UTF-8", n.path),
+                None,
+            ),
         }
     }
     for s in &b.skipped {
         if s.reason == "symlink-outside-root" {
-            cx.add(&paths::concept_id(&s.path), &s.path, r::BUNDLE_SYMLINK_OUTSIDE, format!("{} is a symbolic link out of the bundle root and was not followed", s.path), None);
+            cx.add(
+                &paths::concept_id(&s.path),
+                &s.path,
+                r::BUNDLE_SYMLINK_OUTSIDE,
+                format!(
+                    "{} is a symbolic link out of the bundle root and was not followed",
+                    s.path
+                ),
+                None,
+            );
         }
     }
-    if b.reserved_file("index.md").and_then(|r| r.frontmatter.as_ref()).is_none_or(|f| !f.raw.contains_key("okf_version")) && cx.v == SpecVersion::V03 {
+    if b.reserved_file("index.md")
+        .and_then(|r| r.frontmatter.as_ref())
+        .is_none_or(|f| !f.raw.contains_key("okf_version"))
+        && cx.v == SpecVersion::V03
+    {
         cx.add("index", "index.md", r::RESERVED_OKF_VERSION_MISSING, "bundle does not declare okf_version in a root index.md; v0.2 compatibility fallbacks apply (OKF §8.1, §12.1)".into(), None);
     }
 }
@@ -175,10 +256,22 @@ fn concept_checks(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
 
     // §4.1 recommended fields.
     if fm.title().is_none() {
-        cx.add(id, path, r::FM_TITLE_RECOMMENDED, "frontmatter: 'title' is recommended".into(), None);
+        cx.add(
+            id,
+            path,
+            r::FM_TITLE_RECOMMENDED,
+            "frontmatter: 'title' is recommended".into(),
+            None,
+        );
     }
     if fm.description().is_none() {
-        cx.add(id, path, r::FM_DESCRIPTION_RECOMMENDED, "frontmatter: 'description' is recommended".into(), None);
+        cx.add(
+            id,
+            path,
+            r::FM_DESCRIPTION_RECOMMENDED,
+            "frontmatter: 'description' is recommended".into(),
+            None,
+        );
     }
     match fm.get("tags") {
         Some(Value::String(s)) if s.contains(',') => cx.add(id, path, r::FM_TAGS_COMMA, format!("frontmatter: 'tags' is the single tag {s:?}; write a YAML list to give several tags (OKF §11.2)"), line("tags")),
@@ -186,7 +279,13 @@ fn concept_checks(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
         _ => {}
     }
     if fm.tags().is_empty() {
-        cx.add(id, path, r::FM_TAGS_RECOMMENDED, "frontmatter: 'tags' is recommended (empty or missing)".into(), None);
+        cx.add(
+            id,
+            path,
+            r::FM_TAGS_RECOMMENDED,
+            "frontmatter: 'tags' is recommended (empty or missing)".into(),
+            None,
+        );
     }
     for key in ["generated", "usage_window", "executor", "attester"] {
         if let Some(v) = fm.get(key)
@@ -194,13 +293,27 @@ fn concept_checks(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
             && !v.is_object()
             && !(matches!(key, "executor" | "attester") && v.is_string())
         {
-            cx.add(id, path, r::FM_SHAPE, format!("frontmatter: '{key}' should be a mapping; the value is ignored (OKF §11.2)"), line(key));
+            cx.add(
+                id,
+                path,
+                r::FM_SHAPE,
+                format!(
+                    "frontmatter: '{key}' should be a mapping; the value is ignored (OKF §11.2)"
+                ),
+                line(key),
+            );
         }
     }
 
     // §4.2 body.
     if c.body.trim().is_empty() {
-        cx.add(id, path, r::BODY_EMPTY, "body is empty - structural markdown is recommended (OKF §4.2)".into(), None);
+        cx.add(
+            id,
+            path,
+            r::BODY_EMPTY,
+            "body is empty - structural markdown is recommended (OKF §4.2)".into(),
+            None,
+        );
     }
 
     lifecycle(cx, c);
@@ -228,7 +341,13 @@ fn lifecycle(cx: &mut Ctx<'_>, c: &Concept) {
                 cx.add(id, path, r::LIFECYCLE_STALE_AFTER_INVALID, format!("frontmatter: 'stale_after' {s:?} is not valid ({why}); it is never fresh (OKF §5.5)"), fm.line_of("stale_after"));
             }
             Ok((t, _)) if cx.opts.now >= t => {
-                cx.add(id, path, r::LIFECYCLE_STALE, format!("concept is stale: now >= stale_after ({s}) (OKF §5.5)"), fm.line_of("stale_after"));
+                cx.add(
+                    id,
+                    path,
+                    r::LIFECYCLE_STALE,
+                    format!("concept is stale: now >= stale_after ({s}) (OKF §5.5)"),
+                    fm.line_of("stale_after"),
+                );
             }
             Ok(_) => {}
         }
@@ -239,7 +358,15 @@ fn lifecycle(cx: &mut Ctx<'_>, c: &Concept) {
         }
         let res = cx.b.resolve_ref(path, &sb, true);
         if res.concept_id().is_none() && !matches!(res.resolved, Resolved::External { .. }) {
-            cx.add(id, path, r::LIFECYCLE_SUPERSEDED_BROKEN, format!("frontmatter: 'superseded_by' ({sb}) does not resolve to a concept (OKF §5.4)"), fm.line_of("superseded_by"));
+            cx.add(
+                id,
+                path,
+                r::LIFECYCLE_SUPERSEDED_BROKEN,
+                format!(
+                    "frontmatter: 'superseded_by' ({sb}) does not resolve to a concept (OKF §5.4)"
+                ),
+                fm.line_of("superseded_by"),
+            );
         }
     }
 }
@@ -255,7 +382,13 @@ fn trust(cx: &mut Ctx<'_>, c: &Concept) {
     let (id, path) = (c.id.as_str(), c.path.as_str());
     if let Some(g) = fm.generated() {
         match &g.by {
-            None => cx.add(id, path, r::TRUST_GENERATED_BY_REQUIRED, "frontmatter: 'generated' requires 'by' (OKF §5.2)".into(), fm.line_of("generated")),
+            None => cx.add(
+                id,
+                path,
+                r::TRUST_GENERATED_BY_REQUIRED,
+                "frontmatter: 'generated' requires 'by' (OKF §5.2)".into(),
+                fm.line_of("generated"),
+            ),
             Some(by) => check_actor(cx, c, "generated.by", by),
         }
         match &g.at {
@@ -275,7 +408,16 @@ fn trust(cx: &mut Ctx<'_>, c: &Concept) {
         };
         check_actor(cx, c, &format!("verified[{}].by", v.index), by);
         if let Some(why) = timestamp_problem(at) {
-            cx.add(id, path, r::TRUST_VERIFIED_AT_INVALID, format!("frontmatter: 'verified[{}].at' {at:?} is not valid ({why}) (OKF §5.2)", v.index), fm.line_of("verified"));
+            cx.add(
+                id,
+                path,
+                r::TRUST_VERIFIED_AT_INVALID,
+                format!(
+                    "frontmatter: 'verified[{}].at' {at:?} is not valid ({why}) (OKF §5.2)",
+                    v.index
+                ),
+                fm.line_of("verified"),
+            );
         }
     }
     for i in fm.trust().superseded {
@@ -286,11 +428,24 @@ fn trust(cx: &mut Ctx<'_>, c: &Concept) {
 fn legacy(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
     let fm = &c.frontmatter;
     if let Some(ts) = fm.legacy_timestamp() {
-        cx.add(&c.id, &c.path, r::LEGACY_TIMESTAMP, "frontmatter: legacy 'timestamp' is superseded by 'generated.at' (OKF Appendix B)".into(), fm.line_of("timestamp"));
+        cx.add(
+            &c.id,
+            &c.path,
+            r::LEGACY_TIMESTAMP,
+            "frontmatter: legacy 'timestamp' is superseded by 'generated.at' (OKF Appendix B)"
+                .into(),
+            fm.line_of("timestamp"),
+        );
         if let Some(t) = Instant::parse_lenient(&ts)
             && t.secs > cx.opts.now.secs + 366 * 86_400
         {
-            cx.add(&c.id, &c.path, r::FM_TIMESTAMP_FUTURE, "frontmatter: 'timestamp' is more than a year in the future".into(), fm.line_of("timestamp"));
+            cx.add(
+                &c.id,
+                &c.path,
+                r::FM_TIMESTAMP_FUTURE,
+                "frontmatter: 'timestamp' is more than a year in the future".into(),
+                fm.line_of("timestamp"),
+            );
         }
     }
     if let Some(l) = markdown::citations_heading(a) {
@@ -307,7 +462,13 @@ fn sources(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
     for s in fm.sources() {
         let i = s.index;
         if s.malformed {
-            cx.add(id, path, r::SOURCES_MALFORMED, format!("frontmatter: 'sources[{i}]' is not a mapping and is ignored (OKF §11.2)"), sline);
+            cx.add(
+                id,
+                path,
+                r::SOURCES_MALFORMED,
+                format!("frontmatter: 'sources[{i}]' is not a mapping and is ignored (OKF §11.2)"),
+                sline,
+            );
             continue;
         }
         if s.withheld.is_some() {
@@ -327,7 +488,13 @@ fn sources(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
         if let Some(lm) = &s.last_modified
             && let Some(why) = timestamp_problem(lm)
         {
-            cx.add(id, path, r::SOURCES_LAST_MODIFIED_INVALID, format!("frontmatter: 'sources[{i}].last_modified' {lm:?} is not valid ({why})"), sline);
+            cx.add(
+                id,
+                path,
+                r::SOURCES_LAST_MODIFIED_INVALID,
+                format!("frontmatter: 'sources[{i}].last_modified' {lm:?} is not valid ({why})"),
+                sline,
+            );
         }
         if let Some(author) = &s.author {
             check_actor(cx, c, &format!("sources[{i}].author"), author);
@@ -341,7 +508,12 @@ fn sources(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
     }
 
     let f = markdown::footnotes(&a.masked);
-    let line_of = |label: &str| f.lines.iter().find(|(l, _)| l == label).map(|(_, l)| c.body_line + l - 1);
+    let line_of = |label: &str| {
+        f.lines
+            .iter()
+            .find(|(l, _)| l == label)
+            .map(|(_, l)| c.body_line + l - 1)
+    };
     let defs: HashSet<&str> = f.defs.iter().map(String::as_str).collect();
     let refs: HashSet<&str> = f.refs.iter().map(String::as_str).collect();
     for l in &f.refs {
@@ -372,7 +544,14 @@ fn window(cx: &mut Ctx<'_>, c: &Concept, field: &str, w: &crate::model::UsageWin
         if let Some(v) = v
             && let Some(why) = timestamp_problem(v)
         {
-            cx.add(&c.id, &c.path, r::SOURCES_USAGE_WINDOW_INVALID, format!("frontmatter: '{field}.{k}' {v:?} is not valid ({why})"), c.frontmatter.line_of(field.split('[').next().unwrap_or(field)));
+            cx.add(
+                &c.id,
+                &c.path,
+                r::SOURCES_USAGE_WINDOW_INVALID,
+                format!("frontmatter: '{field}.{k}' {v:?} is not valid ({why})"),
+                c.frontmatter
+                    .line_of(field.split('[').next().unwrap_or(field)),
+            );
         }
     }
 }
@@ -385,10 +564,24 @@ fn links(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
         }
         let res = cx.b.resolve_ref(path, &l.target, false);
         let line = Some(c.body_line + l.line - 1);
-        report_link(cx, c, &res, &l.text, &l.target, line, l.kind == LinkKind::Image);
+        report_link(
+            cx,
+            c,
+            &res,
+            &l.text,
+            &l.target,
+            line,
+            l.kind == LinkKind::Image,
+        );
     }
     for (w, line) in markdown::wikilinks(&a.masked) {
-        cx.add(id, path, r::LINKS_WIKILINK, format!("body: [[{w}]] is not a link in OKF; write [text](path.md) (OKF §6.1)"), Some(c.body_line + line - 1));
+        cx.add(
+            id,
+            path,
+            r::LINKS_WIKILINK,
+            format!("body: [[{w}]] is not a link in OKF; write [text](path.md) (OKF §6.1)"),
+            Some(c.body_line + line - 1),
+        );
     }
     for fl in c.frontmatter.links() {
         // Only okfcli-style string targets are OKF links; typed AI-XF links are checked by the AI-XF validator.
@@ -400,17 +593,42 @@ fn links(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
     // Contract paths of Attested Computations are reported by `computation`.
     let is_ac = c.frontmatter.is_attested_computation();
     for (field, value) in c.frontmatter.path_fields() {
-        if field.starts_with("sources[") || field == "superseded_by" || field == "resource" || (is_ac && matches!(field.as_str(), "computation" | "executor.resource" | "attester.resource")) {
+        if field.starts_with("sources[")
+            || field == "superseded_by"
+            || field == "resource"
+            || (is_ac
+                && matches!(
+                    field.as_str(),
+                    "computation" | "executor.resource" | "attester.resource"
+                ))
+        {
             continue;
         }
         let res = cx.b.resolve_ref(path, &value, true);
         if res.is_broken() {
-            cx.add(id, path, r::COMPUTATION_PATH_MISSING, format!("'{field}' points at {value}, which does not exist in the bundle (OKF §6.2)"), c.frontmatter.line_of(field.split('.').next().unwrap_or(&field)));
+            cx.add(
+                id,
+                path,
+                r::COMPUTATION_PATH_MISSING,
+                format!(
+                    "'{field}' points at {value}, which does not exist in the bundle (OKF §6.2)"
+                ),
+                c.frontmatter
+                    .line_of(field.split('.').next().unwrap_or(&field)),
+            );
         }
     }
 }
 
-fn report_link(cx: &mut Ctx<'_>, c: &Concept, res: &Resolution, text: &str, target: &str, line: Option<usize>, image: bool) {
+fn report_link(
+    cx: &mut Ctx<'_>,
+    c: &Concept,
+    res: &Resolution,
+    text: &str,
+    target: &str,
+    line: Option<usize>,
+    image: bool,
+) {
     let (id, path) = (c.id.as_str(), c.path.as_str());
     match &res.resolved {
         Resolved::Outside => cx.add(id, path, r::LINKS_OUTSIDE, format!("link [{text}] -> {target} resolves outside the bundle root and is external (OKF §6)"), line),
@@ -439,11 +657,20 @@ fn computation(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
     let fm = &c.frontmatter;
     let (id, path) = (c.id.as_str(), c.path.as_str());
     if fm.runtime().is_none() {
-        cx.add(id, path, r::COMPUTATION_RUNTIME_REQUIRED, "frontmatter: 'runtime' is required for type Attested Computation (OKF §10.2)".into(), fm.line_of("type"));
+        cx.add(
+            id,
+            path,
+            r::COMPUTATION_RUNTIME_REQUIRED,
+            "frontmatter: 'runtime' is required for type Attested Computation (OKF §10.2)".into(),
+            fm.line_of("type"),
+        );
     }
     let section = markdown::computation_section(a);
     let allow_indented = cx.v == SpecVersion::V02 || cx.b.legacy_fallbacks();
-    let inline = section.as_ref().and_then(|s| s.computation(allow_indented)).is_some();
+    let inline = section
+        .as_ref()
+        .and_then(|s| s.computation(allow_indented))
+        .is_some();
     let has_file = fm.computation().is_some();
     match (inline, has_file) {
         (true, true) => cx.add(id, path, r::COMPUTATION_DUPLICATE, "computation is provided both inline (body Computation section) and via the 'computation' path; the path wins (OKF §10.3)".into(), fm.line_of("computation")),
@@ -457,10 +684,22 @@ fn computation(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
     }
     for (i, p) in fm.parameters().iter().enumerate() {
         if p.name.is_none() || p.type_name.is_none() {
-            cx.add(id, path, r::COMPUTATION_PARAMETER_INCOMPLETE, format!("frontmatter: parameter {i} should carry 'name' and 'type' (OKF §10.2)"), fm.line_of("parameters"));
+            cx.add(
+                id,
+                path,
+                r::COMPUTATION_PARAMETER_INCOMPLETE,
+                format!("frontmatter: parameter {i} should carry 'name' and 'type' (OKF §10.2)"),
+                fm.line_of("parameters"),
+            );
         }
         if p.required_malformed {
-            cx.add(id, path, r::COMPUTATION_PARAMETER_REQUIRED_TYPE, format!("frontmatter: parameter {i} 'required' must be true or false (OKF §10.2)"), fm.line_of("parameters"));
+            cx.add(
+                id,
+                path,
+                r::COMPUTATION_PARAMETER_REQUIRED_TYPE,
+                format!("frontmatter: parameter {i} 'required' must be true or false (OKF §10.2)"),
+                fm.line_of("parameters"),
+            );
         }
     }
     if fm.attester().and_then(|a| a.resource).is_none() {
@@ -470,7 +709,15 @@ fn computation(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
         if let Some(v) = value {
             let res = cx.b.resolve_ref(path, &v, true);
             if res.is_broken() {
-                cx.add(id, path, r::COMPUTATION_PATH_MISSING, format!("'{field}' points at {v}, which does not exist in the bundle (OKF §6.2)"), fm.line_of(field.split('.').next().unwrap_or(field)));
+                cx.add(
+                    id,
+                    path,
+                    r::COMPUTATION_PATH_MISSING,
+                    format!(
+                        "'{field}' points at {v}, which does not exist in the bundle (OKF §6.2)"
+                    ),
+                    fm.line_of(field.split('.').next().unwrap_or(field)),
+                );
             }
         }
     };
@@ -482,7 +729,13 @@ fn computation(cx: &mut Ctx<'_>, c: &Concept, a: &BodyAnalysis) {
 fn reserved_checks(cx: &mut Ctx<'_>, rf: &ReservedFile) {
     let (id, path) = (rf.id.as_str(), rf.path.as_str());
     if let Some(e) = &rf.front_error {
-        cx.add(id, path, r::RESERVED_INVALID, format!("{path} frontmatter does not parse: {}", e.message), Some(e.line));
+        cx.add(
+            id,
+            path,
+            r::RESERVED_INVALID,
+            format!("{path} frontmatter does not parse: {}", e.message),
+            Some(e.line),
+        );
     }
     match rf.kind {
         ReservedKind::Index => index_file(cx, rf),
@@ -510,9 +763,17 @@ fn index_file(cx: &mut Ctx<'_>, rf: &ReservedFile) {
             let msg = if k == "type" {
                 "root index.md carries 'type'; index.md is never a concept and the key is ignored (OKF §3.1, §8.1)".to_string()
             } else {
-                format!("root index.md frontmatter carries {k:?}; only 'okf_version' is permitted under OKF v0.2 (OKF §8, §12)")
+                format!(
+                    "root index.md frontmatter carries {k:?}; only 'okf_version' is permitted under OKF v0.2 (OKF §8, §12)"
+                )
             };
-            cx.add(id, path, r::RESERVED_INDEX_FRONTMATTER_KEY, msg, Some(*line));
+            cx.add(
+                id,
+                path,
+                r::RESERVED_INDEX_FRONTMATTER_KEY,
+                msg,
+                Some(*line),
+            );
         }
     }
     let md = &cx.b.metadata;
@@ -525,8 +786,14 @@ fn index_file(cx: &mut Ctx<'_>, rf: &ReservedFile) {
         }
     }
     if let Some(lic) = &md.license {
-        let looks_like_path = lic.contains('/') || lic.ends_with(".md") || lic.ends_with(".txt") || lic.eq_ignore_ascii_case("LICENSE");
-        if looks_like_path && !paths::has_scheme(lic) && cx.b.resolve_ref(path, lic, true).is_broken() {
+        let looks_like_path = lic.contains('/')
+            || lic.ends_with(".md")
+            || lic.ends_with(".txt")
+            || lic.eq_ignore_ascii_case("LICENSE");
+        if looks_like_path
+            && !paths::has_scheme(lic)
+            && cx.b.resolve_ref(path, lic, true).is_broken()
+        {
             cx.add(id, path, r::RESERVED_LICENSE_MISSING, format!("'license' {lic:?} looks like a path but does not exist in the bundle (OKF §8.1)"), fm.line_of("license"));
         }
     }
@@ -535,17 +802,31 @@ fn index_file(cx: &mut Ctx<'_>, rf: &ReservedFile) {
 fn log_file(cx: &mut Ctx<'_>, rf: &ReservedFile) {
     let (id, path) = (rf.id.as_str(), rf.path.as_str());
     if rf.raw_front.is_some() {
-        cx.add(id, path, r::RESERVED_LOG_FRONTMATTER, "log.md has no frontmatter (OKF v0.3 §9)".into(), Some(1));
+        cx.add(
+            id,
+            path,
+            r::RESERVED_LOG_FRONTMATTER,
+            "log.md has no frontmatter (OKF v0.3 §9)".into(),
+            Some(1),
+        );
     }
     let mut dates: Vec<(String, usize)> = vec![];
     for (i, line) in rf.body.lines().enumerate() {
-        let Some(h) = line.strip_prefix("## ") else { continue };
+        let Some(h) = line.strip_prefix("## ") else {
+            continue;
+        };
         let h = h.trim();
         let file_line = rf.body_line + i;
         if crate::time::is_iso_date(h) {
             dates.push((h.to_string(), file_line));
         } else {
-            cx.add(id, path, r::RESERVED_LOG_DATE_HEADING, format!("log.md date heading {h:?} must use ISO 8601 YYYY-MM-DD form (OKF §9)"), Some(file_line));
+            cx.add(
+                id,
+                path,
+                r::RESERVED_LOG_DATE_HEADING,
+                format!("log.md date heading {h:?} must use ISO 8601 YYYY-MM-DD form (OKF §9)"),
+                Some(file_line),
+            );
         }
     }
     let mut seen: HashMap<&str, ()> = HashMap::new();
@@ -580,28 +861,49 @@ mod tests {
         let b = Bundle::from_files(
             "m",
             [
-                InputFile::text("index.md", "---\nokf_version: \"0.3\"\ntitle: Acme\n---\n\n# Index\n"),
+                InputFile::text(
+                    "index.md",
+                    "---\nokf_version: \"0.3\"\ntitle: Acme\n---\n\n# Index\n",
+                ),
                 InputFile::text("computations/revenue.md", ac),
-                InputFile::text("references/skills/run-on-bq.md", "---\ntype: Skill\ntitle: Run\ndescription: d\ntags: [x]\n---\nRun it.\n"),
+                InputFile::text(
+                    "references/skills/run-on-bq.md",
+                    "---\ntype: Skill\ntitle: Run\ndescription: d\ntags: [x]\n---\nRun it.\n",
+                ),
                 InputFile::asset("references/attesters/sql-equality.py"),
             ],
         );
         let rep = validate(&b, Options::at(now()));
         assert!(rep.findings.is_empty(), "{:#?}", rep.findings);
-        assert_eq!(b.get("computations/revenue").unwrap().frontmatter.trust_tier(), crate::model::TrustTier::HumanReviewed);
+        assert_eq!(
+            b.get("computations/revenue")
+                .unwrap()
+                .frontmatter
+                .trust_tier(),
+            crate::model::TrustTier::HumanReviewed
+        );
     }
 
     #[test]
     fn severities_follow_spec_version() {
         let files = |ver: &str| {
             vec![
-                InputFile::text("index.md", format!("---\nokf_version: \"{ver}\"\n---\n# Index\n")),
+                InputFile::text(
+                    "index.md",
+                    format!("---\nokf_version: \"{ver}\"\n---\n# Index\n"),
+                ),
                 InputFile::text("a.md", "---\ntype: Note\nstatus: active\n---\nbody\n"),
             ]
         };
         let v3 = validate(&Bundle::from_files("m", files("0.3")), Options::at(now()));
         let v2 = validate(&Bundle::from_files("m", files("0.2")), Options::at(now()));
-        let sev = |r: &Report| r.findings.iter().find(|f| f.rule == r::LIFECYCLE_STATUS_INVALID).unwrap().severity;
+        let sev = |r: &Report| {
+            r.findings
+                .iter()
+                .find(|f| f.rule == r::LIFECYCLE_STATUS_INVALID)
+                .unwrap()
+                .severity
+        };
         assert_eq!(sev(&v3), Severity::Warning);
         assert_eq!(sev(&v2), Severity::Error);
         assert!(v3.is_valid());
@@ -613,17 +915,29 @@ mod tests {
         let b = Bundle::from_files(
             "m",
             [
-                InputFile::text("pages/about.md", "---\ntype: Page\n---\n[X](organizations/cloaked) [Y](/nope.md) [[wiki]] [Z](../../out.md) ![i](missing.png)\n"),
+                InputFile::text(
+                    "pages/about.md",
+                    "---\ntype: Page\n---\n[X](organizations/cloaked) [Y](/nope.md) [[wiki]] [Z](../../out.md) ![i](missing.png)\n",
+                ),
                 InputFile::text("organizations/cloaked.md", "---\ntype: Org\n---\nx\n"),
             ],
         );
         let rep = validate(&b, Options::at(now()));
-        let broken: Vec<_> = rep.findings.iter().filter(|f| f.rule == r::LINKS_BROKEN).map(|f| f.message.as_str()).collect();
+        let broken: Vec<_> = rep
+            .findings
+            .iter()
+            .filter(|f| f.rule == r::LINKS_BROKEN)
+            .map(|f| f.message.as_str())
+            .collect();
         assert_eq!(broken.len(), 3, "{broken:#?}");
         assert!(broken[0].contains("use /organizations/cloaked for an absolute path"));
         assert!(rules_of(&rep).contains(&r::LINKS_WIKILINK));
         assert!(rules_of(&rep).contains(&r::LINKS_OUTSIDE));
-        assert!(rep.findings.iter().all(|f| f.line == Some(4) || f.line.is_none()));
+        assert!(
+            rep.findings
+                .iter()
+                .all(|f| f.line == Some(4) || f.line.is_none())
+        );
     }
 
     #[test]
@@ -633,13 +947,23 @@ mod tests {
             [
                 InputFile::text("index.md", "---\nokf_version: 0.3\ntype: X\n---\n"),
                 InputFile::text("sub/index.md", "---\nfoo: 1\n---\n"),
-                InputFile::text("log.md", "# Log\n\n## 2026-05-01\n* x\n\n## 2026-06-01\n* y\n\n## May 3\n"),
+                InputFile::text(
+                    "log.md",
+                    "# Log\n\n## 2026-05-01\n* x\n\n## 2026-06-01\n* y\n\n## May 3\n",
+                ),
                 InputFile::text("README.md", "# hi\n"),
             ],
         );
         let rep = validate(&b, Options::at(now()));
         let got = rules_of(&rep);
-        for want in [r::RESERVED_OKF_VERSION_UNQUOTED, r::RESERVED_INDEX_FRONTMATTER_KEY, r::RESERVED_INDEX_FRONTMATTER, r::RESERVED_LOG_ORDER, r::RESERVED_LOG_DATE_HEADING, r::BUNDLE_NOT_A_CONCEPT] {
+        for want in [
+            r::RESERVED_OKF_VERSION_UNQUOTED,
+            r::RESERVED_INDEX_FRONTMATTER_KEY,
+            r::RESERVED_INDEX_FRONTMATTER,
+            r::RESERVED_LOG_ORDER,
+            r::RESERVED_LOG_DATE_HEADING,
+            r::BUNDLE_NOT_A_CONCEPT,
+        ] {
             assert!(got.contains(&want), "missing {want}: {got:?}");
         }
     }
@@ -653,8 +977,19 @@ mod tests {
                 "---\ntype: R\nsources:\n  - id: s1\n    resource: https://x\n    usage_count: 3\n  - title: no resource\n  - id: s1\n    resource: y\n---\nA.[^s1] B.[^nope] `[^code]`\n\n[^s1]: S\n[^extra]: E\n",
             )],
         );
-        let got: Vec<String> = validate(&b, Options::at(now())).findings.into_iter().map(|f| f.rule).collect();
-        for want in [r::SOURCES_RESOURCE_REQUIRED, r::SOURCES_ID_DUPLICATE, r::SOURCES_USAGE_WINDOW_MISSING, r::SOURCES_FOOTNOTE_UNDEFINED, r::SOURCES_FOOTNOTE_UNREFERENCED, r::SOURCES_FOOTNOTE_UNMATCHED] {
+        let got: Vec<String> = validate(&b, Options::at(now()))
+            .findings
+            .into_iter()
+            .map(|f| f.rule)
+            .collect();
+        for want in [
+            r::SOURCES_RESOURCE_REQUIRED,
+            r::SOURCES_ID_DUPLICATE,
+            r::SOURCES_USAGE_WINDOW_MISSING,
+            r::SOURCES_FOOTNOTE_UNDEFINED,
+            r::SOURCES_FOOTNOTE_UNREFERENCED,
+            r::SOURCES_FOOTNOTE_UNMATCHED,
+        ] {
             assert!(got.iter().any(|g| g == want), "missing {want}: {got:?}");
         }
     }

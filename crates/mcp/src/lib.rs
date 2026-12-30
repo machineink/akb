@@ -10,5 +10,5 @@ mod memory_tools;
 pub mod server;
 pub mod tools;
 
-pub use server::{serve_stdio, OkfServer};
+pub use server::{OkfServer, serve_stdio};
 pub use tools::{Config, ToolSpec, Toolbox};

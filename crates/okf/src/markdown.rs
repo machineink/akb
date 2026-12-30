@@ -84,7 +84,9 @@ pub struct BodyAnalysis {
 }
 
 fn line_starts(s: &str) -> Vec<usize> {
-    std::iter::once(0).chain(s.match_indices('\n').map(|(i, _)| i + 1)).collect()
+    std::iter::once(0)
+        .chain(s.match_indices('\n').map(|(i, _)| i + 1))
+        .collect()
 }
 
 fn line_at(starts: &[usize], offset: usize) -> usize {
@@ -106,7 +108,10 @@ fn blank(out: &mut [u8], from: usize, to: usize) {
 /// Analyse a body.
 pub fn analyse(body: &str) -> BodyAnalysis {
     let starts = line_starts(body);
-    let opts = Options::ENABLE_TABLES | Options::ENABLE_FOOTNOTES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let opts = Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS;
     let mut out = BodyAnalysis::default();
     let mut masked = body.as_bytes().to_vec();
 
@@ -116,16 +121,30 @@ pub fn analyse(body: &str) -> BodyAnalysis {
 
     for (ev, range) in Parser::new_ext(body, opts).into_offset_iter() {
         match ev {
-            Event::Start(Tag::Link { link_type, dest_url, .. }) => {
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                ..
+            }) => {
                 let kind = match link_type {
                     LinkType::Autolink | LinkType::Email => LinkKind::Autolink,
                     LinkType::Inline => LinkKind::Inline,
                     _ => LinkKind::Reference,
                 };
-                link_stack.push(Open { kind, target: dest_url.to_string(), text: String::new(), offset: range.start });
+                link_stack.push(Open {
+                    kind,
+                    target: dest_url.to_string(),
+                    text: String::new(),
+                    offset: range.start,
+                });
             }
             Event::Start(Tag::Image { dest_url, .. }) => {
-                link_stack.push(Open { kind: LinkKind::Image, target: dest_url.to_string(), text: String::new(), offset: range.start });
+                link_stack.push(Open {
+                    kind: LinkKind::Image,
+                    target: dest_url.to_string(),
+                    text: String::new(),
+                    offset: range.start,
+                });
             }
             Event::End(TagEnd::Link | TagEnd::Image) => {
                 if let Some(o) = link_stack.pop() {
@@ -135,7 +154,12 @@ pub fn analyse(body: &str) -> BodyAnalysis {
                     if let Some(h) = heading.as_mut() {
                         h.1.push_str(&o.text);
                     }
-                    out.links.push(MdLink { text: o.text, target: o.target, kind: o.kind, line: line_at(&starts, o.offset) });
+                    out.links.push(MdLink {
+                        text: o.text,
+                        target: o.target,
+                        kind: o.kind,
+                        line: line_at(&starts, o.offset),
+                    });
                 }
             }
             Event::Start(Tag::Heading { level, .. }) => {
@@ -144,7 +168,13 @@ pub fn analyse(body: &str) -> BodyAnalysis {
             Event::End(TagEnd::Heading(_)) => {
                 if let Some((level, text, offset)) = heading.take() {
                     let atx = body[offset..].trim_start().starts_with('#');
-                    out.headings.push(Heading { level, text: text.trim().to_string(), line: line_at(&starts, offset), atx, offset });
+                    out.headings.push(Heading {
+                        level,
+                        text: text.trim().to_string(),
+                        line: line_at(&starts, offset),
+                        atx,
+                        offset,
+                    });
                 }
             }
             Event::Start(Tag::CodeBlock(kind)) => {
@@ -160,7 +190,13 @@ pub fn analyse(body: &str) -> BodyAnalysis {
             }
             Event::End(TagEnd::CodeBlock) => {
                 if let Some((fenced, lang, text, offset)) = code.take() {
-                    out.code_blocks.push(CodeBlock { fenced, lang, code: text, line: line_at(&starts, offset), offset });
+                    out.code_blocks.push(CodeBlock {
+                        fenced,
+                        lang,
+                        code: text,
+                        line: line_at(&starts, offset),
+                        offset,
+                    });
                 }
             }
             Event::Code(t) => {
@@ -208,8 +244,10 @@ fn heading_level(l: HeadingLevel) -> u8 {
     }
 }
 
-static FOOTNOTE_MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\^([^\]\s]+)\]").expect("valid regex"));
-static WIKILINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[([^\[\]\n]+)\]\]").expect("valid regex"));
+static FOOTNOTE_MARK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\^([^\]\s]+)\]").expect("valid regex"));
+static WIKILINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\[([^\[\]\n]+)\]\]").expect("valid regex"));
 
 /// Footnote labels split into references and definitions, deduplicated in
 /// first-occurrence order, plus labels defined more than once.
@@ -238,7 +276,8 @@ pub fn footnotes(masked: &str) -> Footnotes {
         let at_line_start = prefix.len() <= 3 && prefix.chars().all(|c| c == ' ');
         let colon = masked[whole.end()..].starts_with(':');
         if !f.lines.iter().any(|(l, _)| *l == label) {
-            f.lines.push((label.clone(), line_at(&starts, whole.start())));
+            f.lines
+                .push((label.clone(), line_at(&starts, whole.start())));
         }
         if at_line_start && colon {
             if !f.defs.contains(&label) {
@@ -256,7 +295,15 @@ pub fn footnotes(masked: &str) -> Footnotes {
 /// `[[wikilinks]]` in a masked body with their lines; these are not OKF links (§6.1).
 pub fn wikilinks(masked: &str) -> Vec<(String, usize)> {
     let starts = line_starts(masked);
-    WIKILINK.captures_iter(masked).map(|m| (m[1].to_string(), line_at(&starts, m.get(0).map_or(0, |x| x.start())))).collect()
+    WIKILINK
+        .captures_iter(masked)
+        .map(|m| {
+            (
+                m[1].to_string(),
+                line_at(&starts, m.get(0).map_or(0, |x| x.start())),
+            )
+        })
+        .collect()
 }
 
 /// The `Computation` section of a body (OKF v0.3 §10.3).
@@ -271,21 +318,45 @@ pub struct ComputationSection {
 impl ComputationSection {
     /// The computation: the first fenced block (v0.3), or an indented block for legacy bundles.
     pub fn computation(&self, allow_indented: bool) -> Option<&CodeBlock> {
-        self.blocks.iter().find(|b| b.fenced).or_else(|| if allow_indented { self.blocks.first() } else { None })
+        self.blocks.iter().find(|b| b.fenced).or_else(|| {
+            if allow_indented {
+                self.blocks.first()
+            } else {
+                None
+            }
+        })
     }
 }
 
 /// Locate the first ATX heading named `Computation` and the code blocks in its section.
 pub fn computation_section(a: &BodyAnalysis) -> Option<ComputationSection> {
-    let (i, h) = a.headings.iter().enumerate().find(|(_, h)| h.atx && h.text.eq_ignore_ascii_case("computation"))?;
-    let end = a.headings[i + 1..].iter().find(|n| n.level <= h.level).map_or(usize::MAX, |n| n.offset);
-    let blocks = a.code_blocks.iter().filter(|b| b.offset > h.offset && b.offset < end).cloned().collect();
-    Some(ComputationSection { heading_line: h.line, blocks })
+    let (i, h) = a
+        .headings
+        .iter()
+        .enumerate()
+        .find(|(_, h)| h.atx && h.text.eq_ignore_ascii_case("computation"))?;
+    let end = a.headings[i + 1..]
+        .iter()
+        .find(|n| n.level <= h.level)
+        .map_or(usize::MAX, |n| n.offset);
+    let blocks = a
+        .code_blocks
+        .iter()
+        .filter(|b| b.offset > h.offset && b.offset < end)
+        .cloned()
+        .collect();
+    Some(ComputationSection {
+        heading_line: h.line,
+        blocks,
+    })
 }
 
 /// Line of a legacy v0.1 `# Citations` heading, if any.
 pub fn citations_heading(a: &BodyAnalysis) -> Option<usize> {
-    a.headings.iter().find(|h| h.text.eq_ignore_ascii_case("citations")).map(|h| h.line)
+    a.headings
+        .iter()
+        .find(|h| h.text.eq_ignore_ascii_case("citations"))
+        .map(|h| h.line)
 }
 
 #[cfg(test)]
@@ -294,16 +365,31 @@ mod tests {
 
     #[test]
     fn links_skip_code() {
-        let a = analyse("See [A](/a.md) and `[B](/b.md)`.\n\n```\n[C](/c.md)\n```\n\n[D][d]\n\n[d]: ./d.md\n![img](x.png)\n");
-        let t: Vec<_> = a.links.iter().map(|l| (l.target.as_str(), l.kind)).collect();
-        assert_eq!(t, vec![("/a.md", LinkKind::Inline), ("./d.md", LinkKind::Reference), ("x.png", LinkKind::Image)]);
+        let a = analyse(
+            "See [A](/a.md) and `[B](/b.md)`.\n\n```\n[C](/c.md)\n```\n\n[D][d]\n\n[d]: ./d.md\n![img](x.png)\n",
+        );
+        let t: Vec<_> = a
+            .links
+            .iter()
+            .map(|l| (l.target.as_str(), l.kind))
+            .collect();
+        assert_eq!(
+            t,
+            vec![
+                ("/a.md", LinkKind::Inline),
+                ("./d.md", LinkKind::Reference),
+                ("x.png", LinkKind::Image)
+            ]
+        );
         assert_eq!(a.links[0].text, "A");
         assert_eq!(a.links[1].line, 7);
     }
 
     #[test]
     fn footnote_scan() {
-        let a = analyse("Claim.[^a] Other.[^b]\n\n`[^code]`\n\n[^a]: Source A\n[^c]: Unused\n[^a]: Dup\n");
+        let a = analyse(
+            "Claim.[^a] Other.[^b]\n\n`[^code]`\n\n[^a]: Source A\n[^c]: Unused\n[^a]: Dup\n",
+        );
         let f = footnotes(&a.masked);
         assert_eq!(f.refs, vec!["a", "b"]);
         assert_eq!(f.defs, vec!["a", "c"]);

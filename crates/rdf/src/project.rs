@@ -92,7 +92,13 @@ pub struct ProjectOptions {
 impl ProjectOptions {
     /// Defaults at `now`: automatic base and schema, graph edges, no bodies.
     pub fn at(now: Instant) -> Self {
-        Self { base: String::new(), schema: SchemaChoice::Auto, include_body: false, include_graph: true, now }
+        Self {
+            base: String::new(),
+            schema: SchemaChoice::Auto,
+            include_body: false,
+            include_graph: true,
+            now,
+        }
     }
 }
 
@@ -134,8 +140,22 @@ impl Projection {
 }
 
 /// Characters escaped in concept IDs (the `/` separators stay).
-const ID_ESCAPE: &AsciiSet =
-    &CONTROLS.add(b' ').add(b'"').add(b'#').add(b'%').add(b'<').add(b'>').add(b'?').add(b'[').add(b']').add(b'\\').add(b'^').add(b'`').add(b'{').add(b'|').add(b'}');
+const ID_ESCAPE: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'%')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'[')
+    .add(b']')
+    .add(b'\\')
+    .add(b'^')
+    .add(b'`')
+    .add(b'{')
+    .add(b'|')
+    .add(b'}');
 /// Characters escaped in single segments (tags, rels, base names).
 const SEGMENT_ESCAPE: &AsciiSet = &ID_ESCAPE.add(b'/').add(b':');
 
@@ -162,7 +182,10 @@ pub fn bundle_namespace(bundle: &Bundle) -> Option<String> {
     }
     let text = std::fs::read_to_string(Path::new(&bundle.root).join(AIXF_MANIFEST)).ok()?;
     let (map, _) = rusalka_okf::yaml::parse_mapping(&text).ok()?;
-    map.get("namespace").and_then(scalar_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    map.get("namespace")
+        .and_then(scalar_str)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// `urn:okf:<namespace-or-dir-name>/`.
@@ -195,11 +218,17 @@ fn from_linkml_term(t: &rusalka_linkml::Term) -> Term {
     match t {
         rusalka_linkml::Term::Iri(i) => iri(i).into(),
         rusalka_linkml::Term::Blank(b) => BlankNode::new_unchecked(b.clone()).into(),
-        rusalka_linkml::Term::Literal { value, datatype, lang } => match (lang, datatype) {
+        rusalka_linkml::Term::Literal {
+            value,
+            datatype,
+            lang,
+        } => match (lang, datatype) {
             (Some(l), _) => Literal::new_language_tagged_literal(value.clone(), l.clone())
                 .unwrap_or_else(|_| Literal::new_simple_literal(value.clone()))
                 .into(),
-            (None, Some(dt)) if dt != XSD_STRING => Literal::new_typed_literal(value.clone(), iri(dt)).into(),
+            (None, Some(dt)) if dt != XSD_STRING => {
+                Literal::new_typed_literal(value.clone(), iri(dt)).into()
+            }
             _ => string_lit(value),
         },
     }
@@ -241,20 +270,33 @@ impl<'a> LinkTargets<'a> {
         let mut aliases = BTreeMap::new();
         for c in &bundle.concepts {
             if let Some(id) = c.frontmatter.str("id") {
-                ids.entry(id.trim().to_string()).or_insert_with(|| c.id.clone());
+                ids.entry(id.trim().to_string())
+                    .or_insert_with(|| c.id.clone());
             }
-            for a in list_items(c.frontmatter.get("aliases")).into_iter().filter_map(scalar_str) {
-                aliases.entry(a.trim().to_string()).or_insert_with(|| c.id.clone());
+            for a in list_items(c.frontmatter.get("aliases"))
+                .into_iter()
+                .filter_map(scalar_str)
+            {
+                aliases
+                    .entry(a.trim().to_string())
+                    .or_insert_with(|| c.id.clone());
             }
         }
-        Self { bundle, ids, aliases, namespace }
+        Self {
+            bundle,
+            ids,
+            aliases,
+            namespace,
+        }
     }
 
     fn resolve(&self, from_path: &str, to: &str) -> Option<String> {
         let mut key = to.trim();
         key = key.strip_prefix("ai-xf://").unwrap_or(key);
         if let Some(ns) = &self.namespace
-            && let Some(rest) = key.strip_prefix(ns.as_str()).and_then(|r| r.strip_prefix('/'))
+            && let Some(rest) = key
+                .strip_prefix(ns.as_str())
+                .and_then(|r| r.strip_prefix('/'))
         {
             key = rest;
         }
@@ -270,11 +312,21 @@ impl<'a> LinkTargets<'a> {
 
 /// Project `bundle` to RDF.
 pub fn project_bundle(bundle: &Bundle, opts: &ProjectOptions) -> Result<Projection> {
-    let base = if opts.base.trim().is_empty() { default_base(bundle) } else { opts.base.trim().to_string() };
-    NamedNode::new(&base).map_err(|e| RdfError::InvalidIri { iri: base.clone(), message: e.to_string() })?;
+    let base = if opts.base.trim().is_empty() {
+        default_base(bundle)
+    } else {
+        opts.base.trim().to_string()
+    };
+    NamedNode::new(&base).map_err(|e| RdfError::InvalidIri {
+        iri: base.clone(),
+        message: e.to_string(),
+    })?;
     let schema = opts.schema.resolve(bundle);
     let view = schema.view()?;
-    let mut b = Builder { triples: Vec::new(), seen: HashSet::new() };
+    let mut b = Builder {
+        triples: Vec::new(),
+        seen: HashSet::new(),
+    };
     let mut concepts = BTreeMap::new();
     let bundle_node = iri(&base);
 
@@ -305,7 +357,14 @@ pub fn project_bundle(bundle: &Bundle, opts: &ProjectOptions) -> Result<Projecti
         if let Some(class) = view.class_for_okf_type(&c.type_name()) {
             let mut lt = Vec::new();
             let value = Value::Object(fm.raw.clone());
-            rusalka_linkml::project_instance(&view, &class, rusalka_linkml::Term::Iri(c_iri.clone()), &value, &mut lt, &mut blank_counter);
+            rusalka_linkml::project_instance(
+                &view,
+                &class,
+                rusalka_linkml::Term::Iri(c_iri.clone()),
+                &value,
+                &mut lt,
+                &mut blank_counter,
+            );
             for t in &lt {
                 if let Some(s) = from_linkml_subject(&t.s) {
                     b.push(s, &t.p, from_linkml_term(&t.o));
@@ -317,8 +376,16 @@ pub fn project_bundle(bundle: &Bundle, opts: &ProjectOptions) -> Result<Projecti
         if opts.include_body {
             b.push(node.clone(), OKF_BODY, string_lit(&c.body));
         }
-        b.push(node.clone(), OKF_TRUST_TIER, string_lit(fm.trust_tier().as_str()));
-        b.push(node.clone(), OKF_EFFECTIVE_STATUS, string_lit(&fm.effective_status()));
+        b.push(
+            node.clone(),
+            OKF_TRUST_TIER,
+            string_lit(fm.trust_tier().as_str()),
+        );
+        b.push(
+            node.clone(),
+            OKF_EFFECTIVE_STATUS,
+            string_lit(&fm.effective_status()),
+        );
         b.push(node.clone(), OKF_STALE, bool_lit(fm.is_stale(opts.now)));
         for tag in fm.tags() {
             let t_iri = iri(&tag_iri(&base, &tag));
@@ -346,14 +413,27 @@ pub fn project_bundle(bundle: &Bundle, opts: &ProjectOptions) -> Result<Projecti
         let mut rels_used: BTreeSet<String> = BTreeSet::new();
         for c in &bundle.concepts {
             for link in c.frontmatter.links() {
-                let FrontLink::Typed { rel: Some(rel), to: Some(to), .. } = link else { continue };
+                let FrontLink::Typed {
+                    rel: Some(rel),
+                    to: Some(to),
+                    ..
+                } = link
+                else {
+                    continue;
+                };
                 let rel = rel.trim();
-                let Some(target) = targets.resolve(&c.path, &to) else { continue };
+                let Some(target) = targets.resolve(&c.path, &to) else {
+                    continue;
+                };
                 if rel.is_empty() {
                     continue;
                 }
                 let p = rel_iri(rel);
-                b.push(iri(&concept_iri(&base, &c.id)), &p, iri(&concept_iri(&base, &target)));
+                b.push(
+                    iri(&concept_iri(&base, &c.id)),
+                    &p,
+                    iri(&concept_iri(&base, &target)),
+                );
                 rels_used.insert(rel.to_string());
             }
         }
@@ -375,9 +455,18 @@ pub fn project_bundle(bundle: &Bundle, opts: &ProjectOptions) -> Result<Projecti
         }
     }
 
-    let mut prefixes: Vec<(String, String)> = vocab::PREFIXES.iter().map(|(p, n)| (p.to_string(), n.to_string())).collect();
+    let mut prefixes: Vec<(String, String)> = vocab::PREFIXES
+        .iter()
+        .map(|(p, n)| (p.to_string(), n.to_string()))
+        .collect();
     prefixes.push(("bundle".into(), base.clone()));
-    Ok(Projection { triples: b.triples, prefixes, base, schema, concepts })
+    Ok(Projection {
+        triples: b.triples,
+        prefixes,
+        base,
+        schema,
+        concepts,
+    })
 }
 
 /// Serialise as Turtle with the projection's prefixes.
@@ -394,7 +483,8 @@ pub fn triples_to_turtle(triples: &[Triple], prefixes: &[(String, String)]) -> R
             ser = s;
         }
     }
-    let mut order: std::collections::HashMap<&NamedOrBlankNode, usize> = std::collections::HashMap::new();
+    let mut order: std::collections::HashMap<&NamedOrBlankNode, usize> =
+        std::collections::HashMap::new();
     for t in triples {
         let n = order.len();
         order.entry(&t.subject).or_insert(n);
@@ -403,7 +493,8 @@ pub fn triples_to_turtle(triples: &[Triple], prefixes: &[(String, String)]) -> R
     grouped.sort_by_key(|t| order.get(&t.subject).copied().unwrap_or(usize::MAX));
     let mut w = ser.for_writer(Vec::new());
     for t in grouped {
-        w.serialize_triple(t).map_err(|e| RdfError::Serialize(e.to_string()))?;
+        w.serialize_triple(t)
+            .map_err(|e| RdfError::Serialize(e.to_string()))?;
     }
     let bytes = w.finish().map_err(|e| RdfError::Serialize(e.to_string()))?;
     String::from_utf8(bytes).map_err(|e| RdfError::Serialize(e.to_string()))

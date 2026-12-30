@@ -22,9 +22,9 @@ use std::path::{Path, PathBuf};
 
 use rusalka_okf::envelope::OkfError;
 use rusalka_okf::model::{list_items, scalar_str};
-use rusalka_okf::{edit, fs as okffs, graph, paths, search, Bundle, Concept, Instant, TrustTier};
+use rusalka_okf::{Bundle, Concept, Instant, TrustTier, edit, fs as okffs, graph, paths, search};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 /// Default directory for memory files inside the bundle.
 pub const MEMORY_DIR: &str = "memories";
@@ -91,7 +91,11 @@ impl LinkSpec {
     /// Parse `rel:target`.
     pub fn parse(s: &str) -> Option<Self> {
         let (rel, to) = s.split_once(':')?;
-        (!rel.trim().is_empty() && !to.trim().is_empty()).then(|| LinkSpec { rel: rel.trim().into(), to: to.trim().into(), note: None })
+        (!rel.trim().is_empty() && !to.trim().is_empty()).then(|| LinkSpec {
+            rel: rel.trim().into(),
+            to: to.trim().into(),
+            note: None,
+        })
     }
 }
 
@@ -217,7 +221,10 @@ pub fn append_log(existing: &str, date: &str, word: &str, text: &str) -> String 
         return out.join("\n") + "\n";
     }
     // Date groups are newest first: insert before the first older group.
-    match lines.iter().position(|l| l.strip_prefix("## ").is_some_and(|d| d.trim() < date)) {
+    match lines
+        .iter()
+        .position(|l| l.strip_prefix("## ").is_some_and(|d| d.trim() < date))
+    {
         Some(i) => {
             let mut out: Vec<String> = lines[..i].iter().map(|s| s.to_string()).collect();
             out.push(heading);
@@ -234,8 +241,16 @@ pub fn append_log(existing: &str, date: &str, word: &str, text: &str) -> String 
 mod log_order_tests {
     #[test]
     fn older_dates_go_below() {
-        let l = super::append_log("# Log\n\n## 2026-07-03\n* a\n\n## 2026-07-01\n* b\n", "2026-07-02", "Update", "c");
-        assert_eq!(l, "# Log\n\n## 2026-07-03\n* a\n\n## 2026-07-02\n* **Update**: c\n\n## 2026-07-01\n* b\n");
+        let l = super::append_log(
+            "# Log\n\n## 2026-07-03\n* a\n\n## 2026-07-01\n* b\n",
+            "2026-07-02",
+            "Update",
+            "c",
+        );
+        assert_eq!(
+            l,
+            "# Log\n\n## 2026-07-03\n* a\n\n## 2026-07-02\n* **Update**: c\n\n## 2026-07-01\n* b\n"
+        );
     }
 }
 
@@ -244,13 +259,25 @@ impl MemoryStore {
     pub fn open(root: impl Into<PathBuf>, actor: impl Into<String>) -> Result<Self, OkfError> {
         let root = root.into();
         if !root.is_dir() {
-            return Err(OkfError::io(format!("memory bundle {} does not exist; run okf memory init", root.display())));
+            return Err(OkfError::io(format!(
+                "memory bundle {} does not exist; run okf memory init",
+                root.display()
+            )));
         }
-        Ok(Self { root, actor: actor.into(), dir: MEMORY_DIR.into() })
+        Ok(Self {
+            root,
+            actor: actor.into(),
+            dir: MEMORY_DIR.into(),
+        })
     }
 
     /// Open, creating the bundle (root index, AI-XF manifest, log) when missing.
-    pub fn open_or_init(root: impl Into<PathBuf>, actor: impl Into<String>, namespace: Option<&str>, now: Instant) -> Result<Self, OkfError> {
+    pub fn open_or_init(
+        root: impl Into<PathBuf>,
+        actor: impl Into<String>,
+        namespace: Option<&str>,
+        now: Instant,
+    ) -> Result<Self, OkfError> {
         let root = root.into();
         if !root.join("index.md").exists() {
             Self::init(&root, namespace, now)?;
@@ -259,9 +286,20 @@ impl MemoryStore {
     }
 
     /// Create a memory bundle. Existing files are left untouched.
-    pub fn init(root: &Path, namespace: Option<&str>, now: Instant) -> Result<Vec<String>, OkfError> {
+    pub fn init(
+        root: &Path,
+        namespace: Option<&str>,
+        now: Instant,
+    ) -> Result<Vec<String>, OkfError> {
         std::fs::create_dir_all(root.join(MEMORY_DIR)).map_err(io)?;
-        let ns = namespace.map(str::to_string).unwrap_or_else(|| slugify(&root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "memory".into())));
+        let ns = namespace.map(str::to_string).unwrap_or_else(|| {
+            slugify(
+                &root
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "memory".into()),
+            )
+        });
         let mut written = vec![];
         let mut put = |rel: &str, text: String| -> Result<(), OkfError> {
             let p = root.join(rel);
@@ -271,9 +309,28 @@ impl MemoryStore {
             }
             Ok(())
         };
-        put("index.md", format!("---\nokf_version: \"0.3\"\ntitle: {}\ndescription: Agent memory. Claims, decisions and observations with provenance, trust and lifecycle.\n---\n\n# Directories\n\n* [{MEMORY_DIR}/]({MEMORY_DIR}/) - memories\n", serde_json::to_string(&format!("Memory ({ns})")).unwrap_or_default()))?;
-        put("manifest.ai-xf.yaml", format!("ai-xf: \"0.6\"\nname: {ns}\nnamespace: {ns}\ndescription: Agent memory.\nproducer: rusalka-memory/{}\ngenerated: \"{}\"\nconformance: 2\n", env!("CARGO_PKG_VERSION"), now.to_rfc3339()))?;
-        put("log.md", format!("# Directory Update Log\n\n## {}\n* **Initialization**: Created the memory bundle.\n", now.to_date_string()))?;
+        put(
+            "index.md",
+            format!(
+                "---\nokf_version: \"0.3\"\ntitle: {}\ndescription: Agent memory. Claims, decisions and observations with provenance, trust and lifecycle.\n---\n\n# Directories\n\n* [{MEMORY_DIR}/]({MEMORY_DIR}/) - memories\n",
+                serde_json::to_string(&format!("Memory ({ns})")).unwrap_or_default()
+            ),
+        )?;
+        put(
+            "manifest.ai-xf.yaml",
+            format!(
+                "ai-xf: \"0.6\"\nname: {ns}\nnamespace: {ns}\ndescription: Agent memory.\nproducer: rusalka-memory/{}\ngenerated: \"{}\"\nconformance: 2\n",
+                env!("CARGO_PKG_VERSION"),
+                now.to_rfc3339()
+            ),
+        )?;
+        put(
+            "log.md",
+            format!(
+                "# Directory Update Log\n\n## {}\n* **Initialization**: Created the memory bundle.\n",
+                now.to_date_string()
+            ),
+        )?;
         put(".gitignore", "*.md.tmp\n".into())?;
         Ok(written)
     }
@@ -285,7 +342,13 @@ impl MemoryStore {
 
     /// Load the bundle.
     pub fn bundle(&self) -> Result<Bundle, OkfError> {
-        okffs::load_with(&self.root, &okffs::LoadOptions { nested_bundle_marker: Some("manifest.ai-xf.yaml".into()) }).map_err(io)
+        okffs::load_with(
+            &self.root,
+            &okffs::LoadOptions {
+                nested_bundle_marker: Some("manifest.ai-xf.yaml".into()),
+            },
+        )
+        .map_err(io)
     }
 
     /// Namespace from the manifest, else the directory name.
@@ -293,8 +356,20 @@ impl MemoryStore {
         std::fs::read_to_string(self.root.join("manifest.ai-xf.yaml"))
             .ok()
             .and_then(|t| rusalka_okf::yaml::parse_value(&t).ok())
-            .and_then(|v| v.get("namespace").and_then(Value::as_str).map(str::to_string))
-            .unwrap_or_else(|| slugify(&self.root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))
+            .and_then(|v| {
+                v.get("namespace")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| {
+                slugify(
+                    &self
+                        .root
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_default(),
+                )
+            })
     }
 
     fn memory_id(c: &Concept) -> String {
@@ -310,11 +385,21 @@ impl MemoryStore {
             .iter()
             .find(|c| c.frontmatter.str("id").as_deref() == Some(r))
             .or_else(|| b.get(r))
-            .or_else(|| b.concepts.iter().find(|c| list_items(c.frontmatter.get("aliases")).iter().filter_map(|v| scalar_str(v)).any(|a| a == r)))
+            .or_else(|| {
+                b.concepts.iter().find(|c| {
+                    list_items(c.frontmatter.get("aliases"))
+                        .iter()
+                        .filter_map(|v| scalar_str(v))
+                        .any(|a| a == r)
+                })
+            })
     }
 
     fn require<'a>(&self, b: &'a Bundle, r: &str) -> Result<&'a Concept, OkfError> {
-        self.find(b, r).ok_or_else(|| OkfError::validation(format!("memory not found: {r}")).with_hint("use memory_recall to find ids"))
+        self.find(b, r).ok_or_else(|| {
+            OkfError::validation(format!("memory not found: {r}"))
+                .with_hint("use memory_recall to find ids")
+        })
     }
 
     fn record(&self, c: &Concept) -> Record {
@@ -336,14 +421,19 @@ impl MemoryStore {
 
     fn reload(&self, path: &str) -> Result<Record, OkfError> {
         let b = self.bundle()?;
-        let c = b.get(path).ok_or_else(|| OkfError::internal(format!("{path} did not load as a concept after writing")))?;
+        let c = b.get(path).ok_or_else(|| {
+            OkfError::internal(format!("{path} did not load as a concept after writing"))
+        })?;
         Ok(self.record(c))
     }
 
     fn log(&self, now: Instant, word: &str, text: &str) -> Result<(), OkfError> {
         let p = self.root.join("log.md");
         let existing = std::fs::read_to_string(&p).unwrap_or_default();
-        atomic_write(&p, &append_log(&existing, &now.to_date_string(), word, text))
+        atomic_write(
+            &p,
+            &append_log(&existing, &now.to_date_string(), word, text),
+        )
     }
 
     fn link_md(&self, from: &Concept, to: &Concept) -> String {
@@ -353,7 +443,20 @@ impl MemoryStore {
 
     /// Similar existing memories (search before writing).
     pub fn similar(&self, b: &Bundle, text: &str, now: Instant, limit: usize) -> Vec<Hit> {
-        self.hits(b, &search::rank(b, text, &search::Filters { current: true, ..Default::default() }, now, limit), now)
+        self.hits(
+            b,
+            &search::rank(
+                b,
+                text,
+                &search::Filters {
+                    current: true,
+                    ..Default::default()
+                },
+                now,
+                limit,
+            ),
+            now,
+        )
     }
 
     fn hits(&self, b: &Bundle, hits: &[search::Hit], now: Instant) -> Vec<Hit> {
@@ -373,7 +476,13 @@ impl MemoryStore {
                     status: fm.effective_status(),
                     stale: fm.is_stale(now),
                     snippet: snippet(&c.body, 240),
-                    successor: (chain.len() > 1).then(|| chain.last().and_then(|l| b.get(l)).map(Self::memory_id).unwrap_or_default()),
+                    successor: (chain.len() > 1).then(|| {
+                        chain
+                            .last()
+                            .and_then(|l| b.get(l))
+                            .map(Self::memory_id)
+                            .unwrap_or_default()
+                    }),
                 }
             })
             .collect()
@@ -386,12 +495,20 @@ impl MemoryStore {
         }
         let b = self.bundle()?;
         let similar = self.similar(&b, &format!("{} {}", req.title, req.content), now, 5);
-        let base = req.id.clone().map(|i| slugify(&i)).unwrap_or_else(|| slugify(&req.title));
+        let base = req
+            .id
+            .clone()
+            .map(|i| slugify(&i))
+            .unwrap_or_else(|| slugify(&req.title));
         let mut id = base.clone();
         let mut n = 2;
-        while self.find(&b, &id).is_some() || self.root.join(&self.dir).join(format!("{id}.md")).exists() {
+        while self.find(&b, &id).is_some()
+            || self.root.join(&self.dir).join(format!("{id}.md")).exists()
+        {
             if req.id.is_some() {
-                return Err(OkfError::validation(format!("memory id {id} already exists; use memory_update")));
+                return Err(OkfError::validation(format!(
+                    "memory id {id} already exists; use memory_update"
+                )));
             }
             id = format!("{base}-{n}");
             n += 1;
@@ -399,7 +516,10 @@ impl MemoryStore {
         let path = format!("{}/{id}.md", self.dir.trim_matches('/'));
         let at = now.to_rfc3339();
         let mut fm = Map::new();
-        fm.insert("type".into(), json!(req.type_name.clone().unwrap_or_else(|| "Memory".into())));
+        fm.insert(
+            "type".into(),
+            json!(req.type_name.clone().unwrap_or_else(|| "Memory".into())),
+        );
         fm.insert("id".into(), json!(id));
         fm.insert("title".into(), json!(req.title.trim()));
         if let Some(d) = &req.description {
@@ -409,15 +529,25 @@ impl MemoryStore {
             fm.insert("tags".into(), json!(req.tags));
         }
         fm.insert("generated".into(), json!({"by": self.actor, "at": at}));
-        fm.insert("status".into(), json!(req.status.clone().unwrap_or_else(|| "stable".into())));
+        fm.insert(
+            "status".into(),
+            json!(req.status.clone().unwrap_or_else(|| "stable".into())),
+        );
         if let Some(s) = &req.stale_after {
             if rusalka_okf::model::timestamp_problem(s).is_some() {
-                return Err(OkfError::usage(format!("stale_after {s:?} is not an RFC 3339 date-time with offset or YYYY-MM-DD")));
+                return Err(OkfError::usage(format!(
+                    "stale_after {s:?} is not an RFC 3339 date-time with offset or YYYY-MM-DD"
+                )));
             }
             fm.insert("stale_after".into(), json!(s));
         }
         if !req.sources.is_empty() {
-            let srcs: Vec<Value> = req.sources.iter().enumerate().map(|(i, s)| json!({"id": format!("s{}", i + 1), "resource": s})).collect();
+            let srcs: Vec<Value> = req
+                .sources
+                .iter()
+                .enumerate()
+                .map(|(i, s)| json!({"id": format!("s{}", i + 1), "resource": s}))
+                .collect();
             fm.insert("sources".into(), Value::Array(srcs));
         }
         let mut prov = Map::new();
@@ -427,7 +557,14 @@ impl MemoryStore {
             }
             prov.insert("confidence".into(), json!(c));
         }
-        prov.insert("source".into(), json!(if req.sources.is_empty() { "synthesis" } else { "secondary" }));
+        prov.insert(
+            "source".into(),
+            json!(if req.sources.is_empty() {
+                "synthesis"
+            } else {
+                "secondary"
+            }),
+        );
         fm.insert("provenance".into(), Value::Object(prov));
         let mut body = req.content.trim().to_string();
         if !req.sources.is_empty() {
@@ -436,7 +573,9 @@ impl MemoryStore {
                 body.push_str(&format!("[^s{}]: {}\n", i + 1, s));
             }
             // Cite every source once so footnotes are referenced (OKF §5.1).
-            let cites: String = (1..=req.sources.len()).map(|i| format!("[^s{i}]")).collect();
+            let cites: String = (1..=req.sources.len())
+                .map(|i| format!("[^s{i}]"))
+                .collect();
             body = body.replacen("\n\n[^s1]:", &format!(" {cites}\n\n[^s1]:"), 1);
         }
         let mut links = vec![];
@@ -455,22 +594,45 @@ impl MemoryStore {
                 e.insert("state".into(), json!("open"));
             }
             links.push(Value::Object(e));
-            mirrors.push(format!("- {}: [{}]({})", l.rel, target.display_title().replace(['[', ']'], ""), relative_path(&path, &target.path)));
+            mirrors.push(format!(
+                "- {}: [{}]({})",
+                l.rel,
+                target.display_title().replace(['[', ']'], ""),
+                relative_path(&path, &target.path)
+            ));
         }
         if !links.is_empty() {
             fm.insert("links".into(), Value::Array(links));
             body.push_str(&format!("\n\n## Related\n\n{}\n", mirrors.join("\n")));
         }
-        atomic_write(&self.root.join(&path), &edit::render(&edit::emit_mapping(&fm), &body))?;
-        self.log(now, "Creation", &format!("[{}]({}) by {}", req.title.trim(), path, self.actor))?;
+        atomic_write(
+            &self.root.join(&path),
+            &edit::render(&edit::emit_mapping(&fm), &body),
+        )?;
+        self.log(
+            now,
+            "Creation",
+            &format!("[{}]({}) by {}", req.title.trim(), path, self.actor),
+        )?;
         let rec = self.reload(&path)?;
         Ok((rec, similar.into_iter().filter(|h| h.id != id).collect()))
     }
 
     /// Ranked recall. `all` includes deprecated memories (with their successors).
-    pub fn recall(&self, query: &str, limit: usize, tag: Option<String>, all: bool, now: Instant) -> Result<Vec<Hit>, OkfError> {
+    pub fn recall(
+        &self,
+        query: &str,
+        limit: usize,
+        tag: Option<String>,
+        all: bool,
+        now: Instant,
+    ) -> Result<Vec<Hit>, OkfError> {
         let b = self.bundle()?;
-        let f = search::Filters { tag, current: !all, ..Default::default() };
+        let f = search::Filters {
+            tag,
+            current: !all,
+            ..Default::default()
+        };
         Ok(self.hits(&b, &search::rank(&b, query, &f, now, limit), now))
     }
 
@@ -498,42 +660,77 @@ impl MemoryStore {
         let changed_content = u.content.is_some() || u.append.is_some();
         if let Some(content) = &u.content {
             // Keep the Related section (typed-link mirrors) when replacing content.
-            let related = c.body.find("\n## Related\n").map(|i| c.body[i..].to_string()).unwrap_or_default();
+            let related = c
+                .body
+                .find("\n## Related\n")
+                .map(|i| c.body[i..].to_string())
+                .unwrap_or_default();
             doc = edit::set_body(&doc, &format!("{}{}", content.trim(), related)).map_err(ed)?;
         } else if let Some(extra) = &u.append {
-            doc = edit::set_body(&doc, &format!("{}\n\n{}", c.body.trim_end(), extra.trim())).map_err(ed)?;
+            doc = edit::set_body(&doc, &format!("{}\n\n{}", c.body.trim_end(), extra.trim()))
+                .map_err(ed)?;
         }
         if changed_content || u.title.is_some() {
-            doc = edit::set_key(&doc, "generated", &json!({"by": self.actor, "at": now.to_rfc3339()})).map_err(ed)?;
+            doc = edit::set_key(
+                &doc,
+                "generated",
+                &json!({"by": self.actor, "at": now.to_rfc3339()}),
+            )
+            .map_err(ed)?;
         }
         atomic_write(&self.root.join(&c.path), &doc)?;
-        self.log(now, "Update", &format!("[{}]({}) by {}", c.display_title(), c.path, self.actor))?;
+        self.log(
+            now,
+            "Update",
+            &format!("[{}]({}) by {}", c.display_title(), c.path, self.actor),
+        )?;
         self.reload(&c.path)
     }
 
     /// Append a verification event (`human:<id>` gives human-reviewed).
     pub fn verify(&self, r: &str, by: &str, now: Instant) -> Result<Record, OkfError> {
         if rusalka_okf::model::ActorKind::of(by) == rusalka_okf::model::ActorKind::Unknown {
-            return Err(OkfError::usage(format!("{by:?} is not an actor: use <producer>/<version> or <scheme>:<id> such as human:<id> (OKF §7)")));
+            return Err(OkfError::usage(format!(
+                "{by:?} is not an actor: use <producer>/<version> or <scheme>:<id> such as human:<id> (OKF §7)"
+            )));
         }
         let b = self.bundle()?;
         let c = self.require(&b, r)?;
-        let mut events: Vec<Value> = list_items(c.frontmatter.get("verified")).into_iter().cloned().collect();
+        let mut events: Vec<Value> = list_items(c.frontmatter.get("verified"))
+            .into_iter()
+            .cloned()
+            .collect();
         events.push(json!({"by": by, "at": now.to_rfc3339()}));
-        let doc = edit::set_key(&self.read_doc(c)?, "verified", &Value::Array(events)).map_err(|e| OkfError::validation(e.to_string()))?;
+        let doc = edit::set_key(&self.read_doc(c)?, "verified", &Value::Array(events))
+            .map_err(|e| OkfError::validation(e.to_string()))?;
         atomic_write(&self.root.join(&c.path), &doc)?;
         self.reload(&c.path)
     }
 
-    fn add_link(&self, b: &Bundle, from: &Concept, to: &Concept, entry: Map<String, Value>, now: Instant) -> Result<(), OkfError> {
+    fn add_link(
+        &self,
+        b: &Bundle,
+        from: &Concept,
+        to: &Concept,
+        entry: Map<String, Value>,
+        now: Instant,
+    ) -> Result<(), OkfError> {
         let _ = now;
-        let mut links: Vec<Value> = list_items(from.frontmatter.get("links")).into_iter().cloned().collect();
+        let mut links: Vec<Value> = list_items(from.frontmatter.get("links"))
+            .into_iter()
+            .cloned()
+            .collect();
         links.push(Value::Object(entry.clone()));
-        let mut doc = edit::set_key(&self.read_doc(from)?, "links", &Value::Array(links)).map_err(|e| OkfError::validation(e.to_string()))?;
+        let mut doc = edit::set_key(&self.read_doc(from)?, "links", &Value::Array(links))
+            .map_err(|e| OkfError::validation(e.to_string()))?;
         // Body mirror (AI-XF §6.4).
-        let rel = entry.get("rel").and_then(Value::as_str).unwrap_or("relates-to");
+        let rel = entry
+            .get("rel")
+            .and_then(Value::as_str)
+            .unwrap_or("relates-to");
         let line = format!("- {rel}: {}", self.link_md(from, to));
-        let body = if from.body.contains("\n## Related\n") || from.body.starts_with("## Related\n") {
+        let body = if from.body.contains("\n## Related\n") || from.body.starts_with("## Related\n")
+        {
             format!("{}\n{line}\n", from.body.trim_end())
         } else {
             format!("{}\n\n## Related\n\n{line}\n", from.body.trim_end())
@@ -544,10 +741,19 @@ impl MemoryStore {
     }
 
     /// Add a typed relationship with its body mirror.
-    pub fn link(&self, from: &str, rel: &str, to: &str, note: Option<&str>, now: Instant) -> Result<Record, OkfError> {
+    pub fn link(
+        &self,
+        from: &str,
+        rel: &str,
+        to: &str,
+        note: Option<&str>,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
         let rel = rel.trim();
         if rel.is_empty() || !rel.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
-            return Err(OkfError::usage("rel must be lowercase kebab-case, e.g. depends-on, supports, references"));
+            return Err(OkfError::usage(
+                "rel must be lowercase kebab-case, e.g. depends-on, supports, references",
+            ));
         }
         let b = self.bundle()?;
         let f = self.require(&b, from)?;
@@ -568,58 +774,118 @@ impl MemoryStore {
     }
 
     /// Record an open contradiction (AI-XF §6.5). Both memories stay intact.
-    pub fn contradict(&self, a: &str, b_ref: &str, note: Option<&str>, now: Instant) -> Result<Record, OkfError> {
+    pub fn contradict(
+        &self,
+        a: &str,
+        b_ref: &str,
+        note: Option<&str>,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
         let rec = self.link(a, "contradicts", b_ref, note, now)?;
         let b = self.bundle()?;
         let other = self.require(&b, b_ref)?;
-        self.log(now, "Contradiction", &format!("`{}` contradicts `{}`{}", rec.id, Self::memory_id(other), note.map(|n| format!(": {n}")).unwrap_or_default()))?;
+        self.log(
+            now,
+            "Contradiction",
+            &format!(
+                "`{}` contradicts `{}`{}",
+                rec.id,
+                Self::memory_id(other),
+                note.map(|n| format!(": {n}")).unwrap_or_default()
+            ),
+        )?;
         Ok(rec)
     }
 
     /// Resolve a contradiction declared on `a` (or on `b`).
-    pub fn resolve(&self, a: &str, b_ref: &str, outcome: &str, by: &str, now: Instant) -> Result<Record, OkfError> {
+    pub fn resolve(
+        &self,
+        a: &str,
+        b_ref: &str,
+        outcome: &str,
+        by: &str,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
         if !matches!(outcome, "superseded" | "reconciled" | "both-stand") {
-            return Err(OkfError::usage("outcome must be superseded, reconciled or both-stand"));
+            return Err(OkfError::usage(
+                "outcome must be superseded, reconciled or both-stand",
+            ));
         }
         let b = self.bundle()?;
         let ca = self.require(&b, a)?;
         let cb = self.require(&b, b_ref)?;
         for (decl, other) in [(ca, cb), (cb, ca)] {
             let other_id = Self::memory_id(other);
-            let mut links: Vec<Value> = list_items(decl.frontmatter.get("links")).into_iter().cloned().collect();
+            let mut links: Vec<Value> = list_items(decl.frontmatter.get("links"))
+                .into_iter()
+                .cloned()
+                .collect();
             let mut hit = false;
             for l in links.iter_mut() {
-                if l.get("rel").and_then(Value::as_str) == Some("contradicts") && l.get("to").and_then(Value::as_str) == Some(other_id.as_str()) {
+                if l.get("rel").and_then(Value::as_str) == Some("contradicts")
+                    && l.get("to").and_then(Value::as_str) == Some(other_id.as_str())
+                {
                     l["state"] = json!("resolved");
                     l["resolved"] = json!({"by": by, "at": now.to_rfc3339(), "outcome": outcome});
                     hit = true;
                 }
             }
             if hit {
-                let doc = edit::set_key(&self.read_doc(decl)?, "links", &Value::Array(links)).map_err(|e| OkfError::validation(e.to_string()))?;
+                let doc = edit::set_key(&self.read_doc(decl)?, "links", &Value::Array(links))
+                    .map_err(|e| OkfError::validation(e.to_string()))?;
                 atomic_write(&self.root.join(&decl.path), &doc)?;
-                self.log(now, "Resolution", &format!("`{}` vs `{}`: {outcome} (by {by})", Self::memory_id(decl), other_id))?;
+                self.log(
+                    now,
+                    "Resolution",
+                    &format!(
+                        "`{}` vs `{}`: {outcome} (by {by})",
+                        Self::memory_id(decl),
+                        other_id
+                    ),
+                )?;
                 return self.reload(&decl.path);
             }
         }
-        Err(OkfError::validation(format!("no contradicts edge between {a} and {b_ref}")))
+        Err(OkfError::validation(format!(
+            "no contradicts edge between {a} and {b_ref}"
+        )))
     }
 
     /// Retire a memory as a tombstone: `status: deprecated`, optional successor
     /// (`superseded_by` + `superseded-by`/`merged-into` edge), a log entry. Never deletes.
-    pub fn forget(&self, r: &str, reason: Option<&str>, successor: Option<&str>, merged: bool, now: Instant) -> Result<Record, OkfError> {
+    pub fn forget(
+        &self,
+        r: &str,
+        reason: Option<&str>,
+        successor: Option<&str>,
+        merged: bool,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
         let b = self.bundle()?;
         let c = self.require(&b, r)?;
         let ed = |e: edit::EditError| OkfError::validation(e.to_string());
-        let mut doc = edit::set_key(&self.read_doc(c)?, "status", &json!("deprecated")).map_err(ed)?;
-        let mut note = format!("> **Retired** {}{}.", now.to_date_string(), reason.map(|r| format!(": {r}")).unwrap_or_default());
+        let mut doc =
+            edit::set_key(&self.read_doc(c)?, "status", &json!("deprecated")).map_err(ed)?;
+        let mut note = format!(
+            "> **Retired** {}{}.",
+            now.to_date_string(),
+            reason.map(|r| format!(": {r}")).unwrap_or_default()
+        );
         if let Some(s) = successor {
             let t = self.require(&b, s)?;
             if t.id == c.id {
                 return Err(OkfError::usage("a memory cannot succeed itself"));
             }
-            doc = edit::set_key(&doc, "superseded_by", &json!(relative_path(&c.path, &t.path))).map_err(ed)?;
-            let mut links: Vec<Value> = list_items(c.frontmatter.get("links")).into_iter().cloned().collect();
+            doc = edit::set_key(
+                &doc,
+                "superseded_by",
+                &json!(relative_path(&c.path, &t.path)),
+            )
+            .map_err(ed)?;
+            let mut links: Vec<Value> = list_items(c.frontmatter.get("links"))
+                .into_iter()
+                .cloned()
+                .collect();
             links.push(json!({"rel": if merged { "merged-into" } else { "superseded-by" }, "to": Self::memory_id(t), "by": self.actor, "at": now.to_rfc3339()}));
             doc = edit::set_key(&doc, "links", &Value::Array(links)).map_err(ed)?;
             note.push_str(&format!(" See {}.", self.link_md(c, t)));
@@ -627,7 +893,17 @@ impl MemoryStore {
         doc = edit::set_body(&doc, &format!("{note}\n\n{}", c.body.trim())).map_err(ed)?;
         atomic_write(&self.root.join(&c.path), &doc)?;
         let word = if merged { "Merge" } else { "Deprecation" };
-        self.log(now, word, &format!("[{}]({}){}{}", c.display_title(), c.path, successor.map(|s| format!(" → `{s}`")).unwrap_or_default(), reason.map(|r| format!(": {r}")).unwrap_or_default()))?;
+        self.log(
+            now,
+            word,
+            &format!(
+                "[{}]({}){}{}",
+                c.display_title(),
+                c.path,
+                successor.map(|s| format!(" → `{s}`")).unwrap_or_default(),
+                reason.map(|r| format!(": {r}")).unwrap_or_default()
+            ),
+        )?;
         self.reload(&c.path)
     }
 
@@ -636,7 +912,9 @@ impl MemoryStore {
         let mut out = vec![];
         for c in &b.concepts {
             for l in list_items(c.frontmatter.get("links")) {
-                if l.get("rel").and_then(Value::as_str) == Some("contradicts") && l.get("state").and_then(Value::as_str).unwrap_or("open") == "open" {
+                if l.get("rel").and_then(Value::as_str) == Some("contradicts")
+                    && l.get("state").and_then(Value::as_str).unwrap_or("open") == "open"
+                {
                     out.push(json!({"from": Self::memory_id(c), "to": l.get("to"), "note": l.get("note"), "by": l.get("by"), "at": l.get("at")}));
                 }
             }
@@ -645,7 +923,12 @@ impl MemoryStore {
     }
 
     /// A markdown digest for an agent's context window, within `budget` characters.
-    pub fn context(&self, query: Option<&str>, budget: usize, now: Instant) -> Result<String, OkfError> {
+    pub fn context(
+        &self,
+        query: Option<&str>,
+        budget: usize,
+        now: Instant,
+    ) -> Result<String, OkfError> {
         let b = self.bundle()?;
         let ns = self.namespace();
         let mut s = format!("# Memory context ({ns})\n\n");
@@ -655,21 +938,53 @@ impl MemoryStore {
         }
         s.push_str("Trust: human-reviewed > machine-confirmed > unverified. Recall with memory_recall; record conflicts with memory_contradict; retire with memory_forget.\n\n");
         let mut picked: Vec<&Concept> = match query {
-            Some(q) if !q.trim().is_empty() => search::rank(&b, q, &search::Filters { current: true, ..Default::default() }, now, 25).iter().filter_map(|h| b.get(&h.id)).collect(),
+            Some(q) if !q.trim().is_empty() => search::rank(
+                &b,
+                q,
+                &search::Filters {
+                    current: true,
+                    ..Default::default()
+                },
+                now,
+                25,
+            )
+            .iter()
+            .filter_map(|h| b.get(&h.id))
+            .collect(),
             _ => {
-                let mut v: Vec<&Concept> = b.concepts.iter().filter(|c| c.frontmatter.is_current()).collect();
+                let mut v: Vec<&Concept> = b
+                    .concepts
+                    .iter()
+                    .filter(|c| c.frontmatter.is_current())
+                    .collect();
                 v.sort_by(|x, y| {
-                    let k = |c: &Concept| (std::cmp::Reverse(c.frontmatter.trust_tier()), std::cmp::Reverse(c.frontmatter.generated_at().map(|t| t.secs).unwrap_or(0)));
+                    let k = |c: &Concept| {
+                        (
+                            std::cmp::Reverse(c.frontmatter.trust_tier()),
+                            std::cmp::Reverse(
+                                c.frontmatter.generated_at().map(|t| t.secs).unwrap_or(0),
+                            ),
+                        )
+                    };
                     k(x).cmp(&k(y))
                 });
                 v
             }
         };
         picked.truncate(40);
-        s.push_str(if query.is_some() { "## Relevant memories\n\n" } else { "## Memories\n\n" });
+        s.push_str(if query.is_some() {
+            "## Relevant memories\n\n"
+        } else {
+            "## Memories\n\n"
+        });
         for c in picked {
             let fm = &c.frontmatter;
-            let mut line = format!("- **{}** (`{}`, {}", c.display_title(), Self::memory_id(c), fm.trust_tier().as_str());
+            let mut line = format!(
+                "- **{}** (`{}`, {}",
+                c.display_title(),
+                Self::memory_id(c),
+                fm.trust_tier().as_str()
+            );
             if fm.is_stale(now) {
                 line.push_str(", stale");
             }
@@ -690,11 +1005,23 @@ impl MemoryStore {
         if !open.is_empty() {
             s.push_str("\n## Open contradictions\n\n");
             for o in open.iter().take(10) {
-                s.push_str(&format!("- `{}` ⟂ `{}`{}\n", o["from"].as_str().unwrap_or(""), o["to"].as_str().unwrap_or(""), o["note"].as_str().map(|n| format!(": {n}")).unwrap_or_default()));
+                s.push_str(&format!(
+                    "- `{}` ⟂ `{}`{}\n",
+                    o["from"].as_str().unwrap_or(""),
+                    o["to"].as_str().unwrap_or(""),
+                    o["note"]
+                        .as_str()
+                        .map(|n| format!(": {n}"))
+                        .unwrap_or_default()
+                ));
             }
         }
         if let Ok(log) = std::fs::read_to_string(self.root.join("log.md")) {
-            let recent: Vec<&str> = log.lines().filter(|l| l.starts_with("* ") || l.starts_with("## ")).take(12).collect();
+            let recent: Vec<&str> = log
+                .lines()
+                .filter(|l| l.starts_with("* ") || l.starts_with("## "))
+                .take(12)
+                .collect();
             if !recent.is_empty() {
                 s.push_str("\n## Recent activity\n\n");
                 for l in recent {
@@ -723,7 +1050,9 @@ impl MemoryStore {
         let mut status: BTreeMap<String, usize> = BTreeMap::new();
         let mut stale = 0;
         for c in &b.concepts {
-            *trust.entry(c.frontmatter.trust_tier().as_str()).or_default() += 1;
+            *trust
+                .entry(c.frontmatter.trust_tier().as_str())
+                .or_default() += 1;
             *status.entry(c.frontmatter.effective_status()).or_default() += 1;
             stale += usize::from(c.frontmatter.is_stale(now));
         }
@@ -754,7 +1083,10 @@ impl MemoryStore {
 
 /// Relative path from one bundle file to another (`a/b.md`, `a/c/d.md` → `c/d.md`).
 pub fn relative_path(from: &str, to: &str) -> String {
-    let fd: Vec<&str> = paths::dir_of(from).split('/').filter(|s| !s.is_empty()).collect();
+    let fd: Vec<&str> = paths::dir_of(from)
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .collect();
     let td: Vec<&str> = to.split('/').collect();
     let common = fd.iter().zip(td.iter()).take_while(|(a, b)| a == b).count();
     let mut parts: Vec<String> = std::iter::repeat_n("..".to_string(), fd.len() - common).collect();
@@ -770,10 +1102,19 @@ fn percent_encode_spaces(p: &str) -> String {
 fn snippet(body: &str, n: usize) -> String {
     let text: String = body
         .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with('#') && !l.starts_with("[^") && !l.starts_with('>'))
+        .filter(|l| {
+            !l.trim().is_empty()
+                && !l.starts_with('#')
+                && !l.starts_with("[^")
+                && !l.starts_with('>')
+        })
         .collect::<Vec<_>>()
         .join(" ");
-    let text = text.split_whitespace().filter(|w| !(w.starts_with("[^") && w.ends_with(']'))).collect::<Vec<_>>().join(" ");
+    let text = text
+        .split_whitespace()
+        .filter(|w| !(w.starts_with("[^") && w.ends_with(']')))
+        .collect::<Vec<_>>()
+        .join(" ");
     let text = text.split("[^").next().unwrap_or("").trim().to_string();
     if text.chars().count() <= n {
         return text;
@@ -788,19 +1129,31 @@ mod tests {
 
     #[test]
     fn slugs_and_paths() {
-        assert_eq!(slugify("Sub-200 ms voice replies need on-device processing!"), "sub-200-ms-voice-replies-need-on-device-processing");
+        assert_eq!(
+            slugify("Sub-200 ms voice replies need on-device processing!"),
+            "sub-200-ms-voice-replies-need-on-device-processing"
+        );
         assert_eq!(slugify("///"), "memory");
         assert_eq!(relative_path("memories/a.md", "memories/b.md"), "b.md");
-        assert_eq!(relative_path("memories/a.md", "tables/x y.md"), "../tables/x%20y.md");
+        assert_eq!(
+            relative_path("memories/a.md", "tables/x y.md"),
+            "../tables/x%20y.md"
+        );
         assert_eq!(relative_path("a.md", "memories/b.md"), "memories/b.md");
     }
 
     #[test]
     fn log_append_keeps_history() {
         let l = append_log("", "2026-07-01", "Creation", "x");
-        assert_eq!(l, "# Directory Update Log\n\n## 2026-07-01\n* **Creation**: x\n");
+        assert_eq!(
+            l,
+            "# Directory Update Log\n\n## 2026-07-01\n* **Creation**: x\n"
+        );
         let l = append_log(&l, "2026-07-01", "Update", "y");
-        assert_eq!(l, "# Directory Update Log\n\n## 2026-07-01\n* **Creation**: x\n* **Update**: y\n");
+        assert_eq!(
+            l,
+            "# Directory Update Log\n\n## 2026-07-01\n* **Creation**: x\n* **Update**: y\n"
+        );
         let l = append_log(&l, "2026-07-02", "Gap", "z");
         assert!(l.starts_with("# Directory Update Log\n\n## 2026-07-02\n* **Gap**: z\n\n## 2026-07-01\n* **Creation**: x\n* **Update**: y\n"), "{l}");
     }

@@ -74,7 +74,11 @@ impl Filters {
         }
         if let Some(q) = &self.text {
             let q = q.to_lowercase();
-            let hay = [fm.title().unwrap_or_default(), fm.description().unwrap_or_default(), c.body.clone()];
+            let hay = [
+                fm.title().unwrap_or_default(),
+                fm.description().unwrap_or_default(),
+                c.body.clone(),
+            ];
             if !hay.iter().any(|h| h.to_lowercase().contains(&q)) {
                 return false;
             }
@@ -133,7 +137,11 @@ pub fn rank(b: &Bundle, query: &str, f: &Filters, now: Instant, limit: usize) ->
             add(&c.type_name(), 1.0);
             add(&c.id.replace(['/', '-', '_'], " "), 1.5);
             add(&c.body, 1.0);
-            for a in fm.get("aliases").map(|v| crate::model::list_items(Some(v))).unwrap_or_default() {
+            for a in fm
+                .get("aliases")
+                .map(|v| crate::model::list_items(Some(v)))
+                .unwrap_or_default()
+            {
                 if let Some(s) = crate::model::scalar_str(a) {
                     add(&s, 3.0);
                 }
@@ -172,10 +180,18 @@ pub fn rank(b: &Bundle, query: &str, f: &Filters, now: Instant, limit: usize) ->
             if fm.is_stale(now) {
                 score *= 0.8;
             }
-            Some(Hit { id: c.id.clone(), score: (score * 1000.0).round() / 1000.0 })
+            Some(Hit {
+                id: c.id.clone(),
+                score: (score * 1000.0).round() / 1000.0,
+            })
         })
         .collect();
-    hits.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.id.cmp(&b.id)));
+    hits.sort_by(|a, b| {
+        b.score
+            .partial_cmp(&a.score)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.id.cmp(&b.id))
+    });
     hits.truncate(limit.max(1));
     hits
 }
@@ -189,9 +205,18 @@ mod tests {
         Bundle::from_files(
             "m",
             [
-                InputFile::text("tables/orders.md", "---\ntype: Table\ntitle: Customer Orders\ntags: [sales]\n---\nOne row per order.\n"),
-                InputFile::text("tables/users.md", "---\ntype: Table\ntitle: Users\ntags: [auth]\nstatus: deprecated\n---\nUsers and orders.\n"),
-                InputFile::text("playbooks/fresh.md", "---\ntype: Playbook\nstale_after: 2020-01-01\n---\nFreshness of orders.\n"),
+                InputFile::text(
+                    "tables/orders.md",
+                    "---\ntype: Table\ntitle: Customer Orders\ntags: [sales]\n---\nOne row per order.\n",
+                ),
+                InputFile::text(
+                    "tables/users.md",
+                    "---\ntype: Table\ntitle: Users\ntags: [auth]\nstatus: deprecated\n---\nUsers and orders.\n",
+                ),
+                InputFile::text(
+                    "playbooks/fresh.md",
+                    "---\ntype: Playbook\nstale_after: 2020-01-01\n---\nFreshness of orders.\n",
+                ),
             ],
         )
     }
@@ -200,17 +225,59 @@ mod tests {
     fn filters() {
         let now = Instant::from_secs(1_800_000_000);
         let b = b();
-        let ids = |f: Filters| search(&b, &f, now).into_iter().map(|c| c.id.clone()).collect::<Vec<_>>();
-        assert_eq!(ids(Filters { tag: Some("SALES".into()), ..Default::default() }), vec!["tables/orders"]);
-        assert_eq!(ids(Filters { type_name: Some("table".into()), current: true, ..Default::default() }), vec!["tables/orders"]);
-        assert_eq!(ids(Filters { stale: true, ..Default::default() }), vec!["playbooks/fresh"]);
-        assert_eq!(ids(Filters { status: Some("deprecated".into()), ..Default::default() }), vec!["tables/users"]);
-        assert_eq!(ids(Filters { text: Some("FRESHNESS".into()), ..Default::default() }), vec!["playbooks/fresh"]);
+        let ids = |f: Filters| {
+            search(&b, &f, now)
+                .into_iter()
+                .map(|c| c.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(Filters {
+                tag: Some("SALES".into()),
+                ..Default::default()
+            }),
+            vec!["tables/orders"]
+        );
+        assert_eq!(
+            ids(Filters {
+                type_name: Some("table".into()),
+                current: true,
+                ..Default::default()
+            }),
+            vec!["tables/orders"]
+        );
+        assert_eq!(
+            ids(Filters {
+                stale: true,
+                ..Default::default()
+            }),
+            vec!["playbooks/fresh"]
+        );
+        assert_eq!(
+            ids(Filters {
+                status: Some("deprecated".into()),
+                ..Default::default()
+            }),
+            vec!["tables/users"]
+        );
+        assert_eq!(
+            ids(Filters {
+                text: Some("FRESHNESS".into()),
+                ..Default::default()
+            }),
+            vec!["playbooks/fresh"]
+        );
     }
 
     #[test]
     fn ranking_prefers_title_and_current() {
-        let hits = rank(&b(), "orders", &Filters::default(), Instant::from_secs(1_800_000_000), 10);
+        let hits = rank(
+            &b(),
+            "orders",
+            &Filters::default(),
+            Instant::from_secs(1_800_000_000),
+            10,
+        );
         assert_eq!(hits[0].id, "tables/orders");
         assert_eq!(hits.len(), 3);
     }

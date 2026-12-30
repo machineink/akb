@@ -36,7 +36,9 @@ pub enum Resolved {
 
 /// `true` when `s` starts with an RFC 3986 scheme followed by `:`.
 pub fn has_scheme(s: &str) -> bool {
-    let Some((scheme, _)) = s.split_once(':') else { return false };
+    let Some((scheme, _)) = s.split_once(':') else {
+        return false;
+    };
     let mut chars = scheme.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphabetic())
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
@@ -83,11 +85,21 @@ pub fn resolve(from_file: &str, target: &str) -> Resolved {
     if no_query.is_empty() {
         return Resolved::SelfOrEmpty;
     }
-    let decoded = percent_decode_str(no_query).decode_utf8_lossy().replace('\\', "/");
+    let decoded = percent_decode_str(no_query)
+        .decode_utf8_lossy()
+        .replace('\\', "/");
     let rooted = decoded.starts_with('/');
-    let joined = if rooted { decoded.to_string() } else { format!("{}/{}", dir_of(from_file), decoded) };
+    let joined = if rooted {
+        decoded.to_string()
+    } else {
+        format!("{}/{}", dir_of(from_file), decoded)
+    };
     match normalize(&joined) {
-        Some(path) => Resolved::InBundle { path, fragment, rooted },
+        Some(path) => Resolved::InBundle {
+            path,
+            fragment,
+            rooted,
+        },
         None => Resolved::Outside,
     }
 }
@@ -107,16 +119,34 @@ mod tests {
     use super::*;
 
     fn ib(p: &str) -> Resolved {
-        Resolved::InBundle { path: p.into(), fragment: None, rooted: false }
+        Resolved::InBundle {
+            path: p.into(),
+            fragment: None,
+            rooted: false,
+        }
     }
 
     #[test]
     fn rules() {
-        assert_eq!(resolve("tables/orders.md", "customers.md"), ib("tables/customers.md"));
-        assert_eq!(resolve("playbooks/x.md", "../tables/orders.md"), ib("tables/orders.md"));
-        assert!(matches!(resolve("a/b.md", "/tables/x.md#s"), Resolved::InBundle { path, fragment: Some(f), rooted: true } if path == "tables/x.md" && f == "s"));
-        assert!(matches!(resolve("a.md", "https://x.y/z"), Resolved::External { .. }));
-        assert!(matches!(resolve("a.md", "mailto:a@b"), Resolved::External { .. }));
+        assert_eq!(
+            resolve("tables/orders.md", "customers.md"),
+            ib("tables/customers.md")
+        );
+        assert_eq!(
+            resolve("playbooks/x.md", "../tables/orders.md"),
+            ib("tables/orders.md")
+        );
+        assert!(
+            matches!(resolve("a/b.md", "/tables/x.md#s"), Resolved::InBundle { path, fragment: Some(f), rooted: true } if path == "tables/x.md" && f == "s")
+        );
+        assert!(matches!(
+            resolve("a.md", "https://x.y/z"),
+            Resolved::External { .. }
+        ));
+        assert!(matches!(
+            resolve("a.md", "mailto:a@b"),
+            Resolved::External { .. }
+        ));
         assert_eq!(resolve("a.md", "#frag"), Resolved::SelfOrEmpty);
         assert_eq!(resolve("a.md", "../../etc/passwd"), Resolved::Outside);
         assert_eq!(resolve("a.md", "my%20concept.md"), ib("my concept.md"));

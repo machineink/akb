@@ -218,8 +218,13 @@ impl ActorKind {
             return ActorKind::Unknown;
         }
         if let Some((scheme, id)) = a.split_once(':') {
-            let valid_scheme = scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-                && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.' | '_'))
+            let valid_scheme = scheme
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.' | '_'))
                 && !scheme.contains('/');
             if valid_scheme && !id.is_empty() {
                 return match scheme {
@@ -243,7 +248,9 @@ impl ActorKind {
 }
 
 /// Trust tiers of OKF §5.3, lowest to highest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum TrustTier {
     /// No current verification event.
@@ -306,7 +313,11 @@ pub enum Freshness {
 impl Frontmatter {
     /// Build from a raw mapping.
     pub fn from_map(raw: Map<String, Value>) -> Self {
-        Self { raw, notes: vec![], key_lines: vec![] }
+        Self {
+            raw,
+            notes: vec![],
+            key_lines: vec![],
+        }
     }
 
     /// Raw value for a key.
@@ -321,7 +332,10 @@ impl Frontmatter {
 
     /// Line of a top-level key, if recorded.
     pub fn line_of(&self, key: &str) -> Option<usize> {
-        self.key_lines.iter().find(|(k, _)| k == key).map(|(_, l)| *l)
+        self.key_lines
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, l)| *l)
     }
 
     /// `type` (REQUIRED for a concept).
@@ -343,7 +357,10 @@ impl Frontmatter {
 
     /// `tags`: a list of scalars; a single scalar is one tag (never split).
     pub fn tags(&self) -> Vec<String> {
-        list_items(self.raw.get("tags")).into_iter().filter_map(scalar_str).collect()
+        list_items(self.raw.get("tags"))
+            .into_iter()
+            .filter_map(scalar_str)
+            .collect()
     }
 
     /// `sources` entries. A mapping is read as a list of one.
@@ -368,7 +385,11 @@ impl Frontmatter {
                     withheld: m.get("withheld").and_then(Value::as_u64),
                     malformed: false,
                 },
-                _ => Source { index, malformed: true, ..Default::default() },
+                _ => Source {
+                    index,
+                    malformed: true,
+                    ..Default::default()
+                },
             })
             .collect()
     }
@@ -381,7 +402,10 @@ impl Frontmatter {
     /// `generated`, when it is a mapping.
     pub fn generated(&self) -> Option<Generated> {
         match self.raw.get("generated") {
-            Some(Value::Object(m)) => Some(Generated { by: m.get("by").and_then(scalar_str), at: m.get("at").and_then(scalar_str) }),
+            Some(Value::Object(m)) => Some(Generated {
+                by: m.get("by").and_then(scalar_str),
+                at: m.get("at").and_then(scalar_str),
+            }),
             _ => None,
         }
     }
@@ -392,8 +416,15 @@ impl Frontmatter {
             .into_iter()
             .enumerate()
             .map(|(index, v)| match v {
-                Value::Object(m) => Verification { index, by: m.get("by").and_then(scalar_str), at: m.get("at").and_then(scalar_str) },
-                _ => Verification { index, ..Default::default() },
+                Value::Object(m) => Verification {
+                    index,
+                    by: m.get("by").and_then(scalar_str),
+                    at: m.get("at").and_then(scalar_str),
+                },
+                _ => Verification {
+                    index,
+                    ..Default::default()
+                },
             })
             .collect()
     }
@@ -455,7 +486,10 @@ impl Frontmatter {
         self.generated()
             .and_then(|g| g.at)
             .and_then(|a| Instant::parse_okf(&a).ok().map(|(t, _)| t))
-            .or_else(|| self.legacy_timestamp().and_then(|t| Instant::parse_lenient(&t)))
+            .or_else(|| {
+                self.legacy_timestamp()
+                    .and_then(|t| Instant::parse_lenient(&t))
+            })
     }
 
     /// Derive the trust tier from current events only (OKF v0.3 §5.3; AI-XF §7.1).
@@ -464,8 +498,9 @@ impl Frontmatter {
     /// `generated.at`. When `generated` is present without a valid `at`, no event is current.
     pub fn trust(&self) -> TrustAssessment {
         let generated = self.generated();
-        let gen_at: Option<Option<Instant>> =
-            generated.map(|g| g.at.and_then(|a| Instant::parse_okf(&a).ok().map(|(t, _)| t)));
+        let gen_at: Option<Option<Instant>> = generated.map(|g| {
+            g.at.and_then(|a| Instant::parse_okf(&a).ok().map(|(t, _)| t))
+        });
         let mut out = TrustAssessment {
             tier: TrustTier::Unverified,
             current: vec![],
@@ -553,9 +588,15 @@ impl Frontmatter {
         match self.raw.get("executor") {
             Some(Value::Object(m)) => Some(Executor {
                 resource: m.get("resource").and_then(scalar_str),
-                receipt: list_items(m.get("receipt")).into_iter().filter_map(scalar_str).collect(),
+                receipt: list_items(m.get("receipt"))
+                    .into_iter()
+                    .filter_map(scalar_str)
+                    .collect(),
             }),
-            Some(Value::String(s)) if !s.trim().is_empty() => Some(Executor { resource: Some(s.clone()), receipt: vec![] }),
+            Some(Value::String(s)) if !s.trim().is_empty() => Some(Executor {
+                resource: Some(s.clone()),
+                receipt: vec![],
+            }),
             _ => None,
         }
     }
@@ -563,8 +604,12 @@ impl Frontmatter {
     /// `attester`.
     pub fn attester(&self) -> Option<Attester> {
         match self.raw.get("attester") {
-            Some(Value::Object(m)) => Some(Attester { resource: m.get("resource").and_then(scalar_str) }),
-            Some(Value::String(s)) if !s.trim().is_empty() => Some(Attester { resource: Some(s.clone()) }),
+            Some(Value::Object(m)) => Some(Attester {
+                resource: m.get("resource").and_then(scalar_str),
+            }),
+            Some(Value::String(s)) if !s.trim().is_empty() => Some(Attester {
+                resource: Some(s.clone()),
+            }),
             _ => None,
         }
     }
@@ -628,7 +673,10 @@ impl Frontmatter {
 
 fn usage_window(v: &Value) -> Option<UsageWindow> {
     match v {
-        Value::Object(m) => Some(UsageWindow { from: m.get("from").and_then(scalar_str), to: m.get("to").and_then(scalar_str) }),
+        Value::Object(m) => Some(UsageWindow {
+            from: m.get("from").and_then(scalar_str),
+            to: m.get("to").and_then(scalar_str),
+        }),
         _ => None,
     }
 }
@@ -637,7 +685,9 @@ fn usage_window(v: &Value) -> Option<UsageWindow> {
 pub fn timestamp_problem(s: &str) -> Option<&'static str> {
     match Instant::parse_okf(s) {
         Ok((_, TimestampForm::DateTime | TimestampForm::DateOnly)) => None,
-        Err(TimestampError::NoOffset) => Some("a date-time needs an explicit UTC offset such as Z or +02:00"),
+        Err(TimestampError::NoOffset) => {
+            Some("a date-time needs an explicit UTC offset such as Z or +02:00")
+        }
         Err(_) => Some("not an RFC 3339 date-time or YYYY-MM-DD date"),
     }
 }
@@ -663,8 +713,14 @@ mod tests {
         assert_eq!(ActorKind::of("human:ahormati"), ActorKind::Human);
         assert_eq!(ActorKind::of("team:fpa"), ActorKind::Team);
         assert_eq!(ActorKind::of("process:nightly"), ActorKind::Process);
-        assert_eq!(ActorKind::of("reference_agent/gemini-2.5-pro"), ActorKind::Agent);
-        assert_eq!(ActorKind::of("agent:x"), ActorKind::OtherScheme("agent".into()));
+        assert_eq!(
+            ActorKind::of("reference_agent/gemini-2.5-pro"),
+            ActorKind::Agent
+        );
+        assert_eq!(
+            ActorKind::of("agent:x"),
+            ActorKind::OtherScheme("agent".into())
+        );
         assert_eq!(ActorKind::of("Jane Doe"), ActorKind::Unknown);
         assert_eq!(ActorKind::of("human:"), ActorKind::Unknown);
     }
@@ -683,18 +739,35 @@ mod tests {
         assert_eq!(t.superseded, vec![0]);
         let bare = fm(json!({"verified": {"by": "human:x", "at": "2026-06-25T09:00:00Z"}}));
         assert_eq!(bare.trust_tier(), TrustTier::HumanReviewed);
-        let no_at = fm(json!({"generated": {"by": "a/1"}, "verified": {"by": "human:x", "at": "2026-06-25T09:00:00Z"}}));
+        let no_at = fm(
+            json!({"generated": {"by": "a/1"}, "verified": {"by": "human:x", "at": "2026-06-25T09:00:00Z"}}),
+        );
         assert_eq!(no_at.trust_tier(), TrustTier::Unverified);
-        assert_eq!(fm(json!({"verified": {"by": "human:x"}})).trust().ignored, vec![0]);
+        assert_eq!(
+            fm(json!({"verified": {"by": "human:x"}})).trust().ignored,
+            vec![0]
+        );
     }
 
     #[test]
     fn freshness_and_status() {
         let now = Instant::parse_okf("2026-07-01T00:00:00Z").unwrap().0;
-        assert_eq!(fm(json!({"stale_after": "2026-06-30"})).freshness(now), Freshness::Stale);
-        assert_eq!(fm(json!({"stale_after": "2027-01-01T00:00:00Z"})).freshness(now), Freshness::Fresh);
-        assert_eq!(fm(json!({"stale_after": "2027-01-01T00:00:00"})).freshness(now), Freshness::Malformed);
-        assert_eq!(fm(json!({"stale_after": null})).freshness(now), Freshness::Fresh);
+        assert_eq!(
+            fm(json!({"stale_after": "2026-06-30"})).freshness(now),
+            Freshness::Stale
+        );
+        assert_eq!(
+            fm(json!({"stale_after": "2027-01-01T00:00:00Z"})).freshness(now),
+            Freshness::Fresh
+        );
+        assert_eq!(
+            fm(json!({"stale_after": "2027-01-01T00:00:00"})).freshness(now),
+            Freshness::Malformed
+        );
+        assert_eq!(
+            fm(json!({"stale_after": null})).freshness(now),
+            Freshness::Fresh
+        );
         assert_eq!(fm(json!({})).effective_status(), "stable");
         assert!(!fm(json!({"status": "active"})).is_current());
     }

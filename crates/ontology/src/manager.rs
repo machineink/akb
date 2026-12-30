@@ -11,7 +11,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::builtin;
-use crate::parse::{OntologyFormat, OntologyInfo, OntologyTerm, TermKind, local_name, parse_ontology};
+use crate::parse::{
+    OntologyFormat, OntologyInfo, OntologyTerm, TermKind, local_name, parse_ontology,
+};
 use crate::{OntologyError, Result};
 
 /// Bundle-relative path of the registry.
@@ -21,7 +23,8 @@ pub const ONTOLOGIES_DIR: &str = ".okf/ontologies";
 /// Frontmatter extension key that overrides a concept's class (CURIE or IRI).
 pub const CLASS_OVERRIDE_KEY: &str = "x-okf-class";
 
-const CONFIG_HEADER: &str = "# Ontology registry of this OKF bundle (managed by rusalka-ontology).\n";
+const CONFIG_HEADER: &str =
+    "# Ontology registry of this OKF bundle (managed by rusalka-ontology).\n";
 
 /// One registered ontology.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,19 +36,33 @@ pub struct OntologyEntry {
     /// Bundle-relative path of the stored copy.
     pub file: String,
     /// Ontology title.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "opt_scalar")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "opt_scalar"
+    )]
     pub title: Option<String>,
     /// Ontology version (`owl:versionInfo`).
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "opt_scalar")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "opt_scalar"
+    )]
     pub version: Option<String>,
     /// RFC 3339 instant of the import.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "opt_scalar")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "opt_scalar"
+    )]
     pub imported_at: Option<String>,
 }
 
 /// Accept any YAML scalar (hand-edited `version: 3`) as a string.
 fn opt_scalar<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<String>, D::Error> {
-    Ok(Option::<Value>::deserialize(d)?.as_ref().and_then(rusalka_okf::model::scalar_str))
+    Ok(Option::<Value>::deserialize(d)?
+        .as_ref()
+        .and_then(rusalka_okf::model::scalar_str))
 }
 
 /// `.okf/ontology.yaml`.
@@ -210,16 +227,25 @@ pub struct OntologyManager {
 }
 
 fn io_err(path: &Path, source: std::io::Error) -> OntologyError {
-    OntologyError::Io { path: path.display().to_string(), source }
+    OntologyError::Io {
+        path: path.display().to_string(),
+        source,
+    }
 }
 
 fn valid_prefix(p: &str) -> bool {
     let mut chars = p.chars();
-    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 fn check_iri(iri: &str) -> Result<()> {
-    NamedNode::new(iri).map(|_| ()).map_err(|e| OntologyError::InvalidIri { iri: iri.to_string(), message: e.to_string() })
+    NamedNode::new(iri)
+        .map(|_| ())
+        .map_err(|e| OntologyError::InvalidIri {
+            iri: iri.to_string(),
+            message: e.to_string(),
+        })
 }
 
 fn load_entry(root: &Path, e: &OntologyEntry) -> std::result::Result<OntologyInfo, String> {
@@ -235,17 +261,31 @@ impl OntologyManager {
         let path = root.join(CONFIG_PATH);
         let config = if path.is_file() {
             let text = fs::read_to_string(&path).map_err(|e| io_err(&path, e))?;
-            if text.trim().is_empty() || text.lines().all(|l| l.trim().is_empty() || l.trim_start().starts_with('#')) {
+            if text.trim().is_empty()
+                || text
+                    .lines()
+                    .all(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
+            {
                 OntologyConfig::default()
             } else {
-                let (map, _) = rusalka_okf::yaml::parse_mapping(&text).map_err(|e| OntologyError::Config(format!("{CONFIG_PATH}: {e}")))?;
-                serde_json::from_value(Value::Object(map)).map_err(|e| OntologyError::Config(format!("{CONFIG_PATH}: {e}")))?
+                let (map, _) = rusalka_okf::yaml::parse_mapping(&text)
+                    .map_err(|e| OntologyError::Config(format!("{CONFIG_PATH}: {e}")))?;
+                serde_json::from_value(Value::Object(map))
+                    .map_err(|e| OntologyError::Config(format!("{CONFIG_PATH}: {e}")))?
             }
         } else {
             OntologyConfig::default()
         };
-        let loaded = config.ontologies.iter().map(|e| (e.prefix.clone(), load_entry(&root, e))).collect();
-        Ok(Self { root, config, loaded })
+        let loaded = config
+            .ontologies
+            .iter()
+            .map(|e| (e.prefix.clone(), load_entry(&root, e)))
+            .collect();
+        Ok(Self {
+            root,
+            config,
+            loaded,
+        })
     }
 
     /// The bundle root.
@@ -264,7 +304,8 @@ impl OntologyManager {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir).map_err(|e| io_err(dir, e))?;
         }
-        let value = serde_json::to_value(&self.config).map_err(|e| OntologyError::Config(e.to_string()))?;
+        let value =
+            serde_json::to_value(&self.config).map_err(|e| OntologyError::Config(e.to_string()))?;
         let body = match &value {
             Value::Object(m) => rusalka_okf::edit::emit_mapping(m),
             _ => String::new(),
@@ -276,17 +317,23 @@ impl OntologyManager {
     pub fn ontology(&self, prefix: &str) -> Result<&OntologyInfo> {
         match self.loaded.get(prefix) {
             None => Err(OntologyError::UnknownOntology(prefix.to_string())),
-            Some(Err(message)) => Err(OntologyError::Unloadable { prefix: prefix.to_string(), message: message.clone() }),
+            Some(Err(message)) => Err(OntologyError::Unloadable {
+                prefix: prefix.to_string(),
+                message: message.clone(),
+            }),
             Some(Ok(info)) => Ok(info),
         }
     }
 
     /// Loaded ontologies with their registry entries (unloadable ones are skipped).
     pub fn loaded(&self) -> impl Iterator<Item = (&OntologyEntry, &OntologyInfo)> {
-        self.config.ontologies.iter().filter_map(|e| match self.loaded.get(&e.prefix) {
-            Some(Ok(info)) => Some((e, info)),
-            _ => None,
-        })
+        self.config
+            .ontologies
+            .iter()
+            .filter_map(|e| match self.loaded.get(&e.prefix) {
+                Some(Ok(info)) => Some((e, info)),
+                _ => None,
+            })
     }
 
     fn summary(&self, e: &OntologyEntry) -> OntologySummary {
@@ -310,7 +357,11 @@ impl OntologyManager {
 
     /// Registered ontologies.
     pub fn list(&self) -> Vec<OntologySummary> {
-        self.config.ontologies.iter().map(|e| self.summary(e)).collect()
+        self.config
+            .ontologies
+            .iter()
+            .map(|e| self.summary(e))
+            .collect()
     }
 
     /// Import `source` (a file path, absolute or relative to the current directory
@@ -320,34 +371,62 @@ impl OntologyManager {
     /// the most frequent namespace among defined terms. The document is copied to
     /// `.okf/ontologies/<prefix>.<ext>` and the registry is written. Importing an
     /// already registered prefix replaces it.
-    pub fn import(&mut self, source: &str, prefix: Option<&str>, iri: Option<&str>) -> Result<OntologySummary> {
+    pub fn import(
+        &mut self,
+        source: &str,
+        prefix: Option<&str>,
+        iri: Option<&str>,
+    ) -> Result<OntologySummary> {
         let candidates = [PathBuf::from(source), self.root.join(source)];
         let file = candidates.iter().find(|p| p.is_file());
         let (text, format, default_prefix, default_iri) = match file {
             Some(path) => {
                 let text = fs::read_to_string(path).map_err(|e| io_err(path, e))?;
                 let format = OntologyFormat::detect(path, &text);
-                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-                let sanitized: String =
-                    stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c.to_ascii_lowercase() } else { '-' }).collect();
+                let stem = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default();
+                let sanitized: String = stem
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                            c.to_ascii_lowercase()
+                        } else {
+                            '-'
+                        }
+                    })
+                    .collect();
                 (text, format, sanitized, None)
             }
             None => match builtin::builtin_turtle(source)? {
                 Some(text) => {
-                    let b = builtin::builtin(source).ok_or_else(|| OntologyError::SourceNotFound(source.to_string()))?;
-                    (text, OntologyFormat::Turtle, b.name.to_string(), Some(b.namespace.to_string()))
+                    let b = builtin::builtin(source)
+                        .ok_or_else(|| OntologyError::SourceNotFound(source.to_string()))?;
+                    (
+                        text,
+                        OntologyFormat::Turtle,
+                        b.name.to_string(),
+                        Some(b.namespace.to_string()),
+                    )
                 }
                 None => return Err(OntologyError::SourceNotFound(source.to_string())),
             },
         };
         let info = parse_ontology(&text, format)?;
-        let prefix = prefix.map(str::trim).filter(|p| !p.is_empty()).map(str::to_string).unwrap_or(default_prefix);
+        let prefix = prefix
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .unwrap_or(default_prefix);
         if !valid_prefix(&prefix) {
             return Err(OntologyError::InvalidPrefix(prefix));
         }
         let iri = match iri.map(str::trim).filter(|i| !i.is_empty()) {
             Some(i) => i.to_string(),
-            None => default_iri.or_else(|| info.detected_namespace()).ok_or_else(|| OntologyError::NoNamespace(source.to_string()))?,
+            None => default_iri
+                .or_else(|| info.detected_namespace())
+                .ok_or_else(|| OntologyError::NoNamespace(source.to_string()))?,
         };
         check_iri(&iri)?;
 
@@ -372,7 +451,12 @@ impl OntologyManager {
             version: info.version.clone(),
             imported_at: Some(Instant::now().to_rfc3339()),
         };
-        match self.config.ontologies.iter_mut().find(|e| e.prefix == prefix) {
+        match self
+            .config
+            .ontologies
+            .iter_mut()
+            .find(|e| e.prefix == prefix)
+        {
             Some(e) => *e = entry.clone(),
             None => self.config.ontologies.push(entry.clone()),
         }
@@ -383,7 +467,12 @@ impl OntologyManager {
 
     /// Unregister `prefix` and delete its stored copy (when under `.okf/ontologies/`).
     pub fn remove(&mut self, prefix: &str) -> Result<RemoveOutcome> {
-        let pos = self.config.ontologies.iter().position(|e| e.prefix == prefix).ok_or_else(|| OntologyError::UnknownOntology(prefix.to_string()))?;
+        let pos = self
+            .config
+            .ontologies
+            .iter()
+            .position(|e| e.prefix == prefix)
+            .ok_or_else(|| OntologyError::UnknownOntology(prefix.to_string()))?;
         let entry = self.config.ontologies.remove(pos);
         self.loaded.remove(prefix);
         let mut file_removed = false;
@@ -399,16 +488,27 @@ impl OntologyManager {
             .config
             .type_map
             .iter()
-            .filter(|(_, c)| c.starts_with(&curie_prefix) || c.trim_start_matches('<').starts_with(&entry.iri))
+            .filter(|(_, c)| {
+                c.starts_with(&curie_prefix) || c.trim_start_matches('<').starts_with(&entry.iri)
+            })
             .map(|(t, _)| t.clone())
             .collect();
         self.save()?;
-        Ok(RemoveOutcome { prefix: prefix.to_string(), file_removed, dangling_types })
+        Ok(RemoveOutcome {
+            prefix: prefix.to_string(),
+            file_removed,
+            dangling_types,
+        })
     }
 
     /// Metadata and counts of `prefix`.
     pub fn show(&self, prefix: &str) -> Result<OntologyDetails> {
-        let entry = self.config.ontologies.iter().find(|e| e.prefix == prefix).ok_or_else(|| OntologyError::UnknownOntology(prefix.to_string()))?;
+        let entry = self
+            .config
+            .ontologies
+            .iter()
+            .find(|e| e.prefix == prefix)
+            .ok_or_else(|| OntologyError::UnknownOntology(prefix.to_string()))?;
         let info = self.ontology(prefix)?;
         let mapped_types = self
             .config
@@ -424,7 +524,11 @@ impl OntologyManager {
             description: info.description.clone(),
             detected_namespace: info.detected_namespace(),
             deprecated: info.terms.values().filter(|t| t.deprecated).count(),
-            foreign_terms: info.terms.keys().filter(|k| !k.starts_with(&entry.iri)).count(),
+            foreign_terms: info
+                .terms
+                .keys()
+                .filter(|k| !k.starts_with(&entry.iri))
+                .count(),
             triples: info.triples.len(),
             mapped_types,
         })
@@ -445,8 +549,16 @@ impl OntologyManager {
 
     /// Terms of one ontology (or all), filtered by a case-insensitive `search` over
     /// local names, labels and comments. `limit == 0` means no limit.
-    pub fn terms(&self, prefix: Option<&str>, search: Option<&str>, classes_only: bool, limit: usize) -> Result<Vec<TermSummary>> {
-        let needle = search.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+    pub fn terms(
+        &self,
+        prefix: Option<&str>,
+        search: Option<&str>,
+        classes_only: bool,
+        limit: usize,
+    ) -> Result<Vec<TermSummary>> {
+        let needle = search
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty());
         let mut out = Vec::new();
         let sources: Vec<(&str, &OntologyInfo)> = match prefix {
             Some(p) => vec![(p, self.ontology(p)?)],
@@ -485,7 +597,11 @@ impl OntologyManager {
             return Some(s.to_string());
         }
         let (prefix, local) = s.split_once(':')?;
-        self.config.ontologies.iter().find(|e| e.prefix == prefix).map(|e| format!("{}{local}", e.iri))
+        self.config
+            .ontologies
+            .iter()
+            .find(|e| e.prefix == prefix)
+            .map(|e| format!("{}{local}", e.iri))
     }
 
     /// Compact an IRI to a CURIE with the longest matching registered namespace.
@@ -493,7 +609,11 @@ impl OntologyManager {
         self.config
             .ontologies
             .iter()
-            .filter(|e| iri.len() > e.iri.len() && iri.starts_with(&e.iri) && !iri[e.iri.len()..].contains(['/', '#']))
+            .filter(|e| {
+                iri.len() > e.iri.len()
+                    && iri.starts_with(&e.iri)
+                    && !iri[e.iri.len()..].contains(['/', '#'])
+            })
             .max_by_key(|e| e.iri.len())
             .map(|e| format!("{}:{}", e.prefix, &iri[e.iri.len()..]))
             .unwrap_or_else(|| iri.to_string())
@@ -501,7 +621,8 @@ impl OntologyManager {
 
     /// The term with this IRI in any loaded ontology, with the defining prefix.
     pub fn lookup(&self, iri: &str) -> Option<(&str, &OntologyTerm)> {
-        self.loaded().find_map(|(e, info)| info.terms.get(iri).map(|t| (e.prefix.as_str(), t)))
+        self.loaded()
+            .find_map(|(e, info)| info.terms.get(iri).map(|t| (e.prefix.as_str(), t)))
     }
 
     /// Map OKF `type_name` to `class` (CURIE or IRI). Without `force`, the class must
@@ -512,15 +633,21 @@ impl OntologyManager {
             return Err(OntologyError::EmptyType);
         }
         let class = class.trim();
-        let class_iri = self.expand(class).ok_or_else(|| OntologyError::UnknownPrefix(class.to_string()))?;
+        let class_iri = self
+            .expand(class)
+            .ok_or_else(|| OntologyError::UnknownPrefix(class.to_string()))?;
         check_iri(&class_iri)?;
         let term = self.lookup(&class_iri).map(|(_, t)| t.clone());
         match &term {
-            Some(t) if !t.is_class() && !force => return Err(OntologyError::NotAClass(class.to_string())),
+            Some(t) if !t.is_class() && !force => {
+                return Err(OntologyError::NotAClass(class.to_string()));
+            }
             None if !force => return Err(OntologyError::UnknownClass(class.to_string())),
             _ => {}
         }
-        self.config.type_map.insert(type_name.to_string(), class.to_string());
+        self.config
+            .type_map
+            .insert(type_name.to_string(), class.to_string());
         self.save()?;
         Ok(Mapping {
             type_name: type_name.to_string(),
@@ -546,12 +673,18 @@ impl OntologyManager {
         if let Some((k, _)) = self.config.type_map.get_key_value(type_name) {
             return Some(k);
         }
-        self.config.type_map.keys().find(|k| k.eq_ignore_ascii_case(type_name)).map(String::as_str)
+        self.config
+            .type_map
+            .keys()
+            .find(|k| k.eq_ignore_ascii_case(type_name))
+            .map(String::as_str)
     }
 
     /// The class (as written) mapped to `type_name` (exact, then case-insensitive match).
     pub fn mapped_class(&self, type_name: &str) -> Option<&str> {
-        self.type_key(type_name).and_then(|k| self.config.type_map.get(k)).map(String::as_str)
+        self.type_key(type_name)
+            .and_then(|k| self.config.type_map.get(k))
+            .map(String::as_str)
     }
 
     /// The expanded class IRI mapped to `type_name`.
@@ -573,12 +706,20 @@ impl OntologyManager {
     /// titles and descriptions of the type's concepts against the class text.
     ///
     /// `type_name: None` suggests for every unmapped type of the bundle.
-    pub fn suggest(&self, bundle: &Bundle, type_name: Option<&str>, limit: usize) -> Vec<TypeSuggestions> {
+    pub fn suggest(
+        &self,
+        bundle: &Bundle,
+        type_name: Option<&str>,
+        limit: usize,
+    ) -> Vec<TypeSuggestions> {
         let types: Vec<String> = match type_name {
             Some(t) => vec![t.trim().to_string()],
             None => {
-                let all: BTreeSet<String> = bundle.concepts.iter().map(Concept::type_name).collect();
-                all.into_iter().filter(|t| self.mapped_class(t).is_none()).collect()
+                let all: BTreeSet<String> =
+                    bundle.concepts.iter().map(Concept::type_name).collect();
+                all.into_iter()
+                    .filter(|t| self.mapped_class(t).is_none())
+                    .collect()
             }
         };
         let classes: Vec<(&str, &OntologyTerm, ClassTokens)> = self
@@ -598,14 +739,20 @@ impl OntologyManager {
                     .filter_map(|(p, term, ct)| {
                         let mut score = jaccard(&type_tokens, &ct.name);
                         if !type_tokens.is_empty() {
-                            score += 0.5 * type_tokens.intersection(&ct.comment).count() as f64 / type_tokens.len() as f64;
+                            score += 0.5 * type_tokens.intersection(&ct.comment).count() as f64
+                                / type_tokens.len() as f64;
                         }
                         let mut all = ct.name.clone();
                         all.extend(ct.comment.iter().cloned());
                         score += 0.3 * jaccard(&context, &all);
                         if ct.names_normalized.contains(&norm_type) {
                             score += 1.0;
-                        } else if norm_type.len() >= 3 && ct.names_normalized.iter().any(|n| n.len() >= 3 && (n.contains(&norm_type) || norm_type.contains(n.as_str()))) {
+                        } else if norm_type.len() >= 3
+                            && ct.names_normalized.iter().any(|n| {
+                                n.len() >= 3
+                                    && (n.contains(&norm_type) || norm_type.contains(n.as_str()))
+                            })
+                        {
                             score += 0.3;
                         }
                         if term.deprecated {
@@ -620,11 +767,17 @@ impl OntologyManager {
                         })
                     })
                     .collect();
-                candidates.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.iri.cmp(&b.iri)));
+                candidates
+                    .sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.iri.cmp(&b.iri)));
                 if limit > 0 {
                     candidates.truncate(limit);
                 }
-                TypeSuggestions { count: concepts.len(), mapped_class: self.mapped_class(&t).map(str::to_string), type_name: t, candidates }
+                TypeSuggestions {
+                    count: concepts.len(),
+                    mapped_class: self.mapped_class(&t).map(str::to_string),
+                    type_name: t,
+                    candidates,
+                }
             })
             .collect()
     }
@@ -645,19 +798,26 @@ impl ClassTokens {
         let comment = t.comments.iter().flat_map(|c| tokens(c)).collect();
         let mut names_normalized = vec![normalize(local_name(&t.iri))];
         names_normalized.extend(t.labels.iter().map(|l| normalize(l)));
-        Self { name, comment, names_normalized }
+        Self {
+            name,
+            comment,
+            names_normalized,
+        }
     }
 }
 
 const STOPWORDS: [&str; 40] = [
-    "a", "an", "the", "of", "and", "or", "to", "in", "on", "for", "by", "with", "is", "are", "be", "as", "at", "it", "its", "that",
-    "this", "from", "which", "such", "e", "g", "etc", "use", "used", "can", "may", "some", "any", "other", "one", "more", "into",
-    "than", "not", "has",
+    "a", "an", "the", "of", "and", "or", "to", "in", "on", "for", "by", "with", "is", "are", "be",
+    "as", "at", "it", "its", "that", "this", "from", "which", "such", "e", "g", "etc", "use",
+    "used", "can", "may", "some", "any", "other", "one", "more", "into", "than", "not", "has",
 ];
 
 /// Lowercase alphanumeric only (for whole-name comparisons).
 fn normalize(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 fn stem(w: &str) -> String {
@@ -692,14 +852,22 @@ fn tokens(s: &str) -> Vec<String> {
     if !cur.is_empty() {
         words.push(cur);
     }
-    words.into_iter().filter(|w| w.len() > 1 && !STOPWORDS.contains(&w.as_str())).map(|w| stem(&w)).collect()
+    words
+        .into_iter()
+        .filter(|w| w.len() > 1 && !STOPWORDS.contains(&w.as_str()))
+        .map(|w| stem(&w))
+        .collect()
 }
 
 /// The 20 most frequent words of the concepts' titles and descriptions, minus the type's own words.
 fn context_tokens(concepts: &[&Concept], exclude: &BTreeSet<String>) -> BTreeSet<String> {
     let mut freq: BTreeMap<String, usize> = BTreeMap::new();
     for c in concepts {
-        let text = format!("{} {}", c.frontmatter.title().unwrap_or_default(), c.frontmatter.description().unwrap_or_default());
+        let text = format!(
+            "{} {}",
+            c.frontmatter.title().unwrap_or_default(),
+            c.frontmatter.description().unwrap_or_default()
+        );
         for t in tokens(&text) {
             if !exclude.contains(&t) {
                 *freq.entry(t).or_default() += 1;
@@ -726,9 +894,20 @@ mod tests {
 
     #[test]
     fn tokenizer() {
-        assert_eq!(tokens("SoftwareSourceCode"), vec!["software", "source", "code"]);
-        assert_eq!(tokens("Attested Computation"), vec!["attested", "computation"]);
+        assert_eq!(
+            tokens("SoftwareSourceCode"),
+            vec!["software", "source", "code"]
+        );
+        assert_eq!(
+            tokens("Attested Computation"),
+            vec!["attested", "computation"]
+        );
         assert_eq!(tokens("policies and metrics"), vec!["policy", "metric"]);
-        assert!(valid_prefix("dcat") && valid_prefix("my-onto_2") && !valid_prefix("2x") && !valid_prefix(""));
+        assert!(
+            valid_prefix("dcat")
+                && valid_prefix("my-onto_2")
+                && !valid_prefix("2x")
+                && !valid_prefix("")
+        );
     }
 }

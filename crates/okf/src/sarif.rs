@@ -9,7 +9,12 @@ use crate::validate::Finding;
 pub const SCHEMA_URI: &str = "https://json.schemastore.org/sarif-2.1.0.json";
 
 /// Render findings as a SARIF 2.1.0 log. Rules appear once, in order of first use.
-pub fn to_sarif(findings: &[Finding], tool_name: &str, tool_version: &str, information_uri: &str) -> Value {
+pub fn to_sarif(
+    findings: &[Finding],
+    tool_name: &str,
+    tool_version: &str,
+    information_uri: &str,
+) -> Value {
     let mut seen = std::collections::HashSet::new();
     let mut rule_defs = vec![];
     let mut results = vec![];

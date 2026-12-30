@@ -8,8 +8,8 @@ mod out;
 mod schema;
 
 use clap::Parser;
-use rusalka_okf::envelope::{exit, OkfError};
-use rusalka_okf::{search, Instant, SpecVersion};
+use rusalka_okf::envelope::{OkfError, exit};
+use rusalka_okf::{Instant, SpecVersion, search};
 use serde_json::json;
 
 use crate::cli::{Cli, Command};
@@ -21,14 +21,23 @@ fn main() {
         Err(e) => {
             use clap::error::ErrorKind;
             match e.kind() {
-                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+                ErrorKind::DisplayHelp
+                | ErrorKind::DisplayVersion
+                | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
                     let _ = e.print();
                     std::process::exit(exit::OK);
                 }
                 _ => {
                     let msg = e.to_string();
-                    let first = msg.lines().next().unwrap_or("usage error").trim_start_matches("error: ").to_string();
-                    let err = OkfError::usage(first).with_hint("run okf schema for the machine-readable command surface, or okf --help");
+                    let first = msg
+                        .lines()
+                        .next()
+                        .unwrap_or("usage error")
+                        .trim_start_matches("error: ")
+                        .to_string();
+                    let err = OkfError::usage(first).with_hint(
+                        "run okf schema for the machine-readable command surface, or okf --help",
+                    );
                     std::process::exit(out::fail(&err));
                 }
             }
@@ -44,7 +53,9 @@ fn main() {
 fn now(cli_now: Option<&str>) -> Result<Instant, OkfError> {
     match cli_now {
         None => Ok(Instant::now()),
-        Some(s) => Instant::parse_okf(s).map(|(t, _)| t).map_err(|e| OkfError::usage(format!("--now {s:?}: {e}"))),
+        Some(s) => Instant::parse_okf(s)
+            .map(|(t, _)| t)
+            .map_err(|e| OkfError::usage(format!("--now {s:?}: {e}"))),
     }
 }
 
@@ -56,7 +67,9 @@ fn run(cli: Cli) -> CmdResult {
         return Ok(exit::OK);
     };
     match cmd {
-        Command::Version => out::json(&json!({"name": "okf", "version": env!("CARGO_PKG_VERSION"), "okf_version": rusalka_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"})),
+        Command::Version => out::json(
+            &json!({"name": "okf", "version": env!("CARGO_PKG_VERSION"), "okf_version": rusalka_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"}),
+        ),
         Command::Schema { topic, okf_version } => {
             extcmd::register_extension_rules();
             match topic.as_deref() {
@@ -74,18 +87,51 @@ fn run(cli: Cli) -> CmdResult {
         }
         Command::Describe { bundle } => core::describe(&bundle),
         Command::Template { type_name } => core::template(&type_name),
-        Command::Init { bundle, title, description, license, dirs, log, aixf } => core::init(&bundle, title, description, license, dirs, log, aixf, now),
+        Command::Init {
+            bundle,
+            title,
+            description,
+            license,
+            dirs,
+            log,
+            aixf,
+        } => core::init(&bundle, title, description, license, dirs, log, aixf, now),
         Command::Validate { check, exit_zero } => core::check(&check, true, exit_zero, now),
         Command::Lint { check } => core::check(&check, false, false, now),
         Command::Index { bundle, dry_run } => core::index_cmd(&bundle, dry_run),
         Command::List { bundle } => core::list(&bundle, now),
         Command::Show { bundle, concept_id } => core::show(&bundle, &concept_id, now),
-        Command::Search { bundle, tag, type_name, text, status, stale, trust, current, prefix, query, limit } => {
-            let f = search::Filters { tag, type_name, text, status, stale, min_trust: core::parse_trust(trust), current, prefix };
+        Command::Search {
+            bundle,
+            tag,
+            type_name,
+            text,
+            status,
+            stale,
+            trust,
+            current,
+            prefix,
+            query,
+            limit,
+        } => {
+            let f = search::Filters {
+                tag,
+                type_name,
+                text,
+                status,
+                stale,
+                min_trust: core::parse_trust(trust),
+                current,
+                prefix,
+            };
             core::search_cmd(&bundle, f, query, limit, now)
         }
         Command::Backlinks { bundle, concept_id } => core::backlinks(&bundle, &concept_id),
-        Command::Graph { bundle, format, typed } => core::graph_cmd(&bundle, format, typed),
+        Command::Graph {
+            bundle,
+            format,
+            typed,
+        } => core::graph_cmd(&bundle, format, typed),
         Command::Aixf(c) => extcmd::aixf(c, now),
         Command::Linkml(c) => extcmd::linkml(c),
         Command::Rdf(c) => extcmd::rdf(c, now),

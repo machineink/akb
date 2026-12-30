@@ -70,9 +70,9 @@ pub struct YamlDoc {
 /// Parse YAML text with the core schema.
 pub fn parse(src: &str) -> Result<YamlDoc, YamlError> {
     let mut b = Builder::default();
-    let mut parser = Parser::new_from_str(src);
+    let parser = Parser::new_from_str(src);
     let mut docs = 0usize;
-    while let Some(item) = parser.next() {
+    for item in parser {
         let (ev, span) = item.map_err(|e| YamlError {
             message: e.info().to_string(),
             line: e.marker().line(),
@@ -94,7 +94,11 @@ pub fn parse(src: &str) -> Result<YamlDoc, YamlError> {
         }
     }
     let value = b.root.take().unwrap_or(Value::Null);
-    Ok(YamlDoc { value, notes: b.notes, key_lines: b.key_lines })
+    Ok(YamlDoc {
+        value,
+        notes: b.notes,
+        key_lines: b.key_lines,
+    })
 }
 
 /// Parse YAML and require the root to be a mapping (an empty stream is an empty mapping).
@@ -104,7 +108,10 @@ pub fn parse_mapping(src: &str) -> Result<(Map<String, Value>, YamlDoc), YamlErr
         Value::Object(m) => Ok((m.clone(), doc)),
         Value::Null => Ok((Map::new(), doc)),
         other => Err(YamlError {
-            message: format!("frontmatter must be a YAML mapping, found {}", kind_name(other)),
+            message: format!(
+                "frontmatter must be a YAML mapping, found {}",
+                kind_name(other)
+            ),
             line: 1,
             column: 1,
         }),
@@ -128,8 +135,16 @@ fn kind_name(v: &Value) -> &'static str {
 }
 
 enum Frame {
-    Seq { items: Vec<Value>, anchor: usize },
-    Map { map: Map<String, Value>, pending_key: Option<(String, usize)>, anchor: usize, depth: usize },
+    Seq {
+        items: Vec<Value>,
+        anchor: usize,
+    },
+    Map {
+        map: Map<String, Value>,
+        pending_key: Option<(String, usize)>,
+        anchor: usize,
+        depth: usize,
+    },
 }
 
 #[derive(Default)]
@@ -147,7 +162,11 @@ impl Builder {
         match ev {
             Event::Scalar(text, style, anchor, tag) => {
                 if anchor > 0 {
-                    self.note(YamlNoteKind::AnchorOrAlias, line, format!("anchor #{anchor}"));
+                    self.note(
+                        YamlNoteKind::AnchorOrAlias,
+                        line,
+                        format!("anchor #{anchor}"),
+                    );
                 }
                 if let Some(t) = &tag {
                     self.check_tag(t, line);
@@ -167,14 +186,22 @@ impl Builder {
                 if let Some(t) = &tag {
                     self.check_tag(t, line);
                 }
-                self.stack.push(Frame::Seq { items: Vec::new(), anchor });
+                self.stack.push(Frame::Seq {
+                    items: Vec::new(),
+                    anchor,
+                });
             }
             Event::MappingStart(anchor, tag) => {
                 if let Some(t) = &tag {
                     self.check_tag(t, line);
                 }
                 let depth = self.stack.len();
-                self.stack.push(Frame::Map { map: Map::new(), pending_key: None, anchor, depth });
+                self.stack.push(Frame::Map {
+                    map: Map::new(),
+                    pending_key: None,
+                    anchor,
+                    depth,
+                });
             }
             Event::SequenceEnd => {
                 if let Some(Frame::Seq { items, anchor }) = self.stack.pop() {
@@ -207,7 +234,11 @@ impl Builder {
             || (tag.handle == "!!")
             || tag.suffix.starts_with("tag:yaml.org,2002:");
         if !core {
-            self.note(YamlNoteKind::CustomTag, line, format!("{}{}", tag.handle, tag.suffix));
+            self.note(
+                YamlNoteKind::CustomTag,
+                line,
+                format!("{}{}", tag.handle, tag.suffix),
+            );
         }
     }
 
@@ -219,7 +250,12 @@ impl Builder {
                 }
             }
             Some(Frame::Seq { items, .. }) => items.push(v),
-            Some(Frame::Map { map, pending_key, depth, .. }) => match pending_key.take() {
+            Some(Frame::Map {
+                map,
+                pending_key,
+                depth,
+                ..
+            }) => match pending_key.take() {
                 None => {
                     let key = match (&v, raw_scalar) {
                         (Value::String(s), _) => s.clone(),
@@ -228,7 +264,11 @@ impl Builder {
                         (Value::Bool(_) | Value::Number(_), Some(raw)) => raw,
                         (other, _) => {
                             let k = other.to_string();
-                            self.notes.push(YamlNote { kind: YamlNoteKind::ComplexKey, line, detail: k.clone() });
+                            self.notes.push(YamlNote {
+                                kind: YamlNoteKind::ComplexKey,
+                                line,
+                                detail: k.clone(),
+                            });
                             k
                         }
                     };
@@ -237,7 +277,11 @@ impl Builder {
                 Some((key, key_line)) => {
                     let top = *depth == 0;
                     if map.contains_key(&key) {
-                        self.notes.push(YamlNote { kind: YamlNoteKind::DuplicateKey, line: key_line, detail: key.clone() });
+                        self.notes.push(YamlNote {
+                            kind: YamlNoteKind::DuplicateKey,
+                            line: key_line,
+                            detail: key.clone(),
+                        });
                         map.shift_remove(&key);
                     } else if top {
                         self.key_lines.push((key.clone(), key_line));
@@ -254,12 +298,18 @@ impl Builder {
 fn resolve_scalar(text: &str, style: ScalarStyle, tag: Option<&Tag>) -> Value {
     if let Some(t) = tag {
         let suffix = t.suffix.trim_start_matches("tag:yaml.org,2002:");
-        let is_core = t.handle == "!!" || t.handle == "tag:yaml.org,2002:" || t.suffix.starts_with("tag:yaml.org,2002:");
+        let is_core = t.handle == "!!"
+            || t.handle == "tag:yaml.org,2002:"
+            || t.suffix.starts_with("tag:yaml.org,2002:");
         if is_core {
             match suffix {
                 "str" => return Value::String(text.to_string()),
                 "null" => return Value::Null,
-                "bool" => return parse_bool(text).map(Value::Bool).unwrap_or_else(|| Value::String(text.into())),
+                "bool" => {
+                    return parse_bool(text)
+                        .map(Value::Bool)
+                        .unwrap_or_else(|| Value::String(text.into()));
+                }
                 "int" => return parse_int(text).unwrap_or_else(|| Value::String(text.into())),
                 "float" => return parse_float(text).unwrap_or_else(|| Value::String(text.into())),
                 _ => {}
@@ -301,13 +351,17 @@ fn parse_int(s: &str) -> Option<Value> {
     }
     if let Some(hex) = s.strip_prefix("0x") {
         if !hex.is_empty() && hex.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return i64::from_str_radix(hex, 16).ok().map(|n| Value::Number(n.into()));
+            return i64::from_str_radix(hex, 16)
+                .ok()
+                .map(|n| Value::Number(n.into()));
         }
         return None;
     }
     if let Some(oct) = s.strip_prefix("0o") {
         if !oct.is_empty() && oct.bytes().all(|c| (b'0'..=b'7').contains(&c)) {
-            return i64::from_str_radix(oct, 8).ok().map(|n| Value::Number(n.into()));
+            return i64::from_str_radix(oct, 8)
+                .ok()
+                .map(|n| Value::Number(n.into()));
         }
         return None;
     }
@@ -322,12 +376,18 @@ fn parse_int(s: &str) -> Option<Value> {
     if let Ok(n) = clean.parse::<u64>() {
         return Some(Value::Number(n.into()));
     }
-    clean.parse::<f64>().ok().and_then(Number::from_f64).map(Value::Number)
+    clean
+        .parse::<f64>()
+        .ok()
+        .and_then(Number::from_f64)
+        .map(Value::Number)
 }
 
 fn parse_float(s: &str) -> Option<Value> {
     match s {
-        ".inf" | ".Inf" | ".INF" | "+.inf" | "+.Inf" | "+.INF" => return Some(Value::String("+.inf".into())),
+        ".inf" | ".Inf" | ".INF" | "+.inf" | "+.Inf" | "+.INF" => {
+            return Some(Value::String("+.inf".into()));
+        }
         "-.inf" | "-.Inf" | "-.INF" => return Some(Value::String("-.inf".into())),
         ".nan" | ".NaN" | ".NAN" => return Some(Value::String(".nan".into())),
         _ => {}
@@ -345,7 +405,9 @@ fn parse_float(s: &str) -> Option<Value> {
             let mut parts = mant.splitn(2, '.');
             let int = parts.next().unwrap_or("");
             let frac = parts.next();
-            !int.is_empty() && int.bytes().all(|c| c.is_ascii_digit()) && frac.is_none_or(|f| f.bytes().all(|c| c.is_ascii_digit()))
+            !int.is_empty()
+                && int.bytes().all(|c| c.is_ascii_digit())
+                && frac.is_none_or(|f| f.bytes().all(|c| c.is_ascii_digit()))
         };
         let exp_ok = exp.is_none_or(|e| {
             let e = e.strip_prefix(['-', '+']).unwrap_or(e);
@@ -356,7 +418,10 @@ fn parse_float(s: &str) -> Option<Value> {
     if !re_ok {
         return None;
     }
-    s.parse::<f64>().ok().and_then(Number::from_f64).map(Value::Number)
+    s.parse::<f64>()
+        .ok()
+        .and_then(Number::from_f64)
+        .map(Value::Number)
 }
 
 #[cfg(test)]
@@ -383,9 +448,16 @@ mod tests {
 
     #[test]
     fn nested_and_flow() {
-        let d = parse("generated: { by: agent/1, at: \"2026-01-01T00:00:00Z\" }\ntags: [a, b]\n").unwrap();
-        assert_eq!(d.value, json!({"generated":{"by":"agent/1","at":"2026-01-01T00:00:00Z"},"tags":["a","b"]}));
-        assert_eq!(d.key_lines, vec![("generated".into(), 1), ("tags".into(), 2)]);
+        let d = parse("generated: { by: agent/1, at: \"2026-01-01T00:00:00Z\" }\ntags: [a, b]\n")
+            .unwrap();
+        assert_eq!(
+            d.value,
+            json!({"generated":{"by":"agent/1","at":"2026-01-01T00:00:00Z"},"tags":["a","b"]})
+        );
+        assert_eq!(
+            d.key_lines,
+            vec![("generated".into(), 1), ("tags".into(), 2)]
+        );
     }
 
     #[test]
@@ -393,7 +465,11 @@ mod tests {
         let d = parse("a: &x hello\nb: *x\nc: !custom thing\n").unwrap();
         assert_eq!(d.value, json!({"a":"hello","b":"hello","c":"thing"}));
         assert!(d.notes.iter().any(|n| n.kind == YamlNoteKind::CustomTag));
-        assert!(d.notes.iter().any(|n| n.kind == YamlNoteKind::AnchorOrAlias));
+        assert!(
+            d.notes
+                .iter()
+                .any(|n| n.kind == YamlNoteKind::AnchorOrAlias)
+        );
     }
 
     #[test]
