@@ -9,10 +9,11 @@ name: deploy-cloudflare
 # token for the smoke test; default: the first of AKB_SERVER_TOKENS).
 # Variables (optional): AKB_PUBLIC_URL (public base URL, also the smoke-test target),
 # AKB_SERVER_STORAGE (r2://<bucket>[/<prefix>]), AKB_R2_ACCOUNT_ID (default: CLOUDFLARE_ACCOUNT_ID).
+# Deploys are deliberate: run this workflow by hand (Actions → deploy-cloudflare → Run workflow,
+# or `gh workflow run deploy-cloudflare`). Release tags build binaries and packages (release.yml)
+# and never deploy.
 on:
   workflow_dispatch:
-  push:
-    tags: ["v*"]
 
 permissions:
   contents: read

@@ -15,7 +15,7 @@ The files:
 | [`Dockerfile`](../Dockerfile) | Multi-stage build. The runtime is `gcr.io/distroless/cc-debian13:nonroot`, which provides glibc and CA certificates and runs as a non-root user. The image is `linux/amd64` and listens on `0.0.0.0:8080`. |
 | [`deploy/cloudflare/wrangler.jsonc`](../deploy/cloudflare/wrangler.jsonc) | Worker, Container, Durable Object, vars and required secrets. |
 | [`deploy/cloudflare/src/index.ts`](../deploy/cloudflare/src/index.ts) | The Worker and the `AkbRegistry` Durable Object that starts, readies, routes to and upgrades the container. |
-| [`.github/workflows/deploy-cloudflare.yml`](../.github/workflows/deploy-cloudflare.yml) | CI deploy on `v*` tags or on manual dispatch. It skips cleanly when no Cloudflare secrets are set. |
+| [`.github/workflows/deploy-cloudflare.yml`](../.github/workflows/deploy-cloudflare.yml) | CI deploy, run by hand (`workflow_dispatch`); release tags never deploy. It skips cleanly when no Cloudflare secrets are set. |
 | [`scripts/smoke-test.sh`](../scripts/smoke-test.sh) | End-to-end check of any akb-server URL, local or deployed. |
 
 ## Architecture
@@ -176,7 +176,7 @@ npm run build            # offline: wrangler deploy --dry-run --outdir dist --co
 
 ### CI (GitHub Actions)
 
-`.github/workflows/deploy-cloudflare.yml` runs on `v*` tags and on `workflow_dispatch`. To redeploy an older tag, choose that tag as the ref.
+`.github/workflows/deploy-cloudflare.yml` runs only on `workflow_dispatch`, so a deploy is always a deliberate action; pushing a `v*` tag builds release binaries and packages but does not deploy. To deploy a specific release, choose its tag as the ref when you run the workflow.
 
 The `gate` job checks for the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets. If either is missing, it ends successfully with a notice. Otherwise the `deploy` job:
 
