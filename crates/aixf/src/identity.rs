@@ -102,6 +102,19 @@ impl AixfBundle {
         b
     }
 
+    /// Read the bundle's local `vocabularies.rels` document, if any, into
+    /// [`declared_rels`](Self::declared_rels) from the bundle directory `root` (feature `fs`).
+    /// [`new`](Self::new) sees only the manifest text, so callers that have the directory call
+    /// this next; [`load`](Self::load) does it itself.
+    #[cfg(feature = "fs")]
+    pub fn read_local_rels(&mut self, root: impl AsRef<std::path::Path>) {
+        if let Some(rels) = self.local_rels_path()
+            && let Ok(t) = std::fs::read_to_string(root.as_ref().join(rels))
+        {
+            self.declared_rels = crate::manifest::parse_vocabulary(&t).unwrap_or_default();
+        }
+    }
+
     fn set_manifest(&mut self, text: &str) {
         match BundleManifest::parse(text) {
             Ok(m) => {
@@ -220,11 +233,7 @@ impl AixfBundle {
                 break;
             }
         }
-        if let Some(rels) = b.local_rels_path()
-            && let Ok(t) = std::fs::read_to_string(root.join(&rels))
-        {
-            b.declared_rels = crate::manifest::parse_vocabulary(&t).unwrap_or_default();
-        }
+        b.read_local_rels(root);
         b.reindex();
         Ok(b)
     }

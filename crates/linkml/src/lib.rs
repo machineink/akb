@@ -50,7 +50,7 @@ pub use model::{
 pub use okf_bundle::{register_rules, validate_bundle, view_for};
 pub use rdf::{Term, Triple, project_instance, to_ntriples};
 pub use validate::{Issue, Severity, is_absent, validate_instance, validate_okf_frontmatter};
-pub use view::{BaseType, RangeKind, SchemaView};
+pub use view::{BaseType, REL_ENUM, RangeKind, SchemaView};
 
 /// Errors from loading schemas and building views.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]

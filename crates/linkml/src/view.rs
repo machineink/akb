@@ -162,6 +162,9 @@ pub enum RangeKind {
     Unknown(String),
 }
 
+/// The enum of typed-link `rel` values in the AI-XF schema.
+pub const REL_ENUM: &str = "RelationshipType";
+
 /// A schema merged with its (transitive) imports.
 ///
 /// Elements of an importing schema replace same-named imported elements.
@@ -706,6 +709,26 @@ impl SchemaView {
     /// The permissible value `text` of enum `name`.
     pub fn permissible_value(&self, name: &str, text: &str) -> Option<&PermissibleValue> {
         self.enums.get(name)?.permissible_values.get(text)
+    }
+
+    /// Add `rels` (a bundle's own `vocabularies.rels`, AI-XF §9.3) to the known values of
+    /// [`REL_ENUM`], so that validation and generated shapes do not warn about them. Does
+    /// nothing when the schema has no such enum or does not mark it `open_vocabulary`: a
+    /// bundle cannot widen a closed list.
+    pub fn add_declared_rels(&mut self, rels: impl IntoIterator<Item = impl Into<String>>) {
+        let Some(e) = self.enums.get_mut(REL_ENUM) else {
+            return;
+        };
+        if !e.is_open_vocabulary() {
+            return;
+        }
+        for rel in rels {
+            let rel = rel.into();
+            if !e.permissible_values.contains_key(&rel) {
+                e.permissible_values
+                    .insert(rel, PermissibleValue::default());
+            }
+        }
     }
 
     /// Whether values outside the enum of `slot` produce warnings rather than

@@ -202,9 +202,10 @@ pub fn build_report(
         akb_rdf::project::SchemaChoice::Aixf => "aixf",
         _ => "okf",
     };
-    let view = akb_linkml::view_for(schema)?;
+    let mut view = akb_linkml::view_for(schema)?;
+    view.add_declared_rels(&bundle.declared_rels);
     let linkml = akb_linkml::validate_bundle(&view, &bundle.okf, v);
-    let shapes = akb_rdf::shacl::default_shapes(projection.schema)?;
+    let shapes = akb_rdf::shacl::shapes_with_rels(&projection, &bundle.declared_rels)?;
     let shacl_run = akb_rdf::shacl::validate(&projection, &shapes)?;
     let mut shacl = Report {
         spec_version: Some(v),
