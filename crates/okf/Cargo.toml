@@ -1,5 +1,5 @@
 [package]
-name = "rusalka-okf"
+name = "akb-okf"
 description = "Open Knowledge Format (OKF v0.3, v0.2, v0.1) parser, validator, graph and index generator. WASM-safe core."
 version.workspace = true
 edition.workspace = true

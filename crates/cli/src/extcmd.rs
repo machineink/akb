@@ -1,7 +1,7 @@
 //! Extension command implementations.
 
-use rusalka_okf::envelope::OkfError;
-use rusalka_okf::{Bundle, Instant, validate};
+use akb_okf::envelope::OkfError;
+use akb_okf::{Bundle, Instant, validate};
 use serde_json::Value;
 
 use crate::cli::CheckArgs;
@@ -9,10 +9,10 @@ use crate::ext::*;
 use crate::out::CmdResult;
 
 pub fn register_extension_rules() {
-    rusalka_linkml::register_rules();
-    rusalka_aixf::validate::register_rules();
-    rusalka_rdf::shacl::register_rules();
-    rusalka_ontology::register_rules();
+    akb_linkml::register_rules();
+    akb_aixf::validate::register_rules();
+    akb_rdf::shacl::register_rules();
+    akb_ontology::register_rules();
 }
 
 fn rdf_err(e: impl std::fmt::Display) -> OkfError {
@@ -25,13 +25,13 @@ pub fn projection(
     base: Option<String>,
     body: bool,
     now: Instant,
-) -> Result<rusalka_rdf::project::Projection, OkfError> {
-    let mut opts = rusalka_rdf::project::ProjectOptions::at(now);
+) -> Result<akb_rdf::project::Projection, OkfError> {
+    let mut opts = akb_rdf::project::ProjectOptions::at(now);
     opts.base = base.unwrap_or_default();
     opts.include_body = body;
-    let mut p = rusalka_rdf::project::project_bundle(b, &opts).map_err(rdf_err)?;
-    if let Ok(mgr) = rusalka_ontology::OntologyManager::open(&b.root) {
-        rusalka_ontology::enrich_projection(&mgr, b, &mut p);
+    let mut p = akb_rdf::project::project_bundle(b, &opts).map_err(rdf_err)?;
+    if let Ok(mgr) = akb_ontology::OntologyManager::open(&b.root) {
+        akb_ontology::enrich_projection(&mgr, b, &mut p);
     }
     Ok(p)
 }
@@ -41,35 +41,32 @@ fn shacl_report(
     shapes: Option<&str>,
     base: Option<String>,
     now: Instant,
-) -> Result<rusalka_rdf::shacl::ShaclReport, OkfError> {
+) -> Result<akb_rdf::shacl::ShaclReport, OkfError> {
     let p = projection(b, base, false, now)?;
     let shapes = match shapes {
-        None | Some("generated") => {
-            rusalka_rdf::shacl::default_shapes(p.schema).map_err(rdf_err)?
-        }
+        None | Some("generated") => akb_rdf::shacl::default_shapes(p.schema).map_err(rdf_err)?,
         Some(path) => std::fs::read_to_string(path)
             .map_err(|e| OkfError::io(format!("read shapes {path}: {e}")))?,
     };
-    rusalka_rdf::shacl::validate(&p, &shapes).map_err(rdf_err)
+    akb_rdf::shacl::validate(&p, &shapes).map_err(rdf_err)
 }
 
 /// AI-XF view of an already-loaded OKF bundle.
-pub fn aixf_bundle(b: &Bundle) -> rusalka_aixf::identity::AixfBundle {
+pub fn aixf_bundle(b: &Bundle) -> akb_aixf::identity::AixfBundle {
     let manifest =
-        std::fs::read_to_string(std::path::Path::new(&b.root).join(rusalka_aixf::MANIFEST_FILE))
-            .ok();
-    rusalka_aixf::identity::AixfBundle::new(b.clone(), manifest.as_deref())
+        std::fs::read_to_string(std::path::Path::new(&b.root).join(akb_aixf::MANIFEST_FILE)).ok();
+    akb_aixf::identity::AixfBundle::new(b.clone(), manifest.as_deref())
 }
 
-fn load_aixf(path: &str) -> Result<rusalka_aixf::identity::AixfBundle, OkfError> {
-    rusalka_aixf::identity::AixfBundle::load(path)
+fn load_aixf(path: &str) -> Result<akb_aixf::identity::AixfBundle, OkfError> {
+    akb_aixf::identity::AixfBundle::load(path)
         .map_err(|e| OkfError::io(format!("load bundle {path}: {e}")))
 }
 
 fn find_concept<'a>(
-    ab: &'a rusalka_aixf::identity::AixfBundle,
+    ab: &'a akb_aixf::identity::AixfBundle,
     r: &str,
-) -> Result<&'a rusalka_okf::Concept, OkfError> {
+) -> Result<&'a akb_okf::Concept, OkfError> {
     ab.concept_by_ref(r)
         .map(|h| h.concept)
         .or_else(|| ab.okf.get(r))
@@ -77,13 +74,13 @@ fn find_concept<'a>(
 }
 
 /// Load a LinkML view from `okf`, `aixf` or a file path.
-pub fn linkml_view(spec: &str) -> Result<rusalka_linkml::SchemaView, OkfError> {
+pub fn linkml_view(spec: &str) -> Result<akb_linkml::SchemaView, OkfError> {
     let text = match spec {
         "okf" | "aixf" | "ai-xf" => spec.to_string(),
         path => std::fs::read_to_string(path)
             .map_err(|e| OkfError::io(format!("read schema {path}: {e}")))?,
     };
-    rusalka_linkml::view_for(&text)
+    akb_linkml::view_for(&text)
         .map_err(|e| OkfError::validation(format!("LinkML schema {spec}: {e}")))
 }
 
@@ -102,14 +99,14 @@ pub fn extra_checks(
     let v = r.spec_version.unwrap_or_else(|| b.spec_version());
     if let Some(spec) = &c.linkml {
         let view = linkml_view(spec)?;
-        r.extend(rusalka_linkml::validate_bundle(&view, b, v));
+        r.extend(akb_linkml::validate_bundle(&view, b, v));
     }
     if c.aixf {
-        r.extend(rusalka_aixf::validate::validate(&aixf_bundle(b), opts));
+        r.extend(akb_aixf::validate::validate(&aixf_bundle(b), opts));
     }
     if let Some(shapes) = &c.shacl {
         let rep = shacl_report(b, Some(shapes), None, opts.now)?;
-        for f in rusalka_rdf::shacl::to_findings(&rep) {
+        for f in akb_rdf::shacl::to_findings(&rep) {
             r.add(v, &f.concept_id, &f.path, &f.rule, f.message, f.line);
         }
     }
@@ -119,7 +116,7 @@ pub fn extra_checks(
 
 pub fn typed_edges(b: &Bundle) -> Result<Vec<Value>, OkfError> {
     let ab = aixf_bundle(b);
-    let g = rusalka_aixf::links::typed_graph(&ab);
+    let g = akb_aixf::links::typed_graph(&ab);
     // Map AI-XF identities back to concept IDs for graph output.
     let to_cid = |ident: &str| {
         ab.concept_by_ref(ident)
@@ -131,9 +128,9 @@ pub fn typed_edges(b: &Bundle) -> Result<Vec<Value>, OkfError> {
         .map(|e| {
             let mut v = serde_json::to_value(e).unwrap_or(Value::Null);
             v["from"] = Value::String(to_cid(&e.from));
-            if let rusalka_aixf::links::EdgeEnd::Local { id } = &e.to {
+            if let akb_aixf::links::EdgeEnd::Local { id } = &e.to {
                 v["to"] = Value::String(to_cid(id));
-            } else if let rusalka_aixf::links::EdgeEnd::Remote { namespace, id } = &e.to {
+            } else if let akb_aixf::links::EdgeEnd::Remote { namespace, id } = &e.to {
                 v["to"] = Value::String(format!("{namespace}/{id}"));
             }
             v["rel"] = serde_json::to_value(&e.rel).unwrap_or(Value::Null);
@@ -143,7 +140,7 @@ pub fn typed_edges(b: &Bundle) -> Result<Vec<Value>, OkfError> {
 }
 
 pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
-    use rusalka_aixf::{canonical, conformance, contradictions, federation::Federation, stats};
+    use akb_aixf::{canonical, conformance, contradictions, federation::Federation, stats};
     use serde_json::json;
     let out = crate::out::json;
     match c {
@@ -163,7 +160,7 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
             let ab = load_aixf(&bundle)?;
             let opts = validate::Options::at(now);
             let mut r = validate::validate(&ab.okf, opts);
-            r.extend(rusalka_aixf::validate::validate(&ab, opts));
+            r.extend(akb_aixf::validate::validate(&ab, opts));
             r.sort();
             crate::core::report_out(
                 "aixf validate",
@@ -188,7 +185,7 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
             let current = std::fs::read_to_string(&path).unwrap_or_default();
             let changed = current != text;
             if write && changed {
-                rusalka_okf::fs::write_file(&ab.okf.root, &cpt.path, &text)
+                akb_okf::fs::write_file(&ab.okf.root, &cpt.path, &text)
                     .map_err(|e| OkfError::io(e.to_string()))?;
             }
             out(
@@ -202,7 +199,7 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
                 None => ab.okf.concepts.iter().collect(),
             }
             .into_iter()
-            .map(|c| json!({"concept_id": c.id, "id": rusalka_aixf::identity::identity(c), "hash": canonical::concept_hash(c)}))
+            .map(|c| json!({"concept_id": c.id, "id": akb_aixf::identity::identity(c), "hash": canonical::concept_hash(c)}))
             .collect();
             out(&json!({"command": "aixf hash", "hashes": items, "count": items.len()}))
         }
@@ -228,7 +225,7 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
             let fed = Federation::load(&manifest).map_err(|e| OkfError::io(e.to_string()))?;
             let mut bundles = vec![];
             for ns in fed.federation_order(None) {
-                bundles.push(json!({"namespace": ns, "level": rusalka_aixf::conformance::conformance_level_federated(&fed, ns)}));
+                bundles.push(json!({"namespace": ns, "level": akb_aixf::conformance::conformance_level_federated(&fed, ns)}));
             }
             out(
                 &json!({"command": "aixf federation", "manifest": manifest, "order": fed.federation_order(None), "bundles": bundles}),
@@ -275,16 +272,16 @@ pub fn linkml(c: LinkmlCmd) -> CmdResult {
             let view = linkml_view(&schema)?;
             match format {
                 SchemaFormat::Yaml => crate::out::text(&match schema.as_str() {
-                    "okf" => rusalka_linkml::okf_schema_source().to_string(),
-                    "aixf" | "ai-xf" => rusalka_linkml::aixf_schema_source().to_string(),
+                    "okf" => akb_linkml::okf_schema_source().to_string(),
+                    "aixf" | "ai-xf" => akb_linkml::aixf_schema_source().to_string(),
                     p => std::fs::read_to_string(p).map_err(|e| OkfError::io(e.to_string()))?,
                 }),
                 SchemaFormat::JsonSchema => {
-                    crate::out::json(&rusalka_linkml::to_json_schema(&view, class.as_deref()))
+                    crate::out::json(&akb_linkml::to_json_schema(&view, class.as_deref()))
                 }
-                SchemaFormat::Shacl => crate::out::text(&rusalka_linkml::to_shacl_turtle(&view)),
-                SchemaFormat::Owl => crate::out::text(&rusalka_linkml::to_owl_turtle(&view)),
-                SchemaFormat::Markdown => crate::out::text(&rusalka_linkml::to_markdown(&view)),
+                SchemaFormat::Shacl => crate::out::text(&akb_linkml::to_shacl_turtle(&view)),
+                SchemaFormat::Owl => crate::out::text(&akb_linkml::to_owl_turtle(&view)),
+                SchemaFormat::Markdown => crate::out::text(&akb_linkml::to_markdown(&view)),
             }
         }
         LinkmlCmd::Classes { schema } => {
@@ -315,7 +312,7 @@ pub fn linkml(c: LinkmlCmd) -> CmdResult {
                 }
             });
             let view = linkml_view(&spec)?;
-            let mut r = rusalka_linkml::validate_bundle(&view, &b, b.spec_version());
+            let mut r = akb_linkml::validate_bundle(&view, &b, b.spec_version());
             r.sort();
             let code = if r.is_valid() { 0 } else { 1 };
             crate::out::json(
@@ -336,9 +333,9 @@ pub fn rdf(c: RdfCmd, now: Instant) -> CmdResult {
             let p = projection(&b, base, true, now)?;
             match format {
                 RdfFormat::Turtle => {
-                    crate::out::text(&rusalka_rdf::project::to_turtle(&p).map_err(rdf_err)?)
+                    crate::out::text(&akb_rdf::project::to_turtle(&p).map_err(rdf_err)?)
                 }
-                RdfFormat::Ntriples => crate::out::text(&rusalka_rdf::project::to_ntriples(&p)),
+                RdfFormat::Ntriples => crate::out::text(&akb_rdf::project::to_ntriples(&p)),
             }
         }
     }
@@ -354,7 +351,7 @@ pub fn sparql(a: SparqlArgs, now: Instant) -> CmdResult {
     let p = projection(&b, a.base, true, now)?;
     // Declare prefixes of registered ontologies that the query uses but does not declare.
     let mut query = query;
-    if let Ok(mgr) = rusalka_ontology::OntologyManager::open(&b.root) {
+    if let Ok(mgr) = akb_ontology::OntologyManager::open(&b.root) {
         let lower = query.to_lowercase();
         for o in mgr.list() {
             let decl = format!("prefix {}:", o.prefix.to_lowercase());
@@ -364,16 +361,16 @@ pub fn sparql(a: SparqlArgs, now: Instant) -> CmdResult {
         }
     }
     let extra = if a.with_ontologies {
-        let mgr = rusalka_ontology::OntologyManager::open(&b.root).map_err(rdf_err)?;
-        rusalka_ontology::ontology_triples(&mgr).map_err(rdf_err)?
+        let mgr = akb_ontology::OntologyManager::open(&b.root).map_err(rdf_err)?;
+        akb_ontology::ontology_triples(&mgr).map_err(rdf_err)?
     } else {
         vec![]
     };
     let engine = match a.engine {
-        Engine::Oxigraph => rusalka_rdf::sparql::Engine::Oxigraph,
-        Engine::Grafeo => rusalka_rdf::sparql::Engine::Grafeo,
+        Engine::Oxigraph => akb_rdf::sparql::Engine::Oxigraph,
+        Engine::Grafeo => akb_rdf::sparql::Engine::Grafeo,
     };
-    let out = rusalka_rdf::sparql::query(engine, &p, &extra, &query)
+    let out = akb_rdf::sparql::query(engine, &p, &extra, &query)
         .map_err(|e| OkfError::usage(format!("SPARQL: {e}")))?;
     crate::out::json(&out)
 }
@@ -387,7 +384,7 @@ pub fn shacl(a: ShaclArgs, now: Instant) -> CmdResult {
 }
 
 pub fn ontology(c: OntologyCmd) -> CmdResult {
-    use rusalka_ontology::OntologyManager;
+    use akb_ontology::OntologyManager;
     use serde_json::json;
     let out = crate::out::json;
     let open = |b: &str| OntologyManager::open(b).map_err(rdf_err);
@@ -476,9 +473,9 @@ pub fn ontology(c: OntologyCmd) -> CmdResult {
                 std::fs::read_to_string(p).map_err(|e| OkfError::io(format!("read {p}: {e}")))
             };
             let (o, n) = (read(&old)?, read(&new)?);
-            let fmt = rusalka_ontology::OntologyFormat::detect(std::path::Path::new(&new), &n);
+            let fmt = akb_ontology::OntologyFormat::detect(std::path::Path::new(&new), &n);
             out(
-                &json!({"command": "ontology diff", "diff": rusalka_ontology::diff(&o, &n, fmt).map_err(rdf_err)?}),
+                &json!({"command": "ontology diff", "diff": akb_ontology::diff(&o, &n, fmt).map_err(rdf_err)?}),
             )
         }
     }
@@ -495,7 +492,7 @@ fn read_content(c: String) -> Result<String, OkfError> {
 }
 
 pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
-    use rusalka_memory::{LinkSpec, MemoryStore, Remember, Update, harness};
+    use akb_memory::{LinkSpec, MemoryStore, Remember, Update, harness};
     use serde_json::json;
     let out = crate::out::json;
     let open = |b: &str, actor: &str| MemoryStore::open(b, actor);
@@ -644,7 +641,7 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
     }
 }
 pub fn mcp(a: McpArgs) -> CmdResult {
-    let cfg = rusalka_mcp::Config {
+    let cfg = akb_mcp::Config {
         bundle: a.bundle.map(Into::into),
         memory: a.memory.map(Into::into),
         read_only: a.read_only,
@@ -652,7 +649,7 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         allow_human_actor: a.allow_human_actor,
         unrestricted: a.unrestricted,
     };
-    let tb = rusalka_mcp::Toolbox::new(cfg);
+    let tb = akb_mcp::Toolbox::new(cfg);
     if a.list_tools {
         let tools: Vec<Value> = tb.list().iter().map(|t| serde_json::json!({"name": t.name, "title": t.title, "description": t.description, "read_only": t.read_only, "input_schema": t.input_schema})).collect();
         return crate::out::json(
@@ -663,7 +660,7 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         .enable_all()
         .build()
         .map_err(|e| OkfError::internal(e.to_string()))?;
-    rt.block_on(rusalka_mcp::serve_stdio(tb))
+    rt.block_on(akb_mcp::serve_stdio(tb))
         .map_err(|e| OkfError::internal(format!("mcp server: {e}")))?;
     Ok(0)
 }

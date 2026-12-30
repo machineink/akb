@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use rusalka_okf::bundle::{Bundle, Concept};
-use rusalka_okf::rules::{self, RuleDef, Severity};
-use rusalka_okf::validate::Finding;
+use akb_okf::bundle::{Bundle, Concept};
+use akb_okf::rules::{self, RuleDef, Severity};
+use akb_okf::validate::Finding;
 use serde::Serialize;
 
 use crate::manager::{CLASS_OVERRIDE_KEY, OntologyManager};
@@ -41,7 +41,7 @@ pub static RULES: [RuleDef; 3] = [
     },
 ];
 
-/// Register the `okf/ontology/*` rules with `rusalka_okf::rules` (idempotent).
+/// Register the `okf/ontology/*` rules with `akb_okf::rules` (idempotent).
 pub fn register_rules() {
     rules::register_extension_rules(&RULES);
 }

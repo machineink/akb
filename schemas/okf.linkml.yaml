@@ -6,7 +6,7 @@ description: |-
   concept documents (OKF v0.3 §4, §5, §7, §10) and of the bundle-root
   index.md (OKF v0.3 §8.1).
 
-  Conventions used by this schema (interpreted by the rusalka-linkml
+  Conventions used by this schema (interpreted by the akb-linkml
   validator and generators):
 
   - Annotation `okf_type` on a class names the frontmatter `type` value the

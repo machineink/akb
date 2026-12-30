@@ -11,12 +11,12 @@
 
 use std::collections::BTreeSet;
 
+use akb_okf::bundle::{NotConceptReason, ReservedKind};
+use akb_okf::markdown::{self, LinkKind};
+use akb_okf::model::{Frontmatter, is_absent, list_items, scalar_str, timestamp_problem};
+use akb_okf::time::{Instant, TimestampForm};
+use akb_okf::yaml::{YamlNote, YamlNoteKind};
 use percent_encoding::percent_decode_str;
-use rusalka_okf::bundle::{NotConceptReason, ReservedKind};
-use rusalka_okf::markdown::{self, LinkKind};
-use rusalka_okf::model::{Frontmatter, is_absent, list_items, scalar_str, timestamp_problem};
-use rusalka_okf::time::{Instant, TimestampForm};
-use rusalka_okf::yaml::{YamlNote, YamlNoteKind};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -198,7 +198,7 @@ fn level0(b: &AixfBundle, a: &mut Analysis) {
                 }
                 for line in rf.body.lines() {
                     if let Some(h) = line.strip_prefix("## ")
-                        && !rusalka_okf::time::is_iso_date(h.trim())
+                        && !akb_okf::time::is_iso_date(h.trim())
                     {
                         a.unmet(
                             0,
@@ -403,7 +403,7 @@ fn identity_checks(b: &AixfBundle, a: &mut Analysis) {
                 .and_then(|c| c.frontmatter.line_of("id"));
             a.find(
                 r::ID_DUPLICATE,
-                &rusalka_okf::paths::concept_id(p),
+                &akb_okf::paths::concept_id(p),
                 p,
                 format!(
                     "duplicate id `{}` (also in {}); ids MUST be unique (§5.2)",
@@ -428,7 +428,7 @@ fn identity_checks(b: &AixfBundle, a: &mut Analysis) {
                 .and_then(|c| c.frontmatter.line_of("aliases"));
             a.find(
                 r::ALIASES_COLLISION,
-                &rusalka_okf::paths::concept_id(p),
+                &akb_okf::paths::concept_id(p),
                 p,
                 format!(
                     "alias `{}` cannot name this concept: {why} (§6.6)",
@@ -457,7 +457,7 @@ fn stem(s: &str) -> &str {
     }
 }
 
-fn mirrors(b: &AixfBundle, c: &rusalka_okf::Concept) -> Mirrors {
+fn mirrors(b: &AixfBundle, c: &akb_okf::Concept) -> Mirrors {
     let mut m = Mirrors {
         ids: BTreeSet::new(),
         texts: BTreeSet::new(),
@@ -543,7 +543,7 @@ fn actor_checks(fm: &Frontmatter, links: &[&TypedLink], mut report: impl FnMut(S
     }
 }
 
-fn concept_checks(b: &AixfBundle, scope: Scope<'_>, c: &rusalka_okf::Concept, a: &mut Analysis) {
+fn concept_checks(b: &AixfBundle, scope: Scope<'_>, c: &akb_okf::Concept, a: &mut Analysis) {
     let fm = &c.frontmatter;
     let (cid, path) = (c.id.as_str(), c.path.as_str());
     let line = |k: &str| fm.line_of(k);
@@ -1001,7 +1001,7 @@ fn concept_checks(b: &AixfBundle, scope: Scope<'_>, c: &rusalka_okf::Concept, a:
 fn contradiction_checks(b: &AixfBundle, a: &mut Analysis) {
     for k in contradictions(b, ContradictionOptions::default()) {
         let d = &k.declarations[0];
-        let cid = rusalka_okf::paths::concept_id(&d.path);
+        let cid = akb_okf::paths::concept_id(&d.path);
         if k.reason == StateReason::SidesDisagree {
             let other = k
                 .declarations
@@ -1039,7 +1039,7 @@ fn lifecycle_checks(b: &AixfBundle, a: &mut Analysis) {
             });
         a.find(
             rule,
-            &rusalka_okf::paths::concept_id(&i.path),
+            &akb_okf::paths::concept_id(&i.path),
             &i.path,
             i.message,
             line,

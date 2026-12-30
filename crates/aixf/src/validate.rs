@@ -1,4 +1,4 @@
-//! AI-XF findings as a [`rusalka_okf::validate::Report`], with stable rule IDs
+//! AI-XF findings as a [`akb_okf::validate::Report`], with stable rule IDs
 //! `aixf/<family>/<check>`.
 //!
 //! The report carries AI-XF findings only; callers merge it with the OKF report
@@ -7,8 +7,8 @@
 //! and observations are information. The conformance level is reported separately by
 //! [`crate::conformance`].
 
-use rusalka_okf::rules::{RuleDef, Severity, register_extension_rules};
-use rusalka_okf::validate::{Options, Report};
+use akb_okf::rules::{RuleDef, Severity, register_extension_rules};
+use akb_okf::validate::{Options, Report};
 
 use crate::conformance::{Scope, analyse, level_of};
 use crate::federation::Federation;
@@ -156,7 +156,7 @@ pub fn severity(rule: &str) -> Option<Severity> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusalka_okf::bundle::SpecVersion;
+    use akb_okf::bundle::SpecVersion;
 
     #[test]
     fn rule_ids_are_well_formed() {
@@ -170,9 +170,9 @@ mod tests {
             assert!(seen.insert(r.id), "duplicate {}", r.id);
         }
         register_rules();
-        assert!(rusalka_okf::rules::known(ID_DUPLICATE));
+        assert!(akb_okf::rules::known(ID_DUPLICATE));
         assert_eq!(
-            rusalka_okf::rules::severity(ID_DUPLICATE, SpecVersion::V03),
+            akb_okf::rules::severity(ID_DUPLICATE, SpecVersion::V03),
             Severity::Error
         );
     }

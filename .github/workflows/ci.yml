@@ -30,9 +30,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Core crates build for wasm32 without std filesystem/clock
         run: |
-          cargo build -p rusalka-okf --no-default-features --target wasm32-unknown-unknown
-          cargo build -p rusalka-aixf --no-default-features --target wasm32-unknown-unknown
-          cargo build -p rusalka-linkml --target wasm32-unknown-unknown
+          cargo build -p akb-okf --no-default-features --target wasm32-unknown-unknown
+          cargo build -p akb-aixf --no-default-features --target wasm32-unknown-unknown
+          cargo build -p akb-linkml --target wasm32-unknown-unknown
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p rusalka-cli
+      - run: cargo build --release -p akb-cli
       - name: Reference bundles validate with zero errors
         run: |
           for b in testdata/upstream/*/; do ./target/release/okf validate "$b" --now 2026-07-01T00:00:00Z > /dev/null; done

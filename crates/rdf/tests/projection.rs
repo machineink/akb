@@ -1,13 +1,13 @@
 use std::path::PathBuf;
 
-use rusalka_okf::bundle::{Bundle, InputFile};
-use rusalka_okf::time::Instant;
-use rusalka_rdf::project::{
+use akb_okf::bundle::{Bundle, InputFile};
+use akb_okf::time::Instant;
+use akb_rdf::project::{
     ProjectOptions, Projection, SchemaChoice, parse_turtle, project_bundle, to_ntriples, to_turtle,
 };
-use rusalka_rdf::shacl::{self, ShaclSeverity};
-use rusalka_rdf::sparql::{self, Engine, QueryOutput};
-use rusalka_rdf::vocab;
+use akb_rdf::shacl::{self, ShaclSeverity};
+use akb_rdf::sparql::{self, Engine, QueryOutput};
+use akb_rdf::vocab;
 
 fn testdata(rel: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -22,7 +22,7 @@ fn now() -> Instant {
 }
 
 fn project(rel: &str) -> (Bundle, Projection) {
-    let b = rusalka_okf::fs::load(testdata(rel)).expect("load bundle");
+    let b = akb_okf::fs::load(testdata(rel)).expect("load bundle");
     let mut opts = ProjectOptions::at(now());
     opts.include_body = true;
     let p = project_bundle(&b, &opts).expect("project");
@@ -300,5 +300,5 @@ fn missing_runtime_is_a_violation_mapped_to_its_concept() {
         .expect("finding");
     assert_eq!(f.concept_id, "computations/no-runtime");
     assert_eq!(f.path, "computations/no-runtime.md");
-    assert!(rusalka_okf::rules::known(shacl::RULE_VIOLATION));
+    assert!(akb_okf::rules::known(shacl::RULE_VIOLATION));
 }

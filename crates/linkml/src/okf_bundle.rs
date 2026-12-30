@@ -1,8 +1,8 @@
 //! Validating whole OKF bundles against a LinkML schema.
 
-use rusalka_okf::bundle::{Bundle, SpecVersion};
-use rusalka_okf::rules::{self, RuleDef, Severity as Sev};
-use rusalka_okf::validate::Report;
+use akb_okf::bundle::{Bundle, SpecVersion};
+use akb_okf::rules::{self, RuleDef, Severity as Sev};
+use akb_okf::validate::Report;
 
 use crate::validate::{Severity, validate_instance, validate_okf_frontmatter};
 use crate::{
@@ -110,7 +110,7 @@ pub fn validate_bundle(view: &SchemaView, b: &Bundle, v: SpecVersion) -> Report 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusalka_okf::bundle::InputFile;
+    use akb_okf::bundle::InputFile;
 
     #[test]
     fn bundle_validation() {

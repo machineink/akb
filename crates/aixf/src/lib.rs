@@ -1,9 +1,9 @@
-//! # rusalka-aixf
+//! # akb-aixf
 //!
 //! [AI-XF](https://github.com/DavidROliverBA/ai-xf-format) v0.6.2, the AI eXchange Format: a
 //! strict superset of OKF v0.3 that adds stable identity, typed relationships, contradiction
 //! lifecycle, media identity, federation and a canonical form. Everything is built on
-//! [`rusalka_okf`]; nothing here touches the filesystem or the clock unless the `fs` feature is
+//! [`akb_okf`]; nothing here touches the filesystem or the clock unless the `fs` feature is
 //! enabled, so the crate compiles for `wasm32-unknown-unknown` with `--no-default-features`.
 //!
 //! - [`manifest`]: `manifest.ai-xf.yaml` and `federation.ai-xf.yaml` (§9.5, §10.3).
@@ -18,8 +18,8 @@
 //! - [`stats`]: curation health, as the reference validator's `--stats`.
 //!
 //! ```
-//! use rusalka_aixf::{AixfBundle, conformance};
-//! use rusalka_okf::bundle::{Bundle, InputFile};
+//! use akb_aixf::{AixfBundle, conformance};
+//! use akb_okf::bundle::{Bundle, InputFile};
 //! let okf = Bundle::from_files("demo", [
 //!     InputFile::text("a.md", "---\ntype: Note\nid: a\nstatus: stable\n---\nSee [b](b.md).\n"),
 //!     InputFile::text("b.md", "---\ntype: Note\nid: b\nstatus: stable\nlinks:\n  - rel: relates-to\n    to: a\n---\nSee [a](a.md).\n"),
@@ -73,7 +73,7 @@ pub enum AixfError {
     /// The OKF loader failed.
     #[cfg(feature = "fs")]
     #[error(transparent)]
-    Load(#[from] rusalka_okf::fs::LoadError),
+    Load(#[from] akb_okf::fs::LoadError),
     /// A file could not be read.
     #[cfg(feature = "fs")]
     #[error("read {path}: {source}")]

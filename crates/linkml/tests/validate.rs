@@ -2,10 +2,10 @@
 
 mod common;
 
-use common::{REVENUE_FRONTMATTER, frontmatter_text, testdata, yaml_map};
-use rusalka_linkml::{
+use akb_linkml::{
     Issue, Severity, aixf_view, okf_view, validate_instance, validate_okf_frontmatter,
 };
+use common::{REVENUE_FRONTMATTER, frontmatter_text, testdata, yaml_map};
 use serde_json::{Value, json};
 
 fn errors(issues: &[Issue]) -> Vec<&Issue> {
@@ -145,9 +145,9 @@ fn deprecated_timestamp_is_a_warning() {
 #[test]
 fn closed_annotation_warns_on_unknown_keys() {
     let src = "id: https://ex.org/s\nname: s\nimports: [linkml:types]\nclasses:\n  A:\n    annotations: { closed: true }\n    attributes:\n      a: {}\n";
-    let schema = rusalka_linkml::SchemaDefinition::from_yaml_str(src).expect("schema");
-    let view = rusalka_linkml::SchemaView::new(schema, &rusalka_linkml::DefaultImportResolver)
-        .expect("view");
+    let schema = akb_linkml::SchemaDefinition::from_yaml_str(src).expect("schema");
+    let view =
+        akb_linkml::SchemaView::new(schema, &akb_linkml::DefaultImportResolver).expect("view");
     let issues = validate_instance(&view, "A", &json!({ "a": "x", "b": 1 }));
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].severity, Severity::Warning);

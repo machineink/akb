@@ -1,7 +1,7 @@
 //! Extension tools (AI-XF, LinkML, SPARQL/SHACL, ontology, memory).
 
-use rusalka_okf::envelope::OkfError;
-use rusalka_okf::{Bundle, validate};
+use akb_okf::envelope::OkfError;
+use akb_okf::{Bundle, validate};
 
 use crate::tools::Entry;
 
@@ -20,15 +20,14 @@ pub fn aixf_checks(
     opts: validate::Options,
     r: &mut validate::Report,
 ) -> Result<(), OkfError> {
-    r.extend(rusalka_aixf::validate::validate(&aixf_bundle(b), opts));
+    r.extend(akb_aixf::validate::validate(&aixf_bundle(b), opts));
     Ok(())
 }
 
-fn aixf_bundle(b: &Bundle) -> rusalka_aixf::identity::AixfBundle {
+fn aixf_bundle(b: &Bundle) -> akb_aixf::identity::AixfBundle {
     let manifest =
-        std::fs::read_to_string(std::path::Path::new(&b.root).join(rusalka_aixf::MANIFEST_FILE))
-            .ok();
-    rusalka_aixf::identity::AixfBundle::new(b.clone(), manifest.as_deref())
+        std::fs::read_to_string(std::path::Path::new(&b.root).join(akb_aixf::MANIFEST_FILE)).ok();
+    akb_aixf::identity::AixfBundle::new(b.clone(), manifest.as_deref())
 }
 
 fn aixf_tools() -> Vec<Entry> {
@@ -46,7 +45,7 @@ fn aixf_tools() -> Vec<Entry> {
             handler: |tb, a| {
                 let ab = aixf_bundle(&tb.load(a)?);
                 Ok(
-                    json!({"namespace": ab.namespace, "report": rusalka_aixf::conformance::conformance_level(&ab)}),
+                    json!({"namespace": ab.namespace, "report": akb_aixf::conformance::conformance_level(&ab)}),
                 )
             },
         },
@@ -63,17 +62,17 @@ fn aixf_tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let ab = aixf_bundle(&tb.load(a)?);
-                let g = rusalka_aixf::links::typed_graph(&ab);
+                let g = akb_aixf::links::typed_graph(&ab);
                 let id = s(a, "id").map(|r| {
                     ab.concept_by_ref(&r)
-                        .map(|h| rusalka_aixf::identity::identity(h.concept))
+                        .map(|h| akb_aixf::identity::identity(h.concept))
                         .unwrap_or(r)
                 });
                 let rel = s(a, "rel");
                 let edges: Vec<_> = g
                     .edges
                     .iter()
-                    .filter(|e| id.as_ref().is_none_or(|i| e.from == *i || matches!(&e.to, rusalka_aixf::links::EdgeEnd::Local { id: t } if t == i)))
+                    .filter(|e| id.as_ref().is_none_or(|i| e.from == *i || matches!(&e.to, akb_aixf::links::EdgeEnd::Local { id: t } if t == i)))
                     .filter(|e| rel.as_ref().is_none_or(|r| serde_json::to_value(&e.rel).ok().and_then(|v| v.as_str().map(|x| x == r)).unwrap_or(false)))
                     .collect();
                 Ok(json!({"edges": edges, "count": edges.len()}))
@@ -92,9 +91,9 @@ fn aixf_tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let ab = aixf_bundle(&tb.load(a)?);
-                let mut list = rusalka_aixf::contradictions::contradictions(
+                let mut list = akb_aixf::contradictions::contradictions(
                     &ab,
-                    rusalka_aixf::contradictions::ContradictionOptions {
+                    akb_aixf::contradictions::ContradictionOptions {
                         machine_resolution_is_open: flag(a, "human_only"),
                     },
                 );
@@ -125,9 +124,9 @@ fn aixf_tools() -> Vec<Entry> {
                 let p = tb.check_path(std::path::Path::new(&f))?;
                 let p = p.as_path();
                 let fed = if p.is_dir() {
-                    rusalka_aixf::federation::Federation::discover(p)
+                    akb_aixf::federation::Federation::discover(p)
                 } else {
-                    rusalka_aixf::federation::Federation::load(p)
+                    akb_aixf::federation::Federation::load(p)
                 }
                 .map_err(|e| OkfError::io(e.to_string()))?;
                 let (from, r) = (req(a, "from")?, req(a, "reference")?);
@@ -145,7 +144,7 @@ fn aixf_tools() -> Vec<Entry> {
                 read_only: true,
             },
             handler: |tb, a| {
-                Ok(json!(rusalka_aixf::stats::stats(
+                Ok(json!(akb_aixf::stats::stats(
                     &aixf_bundle(&tb.load(a)?),
                     now(a)?
                 )))
@@ -157,21 +156,21 @@ fn aixf_tools() -> Vec<Entry> {
 fn view_checked(
     tb: &crate::tools::Toolbox,
     spec: &str,
-) -> Result<rusalka_linkml::SchemaView, OkfError> {
+) -> Result<akb_linkml::SchemaView, OkfError> {
     if !matches!(spec, "okf" | "aixf" | "ai-xf") {
         tb.check_path(std::path::Path::new(spec))?;
     }
     view(spec)
 }
 
-fn view(spec: &str) -> Result<rusalka_linkml::SchemaView, OkfError> {
+fn view(spec: &str) -> Result<akb_linkml::SchemaView, OkfError> {
     let text = match spec {
         "okf" | "aixf" | "ai-xf" => spec.to_string(),
         p => {
             std::fs::read_to_string(p).map_err(|e| OkfError::io(format!("read schema {p}: {e}")))?
         }
     };
-    rusalka_linkml::view_for(&text).map_err(|e| OkfError::validation(e.to_string()))
+    akb_linkml::view_for(&text).map_err(|e| OkfError::validation(e.to_string()))
 }
 
 fn linkml_tools() -> Vec<Entry> {
@@ -201,11 +200,8 @@ fn linkml_tools() -> Vec<Entry> {
                         "okf".into()
                     }
                 });
-                let mut r = rusalka_linkml::validate_bundle(
-                    &view_checked(tb, &spec)?,
-                    &b,
-                    b.spec_version(),
-                );
+                let mut r =
+                    akb_linkml::validate_bundle(&view_checked(tb, &spec)?, &b, b.spec_version());
                 r.sort();
                 Ok(
                     json!({"schema": spec, "valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}),
@@ -228,12 +224,12 @@ fn linkml_tools() -> Vec<Entry> {
                 let v = view(&spec)?;
                 Ok(match s(a, "format").as_deref().unwrap_or("markdown") {
                     "yaml" => {
-                        json!({"text": if spec == "okf" { rusalka_linkml::okf_schema_source() } else { rusalka_linkml::aixf_schema_source() }})
+                        json!({"text": if spec == "okf" { akb_linkml::okf_schema_source() } else { akb_linkml::aixf_schema_source() }})
                     }
-                    "json-schema" => rusalka_linkml::to_json_schema(&v, None),
-                    "shacl" => json!({"text": rusalka_linkml::to_shacl_turtle(&v)}),
-                    "owl" => json!({"text": rusalka_linkml::to_owl_turtle(&v)}),
-                    _ => json!({"text": rusalka_linkml::to_markdown(&v)}),
+                    "json-schema" => akb_linkml::to_json_schema(&v, None),
+                    "shacl" => json!({"text": akb_linkml::to_shacl_turtle(&v)}),
+                    "owl" => json!({"text": akb_linkml::to_owl_turtle(&v)}),
+                    _ => json!({"text": akb_linkml::to_markdown(&v)}),
                 })
             },
         },
@@ -242,22 +238,21 @@ fn linkml_tools() -> Vec<Entry> {
 
 fn projection(
     b: &Bundle,
-    now: rusalka_okf::Instant,
+    now: akb_okf::Instant,
     body: bool,
-) -> Result<rusalka_rdf::project::Projection, OkfError> {
-    let mut o = rusalka_rdf::project::ProjectOptions::at(now);
+) -> Result<akb_rdf::project::Projection, OkfError> {
+    let mut o = akb_rdf::project::ProjectOptions::at(now);
     o.include_body = body;
-    let mut p = rusalka_rdf::project::project_bundle(b, &o)
-        .map_err(|e| OkfError::validation(e.to_string()))?;
-    if let Ok(mgr) = rusalka_ontology::OntologyManager::open(&b.root) {
-        rusalka_ontology::enrich_projection(&mgr, b, &mut p);
+    let mut p =
+        akb_rdf::project::project_bundle(b, &o).map_err(|e| OkfError::validation(e.to_string()))?;
+    if let Ok(mgr) = akb_ontology::OntologyManager::open(&b.root) {
+        akb_ontology::enrich_projection(&mgr, b, &mut p);
     }
     Ok(p)
 }
 
-fn onto(b: &Bundle) -> Result<rusalka_ontology::OntologyManager, OkfError> {
-    rusalka_ontology::OntologyManager::open(&b.root)
-        .map_err(|e| OkfError::validation(e.to_string()))
+fn onto(b: &Bundle) -> Result<akb_ontology::OntologyManager, OkfError> {
+    akb_ontology::OntologyManager::open(&b.root).map_err(|e| OkfError::validation(e.to_string()))
 }
 
 fn rdf_tools() -> Vec<Entry> {
@@ -292,16 +287,16 @@ fn rdf_tools() -> Vec<Entry> {
                     }
                 }
                 let extra = match (flag(a, "with_ontologies"), &mgr) {
-                    (true, Some(m)) => rusalka_ontology::ontology_triples(m)
+                    (true, Some(m)) => akb_ontology::ontology_triples(m)
                         .map_err(|e| OkfError::validation(e.to_string()))?,
                     _ => vec![],
                 };
                 let engine = if s(a, "engine").as_deref() == Some("grafeo") {
-                    rusalka_rdf::sparql::Engine::Grafeo
+                    akb_rdf::sparql::Engine::Grafeo
                 } else {
-                    rusalka_rdf::sparql::Engine::Oxigraph
+                    akb_rdf::sparql::Engine::Oxigraph
                 };
-                let out = rusalka_rdf::sparql::query(engine, &p, &extra, &q)
+                let out = akb_rdf::sparql::query(engine, &p, &extra, &q)
                     .map_err(|e| OkfError::usage(format!("SPARQL: {e}")))?;
                 serde_json::to_value(out).map_err(|e| OkfError::internal(e.to_string()))
             },
@@ -322,10 +317,10 @@ fn rdf_tools() -> Vec<Entry> {
                 let p = projection(&b, now(a)?, false)?;
                 let shapes = match s(a, "shapes") {
                     Some(t) => t,
-                    None => rusalka_rdf::shacl::default_shapes(p.schema)
+                    None => akb_rdf::shacl::default_shapes(p.schema)
                         .map_err(|e| OkfError::internal(e.to_string()))?,
                 };
-                let r = rusalka_rdf::shacl::validate(&p, &shapes)
+                let r = akb_rdf::shacl::validate(&p, &shapes)
                     .map_err(|e| OkfError::validation(e.to_string()))?;
                 serde_json::to_value(r).map_err(|e| OkfError::internal(e.to_string()))
             },
@@ -345,7 +340,7 @@ fn rdf_tools() -> Vec<Entry> {
                 let b = tb.load(a)?;
                 let p = projection(&b, now(a)?, flag(a, "body"))?;
                 Ok(
-                    json!({"turtle": rusalka_rdf::project::to_turtle(&p).map_err(|e| OkfError::internal(e.to_string()))?, "triples": p.triples.len()}),
+                    json!({"turtle": akb_rdf::project::to_turtle(&p).map_err(|e| OkfError::internal(e.to_string()))?, "triples": p.triples.len()}),
                 )
             },
         },

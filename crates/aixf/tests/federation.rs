@@ -5,12 +5,12 @@
 
 use std::path::PathBuf;
 
-use rusalka_aixf::conformance::conformance_level_federated;
-use rusalka_aixf::federation::{Federation, ResolutionStep};
-use rusalka_aixf::manifest::BundleSource;
-use rusalka_aixf::validate::{self, validate_federated};
-use rusalka_okf::Instant;
-use rusalka_okf::validate::Options;
+use akb_aixf::conformance::conformance_level_federated;
+use akb_aixf::federation::{Federation, ResolutionStep};
+use akb_aixf::manifest::BundleSource;
+use akb_aixf::validate::{self, validate_federated};
+use akb_okf::Instant;
+use akb_okf::validate::Options;
 use serde_json::Value;
 
 fn fixtures(p: &str) -> PathBuf {
@@ -173,8 +173,8 @@ fn discovery_scans_for_manifests() {
 
 #[test]
 fn unqualified_cross_bundle_reference_fails_level_3() {
-    use rusalka_aixf::AixfBundle;
-    use rusalka_okf::bundle::InputFile;
+    use akb_aixf::AixfBundle;
+    use akb_okf::bundle::InputFile;
     let m = |ns: &str| {
         format!(
             "ai-xf: \"0.6\"\nname: {ns}\nnamespace: {ns}\nvocabularies: {{ types: t, rels: r }}\n"
@@ -208,7 +208,7 @@ fn unqualified_cross_bundle_reference_fails_level_3() {
     );
     // On its own, the same reference is a broken link that must be mirrored.
     assert_eq!(
-        rusalka_aixf::conformance::conformance_level(fed.bundle("a").unwrap()).level,
+        akb_aixf::conformance::conformance_level(fed.bundle("a").unwrap()).level,
         Some(1)
     );
 }

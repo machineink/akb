@@ -159,7 +159,7 @@ pub fn contradictions(b: &AixfBundle, opts: ContradictionOptions) -> Vec<Contrad
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusalka_okf::bundle::InputFile;
+    use akb_okf::bundle::InputFile;
 
     fn b(files: &[(&str, &str)]) -> AixfBundle {
         AixfBundle::from_files("m", files.iter().map(|(p, t)| InputFile::text(*p, *t)))

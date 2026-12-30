@@ -4,7 +4,7 @@
 //! `dcterms:title`, `okf:tags`, `okf:sources`, …). This module names the
 //! derived facts, graph edges and bundle node that are not frontmatter.
 
-use rusalka_okf::graph::EdgeKind;
+use akb_okf::graph::EdgeKind;
 
 /// OKF namespace.
 pub const OKF: &str = "https://w3id.org/okf/ns#";

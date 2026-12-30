@@ -1,4 +1,4 @@
-# Curated core of DCAT Version 3 (W3C Recommendation, 2024-08-22) for rusalka-ontology.
+# Curated core of DCAT Version 3 (W3C Recommendation, 2024-08-22) for akb-ontology.
 @prefix dcat: <http://www.w3.org/ns/dcat#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .

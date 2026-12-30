@@ -1,4 +1,4 @@
-//! # rusalka-memory
+//! # akb-memory
 //!
 //! An agent memory interface backed by an OKF v0.3 / AI-XF bundle. Every
 //! memory is a concept file with provenance (`generated`), derived trust
@@ -11,7 +11,7 @@
 //! instead of rewriting, and retire memories as tombstones — this store never
 //! deletes a file. Every move is logged in `log.md` with the AI-XF vocabulary.
 //!
-//! Edits are minimal-diff ([`rusalka_okf::edit`]): only the keys a call
+//! Edits are minimal-diff ([`akb_okf::edit`]): only the keys a call
 //! changes are rewritten.
 #![warn(missing_docs)]
 
@@ -20,9 +20,9 @@ pub mod harness;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rusalka_okf::envelope::OkfError;
-use rusalka_okf::model::{list_items, scalar_str};
-use rusalka_okf::{Bundle, Concept, Instant, TrustTier, edit, fs as okffs, graph, paths, search};
+use akb_okf::envelope::OkfError;
+use akb_okf::model::{list_items, scalar_str};
+use akb_okf::{Bundle, Concept, Instant, TrustTier, edit, fs as okffs, graph, paths, search};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -315,7 +315,7 @@ impl MemoryStore {
         put(
             "manifest.ai-xf.yaml",
             format!(
-                "ai-xf: \"0.6\"\nname: {ns}\nnamespace: {ns}\ndescription: Agent memory.\nproducer: rusalka-memory/{}\ngenerated: \"{}\"\nconformance: 2\n",
+                "ai-xf: \"0.6\"\nname: {ns}\nnamespace: {ns}\ndescription: Agent memory.\nproducer: akb-memory/{}\ngenerated: \"{}\"\nconformance: 2\n",
                 env!("CARGO_PKG_VERSION"),
                 now.to_rfc3339()
             ),
@@ -351,7 +351,7 @@ impl MemoryStore {
     pub fn namespace(&self) -> String {
         std::fs::read_to_string(self.root.join("manifest.ai-xf.yaml"))
             .ok()
-            .and_then(|t| rusalka_okf::yaml::parse_value(&t).ok())
+            .and_then(|t| akb_okf::yaml::parse_value(&t).ok())
             .and_then(|v| {
                 v.get("namespace")
                     .and_then(Value::as_str)
@@ -534,7 +534,7 @@ impl MemoryStore {
             json!(req.status.clone().unwrap_or_else(|| "stable".into())),
         );
         if let Some(s) = &req.stale_after {
-            if rusalka_okf::model::timestamp_problem(s).is_some() {
+            if akb_okf::model::timestamp_problem(s).is_some() {
                 return Err(OkfError::usage(format!(
                     "stale_after {s:?} is not an RFC 3339 date-time with offset or YYYY-MM-DD"
                 )));
@@ -694,7 +694,7 @@ impl MemoryStore {
 
     /// Append a verification event (`human:<id>` gives human-reviewed).
     pub fn verify(&self, r: &str, by: &str, now: Instant) -> Result<Record, OkfError> {
-        if rusalka_okf::model::ActorKind::of(by) == rusalka_okf::model::ActorKind::Unknown {
+        if akb_okf::model::ActorKind::of(by) == akb_okf::model::ActorKind::Unknown {
             return Err(OkfError::usage(format!(
                 "{by:?} is not an actor: use <producer>/<version> or <scheme>:<id> such as human:<id> (OKF §7)"
             )));

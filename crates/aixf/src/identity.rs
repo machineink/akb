@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use rusalka_okf::bundle::{Bundle, Concept, InputFile};
-use rusalka_okf::model::{list_items, scalar_str};
+use akb_okf::bundle::{Bundle, Concept, InputFile};
+use akb_okf::model::{list_items, scalar_str};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -185,11 +185,11 @@ impl AixfBundle {
             .as_ref()?
             .rels
             .clone()?;
-        if rusalka_okf::paths::has_scheme(&rels) {
+        if akb_okf::paths::has_scheme(&rels) {
             return None;
         }
-        match rusalka_okf::paths::resolve("", &rels) {
-            rusalka_okf::paths::Resolved::InBundle { path, .. } => Some(path),
+        match akb_okf::paths::resolve("", &rels) {
+            akb_okf::paths::Resolved::InBundle { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -200,10 +200,10 @@ impl AixfBundle {
     #[cfg(feature = "fs")]
     pub fn load(path: impl AsRef<std::path::Path>) -> Result<Self, crate::AixfError> {
         let root = path.as_ref();
-        let opts = rusalka_okf::fs::LoadOptions {
+        let opts = akb_okf::fs::LoadOptions {
             nested_bundle_marker: Some(MANIFEST_FILE.to_string()),
         };
-        let okf = rusalka_okf::fs::load_with(root, &opts)?;
+        let okf = akb_okf::fs::load_with(root, &opts)?;
         let mut b = AixfBundle {
             okf,
             ..Default::default()

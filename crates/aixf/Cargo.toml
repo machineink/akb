@@ -1,5 +1,5 @@
 [package]
-name = "rusalka-aixf"
+name = "akb-aixf"
 description = "AI-XF (AI eXchange Format) v0.6 extensions over OKF: stable ids, typed relationships, contradictions, federation, canonical form. WASM-safe."
 version.workspace = true
 edition.workspace = true
@@ -12,10 +12,10 @@ categories.workspace = true
 
 [features]
 default = ["fs"]
-fs = ["rusalka-okf/fs"]
+fs = ["akb-okf/fs"]
 
 [dependencies]
-rusalka-okf.workspace = true
+akb-okf.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

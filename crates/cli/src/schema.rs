@@ -1,8 +1,8 @@
 //! `okf schema`: machine-readable CLI metadata generated from the clap definition,
 //! so it can never drift from the real command surface.
 
+use akb_okf::envelope::{EXIT_CODES, exit};
 use clap::{ArgAction, Command, CommandFactory};
-use rusalka_okf::envelope::{EXIT_CODES, exit};
 use serde_json::{Value, json};
 
 use crate::cli::Cli;
@@ -106,7 +106,7 @@ fn describe(cmd: &Command, prefix: &str) -> Value {
             f["values"] = json!(values);
         }
         if a.get_long() == Some("promote") {
-            f["values"] = json!(rusalka_okf::rules::ids());
+            f["values"] = json!(akb_okf::rules::ids());
         }
         if let Some(env) = a.get_env() {
             f["env"] = json!(env.to_string_lossy());
@@ -153,7 +153,7 @@ pub fn root() -> Value {
         "name": "okf",
         "version": env!("CARGO_PKG_VERSION"),
         "description": "Rust toolkit for the Open Knowledge Format (OKF v0.3) with AI-XF, LinkML, SPARQL/SHACL, ontology and agent-memory extensions",
-        "okf_version": rusalka_okf::bundle::LATEST_VERSION,
+        "okf_version": akb_okf::bundle::LATEST_VERSION,
         "global_flags": [{"name": "now", "type": "string", "env": "OKF_NOW", "description": "evaluate staleness at this RFC 3339 instant"}],
         "commands": commands(),
         "exit_codes": EXIT_CODES.iter().map(|(c, d)| json!({"code": c, "description": d})).collect::<Vec<_>>(),

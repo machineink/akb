@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use akb_okf::bundle::{Bundle, Concept};
+use akb_okf::time::Instant;
 use oxrdf::NamedNode;
-use rusalka_okf::bundle::{Bundle, Concept};
-use rusalka_okf::time::Instant;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -23,8 +23,7 @@ pub const ONTOLOGIES_DIR: &str = ".okf/ontologies";
 /// Frontmatter extension key that overrides a concept's class (CURIE or IRI).
 pub const CLASS_OVERRIDE_KEY: &str = "x-okf-class";
 
-const CONFIG_HEADER: &str =
-    "# Ontology registry of this OKF bundle (managed by rusalka-ontology).\n";
+const CONFIG_HEADER: &str = "# Ontology registry of this OKF bundle (managed by akb-ontology).\n";
 
 /// One registered ontology.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,7 +61,7 @@ pub struct OntologyEntry {
 fn opt_scalar<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Option<String>, D::Error> {
     Ok(Option::<Value>::deserialize(d)?
         .as_ref()
-        .and_then(rusalka_okf::model::scalar_str))
+        .and_then(akb_okf::model::scalar_str))
 }
 
 /// `.okf/ontology.yaml`.
@@ -250,7 +249,7 @@ fn check_iri(iri: &str) -> Result<()> {
 
 /// `true` when a registry `file` value names a stored copy under `.okf/ontologies/`.
 fn is_store_path(file: &str) -> bool {
-    rusalka_okf::paths::normalize(file).is_some_and(|n| {
+    akb_okf::paths::normalize(file).is_some_and(|n| {
         n.starts_with(&format!("{ONTOLOGIES_DIR}/"))
             && !file.contains('\\')
             && !file.starts_with('/')
@@ -264,8 +263,7 @@ fn load_entry(root: &Path, e: &OntologyEntry) -> std::result::Result<OntologyInf
             e.file
         ));
     }
-    let path =
-        rusalka_okf::fs::safe_path(root, &e.file).map_err(|err| format!("{}: {err}", e.file))?;
+    let path = akb_okf::fs::safe_path(root, &e.file).map_err(|err| format!("{}: {err}", e.file))?;
     let text = fs::read_to_string(&path).map_err(|err| format!("{}: {err}", path.display()))?;
     parse_ontology(&text, OntologyFormat::detect(&path, &text)).map_err(|err| err.to_string())
 }
@@ -284,7 +282,7 @@ impl OntologyManager {
             {
                 OntologyConfig::default()
             } else {
-                let (map, _) = rusalka_okf::yaml::parse_mapping(&text)
+                let (map, _) = akb_okf::yaml::parse_mapping(&text)
                     .map_err(|e| OntologyError::Config(format!("{CONFIG_PATH}: {e}")))?;
                 serde_json::from_value(Value::Object(map))
                     .map_err(|e| OntologyError::Config(format!("{CONFIG_PATH}: {e}")))?
@@ -323,10 +321,10 @@ impl OntologyManager {
         let value =
             serde_json::to_value(&self.config).map_err(|e| OntologyError::Config(e.to_string()))?;
         let body = match &value {
-            Value::Object(m) => rusalka_okf::edit::emit_mapping(m),
+            Value::Object(m) => akb_okf::edit::emit_mapping(m),
             _ => String::new(),
         };
-        rusalka_okf::fs::write_file(&self.root, CONFIG_PATH, &format!("{CONFIG_HEADER}{body}"))
+        akb_okf::fs::write_file(&self.root, CONFIG_PATH, &format!("{CONFIG_HEADER}{body}"))
             .map(|_| ())
             .map_err(|e| io_err(&path, e))
     }
@@ -454,10 +452,10 @@ impl OntologyManager {
             && is_store_path(&old.file)
         {
             // Best effort: a stale copy under another extension.
-            let _ = rusalka_okf::fs::remove_file(&self.root, &old.file);
+            let _ = akb_okf::fs::remove_file(&self.root, &old.file);
         }
         let dest = self.root.join(&rel);
-        rusalka_okf::fs::write_file(&self.root, &rel, &text).map_err(|e| io_err(&dest, e))?;
+        akb_okf::fs::write_file(&self.root, &rel, &text).map_err(|e| io_err(&dest, e))?;
 
         let entry = OntologyEntry {
             prefix: prefix.clone(),
@@ -494,7 +492,7 @@ impl OntologyManager {
         let mut file_removed = false;
         if is_store_path(&entry.file) {
             let path = self.root.join(&entry.file);
-            if let Ok(safe) = rusalka_okf::fs::safe_path(&self.root, &entry.file)
+            if let Ok(safe) = akb_okf::fs::safe_path(&self.root, &entry.file)
                 && safe.is_file()
             {
                 fs::remove_file(&safe).map_err(|e| io_err(&path, e))?;

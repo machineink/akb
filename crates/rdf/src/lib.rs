@@ -1,7 +1,7 @@
 //! RDF projection of OKF v0.3 / AI-XF bundles, with SPARQL and SHACL backends.
 //!
-//! - [`project`]: turn a [`rusalka_okf::Bundle`] into RDF triples. Frontmatter goes
-//!   through the LinkML schemas of `rusalka-linkml` (the same IRIs its SHACL and OWL
+//! - [`project`]: turn a [`akb_okf::Bundle`] into RDF triples. Frontmatter goes
+//!   through the LinkML schemas of `akb-linkml` (the same IRIs its SHACL and OWL
 //!   generators use); derived facts (trust tier, effective status, staleness), the
 //!   bundle graph, tags and AI-XF typed links are added on top. See [`vocab`] for
 //!   the IRIs this crate introduces.
@@ -11,8 +11,8 @@
 //!   `grafeo`), mapping results back to concept IDs and OKF findings.
 //!
 //! ```
-//! use rusalka_okf::{bundle::{Bundle, InputFile}, time::Instant};
-//! use rusalka_rdf::project::{project_bundle, to_turtle, ProjectOptions};
+//! use akb_okf::{bundle::{Bundle, InputFile}, time::Instant};
+//! use akb_rdf::project::{project_bundle, to_turtle, ProjectOptions};
 //! let b = Bundle::from_files("demo", [
 //!     InputFile::text("tables/orders.md", "---\ntype: Table\ntitle: Orders\n---\n# Schema\n"),
 //! ]);
@@ -33,7 +33,7 @@ pub mod vocab;
 pub enum RdfError {
     /// An embedded LinkML schema failed to load.
     #[error("LinkML schema: {0}")]
-    Linkml(#[from] rusalka_linkml::LinkmlError),
+    Linkml(#[from] akb_linkml::LinkmlError),
     /// An IRI (base IRI, prefix namespace) is not valid.
     #[error("invalid IRI `{iri}`: {message}")]
     InvalidIri {

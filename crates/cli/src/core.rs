@@ -2,8 +2,8 @@
 
 use std::collections::HashSet;
 
-use rusalka_okf::envelope::{OkfError, exit};
-use rusalka_okf::{
+use akb_okf::envelope::{OkfError, exit};
+use akb_okf::{
     Bundle, Instant, SpecVersion, TrustTier, authoring, graph, index, rules, sarif, search,
     validate,
 };
@@ -14,7 +14,7 @@ use crate::out::{self, CmdResult};
 
 /// Load a bundle, mapping failures to I/O errors (exit 2).
 pub fn load(path: &str) -> Result<Bundle, OkfError> {
-    rusalka_okf::fs::load(path).map_err(|e| OkfError::io(format!("load bundle {path}: {e}")))
+    akb_okf::fs::load(path).map_err(|e| OkfError::io(format!("load bundle {path}: {e}")))
 }
 
 pub fn spec(v: Option<SpecArg>) -> Option<SpecVersion> {
@@ -53,28 +53,28 @@ pub fn init(
     aixf: Option<String>,
     now: Instant,
 ) -> CmdResult {
-    let opts = rusalka_okf::fs::InitOptions {
+    let opts = akb_okf::fs::InitOptions {
         title: title.clone(),
         description: description.clone(),
         license,
         subdirs: if dirs.is_empty() { None } else { Some(dirs) },
         log_date: log.then(|| now.to_date_string()),
     };
-    let mut rep = rusalka_okf::fs::init_bundle(bundle, &opts)
+    let mut rep = akb_okf::fs::init_bundle(bundle, &opts)
         .map_err(|e| OkfError::io(format!("create bundle {bundle}: {e}")))?;
     if let Some(ns) = aixf {
-        let manifest = rusalka_aixf_manifest(&ns, title.as_deref(), description.as_deref(), now);
-        rusalka_okf::fs::write_file(bundle, "manifest.ai-xf.yaml", &manifest)
+        let manifest = akb_aixf_manifest(&ns, title.as_deref(), description.as_deref(), now);
+        akb_okf::fs::write_file(bundle, "manifest.ai-xf.yaml", &manifest)
             .map_err(|e| OkfError::io(format!("write manifest: {e}")))?;
         rep.files.push("manifest.ai-xf.yaml".into());
     }
     out::json(
-        &json!({"command": "init", "bundle": bundle, "created": rep.created, "files": rep.files, "index": "index.md", "gitignore": ".gitignore", "okf_version": rusalka_okf::bundle::LATEST_VERSION}),
+        &json!({"command": "init", "bundle": bundle, "created": rep.created, "files": rep.files, "index": "index.md", "gitignore": ".gitignore", "okf_version": akb_okf::bundle::LATEST_VERSION}),
     )
 }
 
 /// Minimal AI-XF manifest text (AI-XF §10.3).
-pub fn rusalka_aixf_manifest(
+pub fn akb_aixf_manifest(
     ns: &str,
     title: Option<&str>,
     description: Option<&str>,
@@ -198,7 +198,7 @@ pub fn index_cmd(bundle: &str, dry_run: bool) -> CmdResult {
         if w.action == index::Action::Unchanged {
             continue;
         }
-        let p = rusalka_okf::fs::write_file(&b.root, &w.path, &w.contents)
+        let p = akb_okf::fs::write_file(&b.root, &w.path, &w.contents)
             .map_err(|e| OkfError::io(format!("write {}: {e}", w.path)))?;
         written.push(p.display().to_string());
     }
@@ -230,7 +230,7 @@ pub fn list(bundle: &str, now: Instant) -> CmdResult {
 }
 
 /// Full JSON view of one concept.
-pub fn concept_json(b: &Bundle, c: &rusalka_okf::Concept, now: Instant) -> Value {
+pub fn concept_json(b: &Bundle, c: &akb_okf::Concept, now: Instant) -> Value {
     let fm = &c.frontmatter;
     let mut o = Map::new();
     o.insert("id".into(), json!(c.id));
@@ -297,8 +297,8 @@ pub fn concept_json(b: &Bundle, c: &rusalka_okf::Concept, now: Instant) -> Value
         let att = b.attestability(c);
         o.insert("attestable".into(), json!(att.attestable));
         o.insert("attestability".into(), json!(att));
-        let a = rusalka_okf::markdown::analyse(&c.body);
-        if let Some(code) = rusalka_okf::markdown::computation_section(&a)
+        let a = akb_okf::markdown::analyse(&c.body);
+        if let Some(code) = akb_okf::markdown::computation_section(&a)
             .and_then(|s| s.computation(b.legacy_fallbacks()).cloned())
         {
             o.insert("inline_computation".into(), json!(code));

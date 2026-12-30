@@ -5,9 +5,9 @@
 
 use std::collections::BTreeSet;
 
-use rusalka_okf::model::{list_items, scalar_str};
-use rusalka_okf::rules::Severity;
-use rusalka_okf::yaml::{self, YamlError, YamlNoteKind};
+use akb_okf::model::{list_items, scalar_str};
+use akb_okf::rules::Severity;
+use akb_okf::yaml::{self, YamlError, YamlNoteKind};
 use serde::Serialize;
 use serde_json::{Map, Value};
 

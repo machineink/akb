@@ -14,15 +14,15 @@ Command coverage is based on the Go reference CLI [okfcli/okf](https://github.co
 
 | Crate | What | WASM |
 |---|---|---|
-| `rusalka-okf` (`crates/okf`) | Core: YAML 1.2 core-schema reader, bundle discovery, link resolution, trust and freshness, validation rules, graph, search, index generation, minimal-diff editing, SARIF | ✅ (`--no-default-features`) |
-| `rusalka-aixf` (`crates/aixf`) | AI-XF v0.6.2: ids, aliases, typed links and inverses, contradictions, tombstones, federation resolution, canonical form and `sha256:` hash, conformance levels 0–3, curation stats | ✅ |
-| `rusalka-linkml` (`crates/linkml`) | LinkML metamodel subset, `schemas/okf.linkml.yaml` and `schemas/aixf.linkml.yaml`, instance validation, JSON Schema / SHACL / OWL / Markdown generators, RDF projection | ✅ |
-| `rusalka-rdf` (`crates/rdf`) | Bundle → RDF projection, SPARQL (Oxigraph, Grafeo), SHACL Core (Grafeo) | native |
-| `rusalka-ontology` (`crates/ontology`) | Ontology registry (`.okf/ontology.yaml`), built-in vocabularies (SKOS, DCTERMS, DCAT, PROV, schema.org subset, OKF, AI-XF), type mapping, coverage, SKOS/OWL export, diff | native |
-| `rusalka-memory` (`crates/memory`) | Agent memory: remember / recall / verify / link / contradict / resolve / forget-as-tombstone, context digests, harness install snippets | native |
-| `rusalka-mcp` (`crates/mcp`) | MCP server: a transport-agnostic toolbox and an `rmcp` stdio adapter | native |
-| `rusalka-cli` (`crates/cli`) | The `okf` binary | native |
-| `rusalka-wasm` (`crates/wasm`) | `wasm-bindgen` bindings for the parser, validator, graph, search and LinkML | wasm32 |
+| `akb-okf` (`crates/okf`) | Core: YAML 1.2 core-schema reader, bundle discovery, link resolution, trust and freshness, validation rules, graph, search, index generation, minimal-diff editing, SARIF | ✅ (`--no-default-features`) |
+| `akb-aixf` (`crates/aixf`) | AI-XF v0.6.2: ids, aliases, typed links and inverses, contradictions, tombstones, federation resolution, canonical form and `sha256:` hash, conformance levels 0–3, curation stats | ✅ |
+| `akb-linkml` (`crates/linkml`) | LinkML metamodel subset, `schemas/okf.linkml.yaml` and `schemas/aixf.linkml.yaml`, instance validation, JSON Schema / SHACL / OWL / Markdown generators, RDF projection | ✅ |
+| `akb-rdf` (`crates/rdf`) | Bundle → RDF projection, SPARQL (Oxigraph, Grafeo), SHACL Core (Grafeo) | native |
+| `akb-ontology` (`crates/ontology`) | Ontology registry (`.okf/ontology.yaml`), built-in vocabularies (SKOS, DCTERMS, DCAT, PROV, schema.org subset, OKF, AI-XF), type mapping, coverage, SKOS/OWL export, diff | native |
+| `akb-memory` (`crates/memory`) | Agent memory: remember / recall / verify / link / contradict / resolve / forget-as-tombstone, context digests, harness install snippets | native |
+| `akb-mcp` (`crates/mcp`) | MCP server: a transport-agnostic toolbox and an `rmcp` stdio adapter | native |
+| `akb-cli` (`crates/cli`) | The `okf` binary | native |
+| `akb-wasm` (`crates/wasm`) | `wasm-bindgen` bindings for the parser, validator, graph, search and LinkML | wasm32 |
 
 ## Quick start
 
@@ -75,7 +75,7 @@ These conventions come from okfcli:
 
 ## OKF v0.3 behaviour (and where it differs from okfcli)
 
-okfcli implements OKF v0.2. Rusalka implements v0.3 and picks the spec generation per bundle: the declared `okf_version`, or `--okf-version`.
+okfcli implements OKF v0.2. akb implements v0.3 and picks the spec generation per bundle: the declared `okf_version`, or `--okf-version`.
 
 - **Concept discovery (§3.2).** A `.md` file without frontmatter or without `type` is not a concept. It is skipped with a warning, where okfcli fails the whole load. Non-`.md` files are assets, dot paths are ignored, and symlinks that leave the root are not followed.
 - **Frontmatter (§4).** It is read as YAML 1.2 core schema: `yes` stays a string and timestamps stay strings. Duplicate keys and custom tags are reported. Unknown keys are kept, and edits are minimal-diff.
@@ -146,7 +146,7 @@ scripts/wasm-test.sh                       # builds, runs wasm-bindgen and a Nod
 ```
 
 ```js
-const okf = require('./rusalka_wasm.js');
+const okf = require('./akb_wasm.js');
 const b = new okf.Bundle({ 'index.md': '---\nokf_version: "0.3"\n---\n', 'tables/orders.md': '---\ntype: Table\n---\n# Schema\n' });
 b.validate({ nowMillis: Date.now() });     // findings with rule IDs and lines
 b.graph(); b.rank('orders'); b.linkmlValidate('okf'); okf.linkmlGenerate('shacl');

@@ -65,17 +65,17 @@ impl SuccessorInfo {
     }
 }
 
-fn is_deprecated(c: &rusalka_okf::Concept) -> bool {
+fn is_deprecated(c: &akb_okf::Concept) -> bool {
     c.frontmatter.effective_status() == "deprecated"
 }
 
 /// Read what a concept says about its successor.
-pub fn successor(b: &AixfBundle, c: &rusalka_okf::Concept) -> SuccessorInfo {
+pub fn successor(b: &AixfBundle, c: &akb_okf::Concept) -> SuccessorInfo {
     let field = c.frontmatter.superseded_by();
     let field_target = field
         .as_deref()
         .map(|sb| match resolve_path(b, &c.path, sb) {
-            rusalka_okf::bundle::TargetKind::Concept { id } => match b.concept_by_path_id(&id) {
+            akb_okf::bundle::TargetKind::Concept { id } => match b.concept_by_path_id(&id) {
                 Some(t) => EdgeEnd::Local {
                     id: identity::identity(t),
                 },
@@ -369,7 +369,7 @@ pub fn retirement_issues(b: &AixfBundle) -> Vec<RetirementIssue> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusalka_okf::bundle::InputFile;
+    use akb_okf::bundle::InputFile;
 
     #[test]
     fn successors_and_cycles() {

@@ -12,6 +12,140 @@ dependencies = [
 ]
 
 [[package]]
+name = "akb-aixf"
+version = "0.1.0"
+dependencies = [
+ "akb-okf",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "akb-cli"
+version = "0.1.0"
+dependencies = [
+ "akb-aixf",
+ "akb-linkml",
+ "akb-mcp",
+ "akb-memory",
+ "akb-okf",
+ "akb-ontology",
+ "akb-rdf",
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "akb-linkml"
+version = "0.1.0"
+dependencies = [
+ "akb-okf",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "akb-mcp"
+version = "0.1.0"
+dependencies = [
+ "akb-aixf",
+ "akb-linkml",
+ "akb-memory",
+ "akb-okf",
+ "akb-ontology",
+ "akb-rdf",
+ "anyhow",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "akb-memory"
+version = "0.1.0"
+dependencies = [
+ "akb-okf",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "akb-okf"
+version = "0.1.0"
+dependencies = [
+ "percent-encoding",
+ "pulldown-cmark",
+ "regex",
+ "saphyr-parser",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "akb-ontology"
+version = "0.1.0"
+dependencies = [
+ "akb-linkml",
+ "akb-okf",
+ "akb-rdf",
+ "oxigraph",
+ "oxrdf",
+ "oxttl",
+ "percent-encoding",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
+name = "akb-rdf"
+version = "0.1.0"
+dependencies = [
+ "akb-linkml",
+ "akb-okf",
+ "grafeo",
+ "oxigraph",
+ "oxrdf",
+ "oxttl",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "akb-wasm"
+version = "0.1.0"
+dependencies = [
+ "akb-aixf",
+ "akb-linkml",
+ "akb-okf",
+ "js-sys",
+ "serde",
+ "serde-wasm-bindgen",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1144,140 +1278,6 @@ dependencies = [
  "quote",
  "serde_json",
  "syn",
-]
-
-[[package]]
-name = "rusalka-aixf"
-version = "0.1.0"
-dependencies = [
- "percent-encoding",
- "regex",
- "rusalka-okf",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "rusalka-cli"
-version = "0.1.0"
-dependencies = [
- "clap",
- "rusalka-aixf",
- "rusalka-linkml",
- "rusalka-mcp",
- "rusalka-memory",
- "rusalka-okf",
- "rusalka-ontology",
- "rusalka-rdf",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "rusalka-linkml"
-version = "0.1.0"
-dependencies = [
- "regex",
- "rusalka-okf",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "rusalka-mcp"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "rmcp",
- "rusalka-aixf",
- "rusalka-linkml",
- "rusalka-memory",
- "rusalka-okf",
- "rusalka-ontology",
- "rusalka-rdf",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "rusalka-memory"
-version = "0.1.0"
-dependencies = [
- "rusalka-okf",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "rusalka-okf"
-version = "0.1.0"
-dependencies = [
- "percent-encoding",
- "pulldown-cmark",
- "regex",
- "saphyr-parser",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "rusalka-ontology"
-version = "0.1.0"
-dependencies = [
- "oxigraph",
- "oxrdf",
- "oxttl",
- "percent-encoding",
- "rusalka-linkml",
- "rusalka-okf",
- "rusalka-rdf",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "rusalka-rdf"
-version = "0.1.0"
-dependencies = [
- "grafeo",
- "oxigraph",
- "oxrdf",
- "oxttl",
- "percent-encoding",
- "regex",
- "rusalka-linkml",
- "rusalka-okf",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "rusalka-wasm"
-version = "0.1.0"
-dependencies = [
- "js-sys",
- "rusalka-aixf",
- "rusalka-linkml",
- "rusalka-okf",
- "serde",
- "serde-wasm-bindgen",
- "serde_json",
- "wasm-bindgen",
 ]
 
 [[package]]

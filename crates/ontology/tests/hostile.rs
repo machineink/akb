@@ -1,6 +1,6 @@
 //! A hostile `.okf/ontology.yaml` must not make the manager read or delete files outside the bundle.
 
-use rusalka_ontology::OntologyManager;
+use akb_ontology::OntologyManager;
 
 #[test]
 fn registry_paths_cannot_escape_the_bundle() {

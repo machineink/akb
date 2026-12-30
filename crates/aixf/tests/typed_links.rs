@@ -4,13 +4,13 @@
 
 use std::path::PathBuf;
 
-use rusalka_aixf::AixfBundle;
-use rusalka_aixf::contradictions::{ContradictionOptions, StateReason, contradictions};
-use rusalka_aixf::lifecycle::{TombstoneKind, successor_chain, tombstones};
-use rusalka_aixf::links::{EdgeEnd, EdgeOrigin, LinkState, Rel, typed_graph};
-use rusalka_aixf::stats::stats;
-use rusalka_okf::Instant;
-use rusalka_okf::TrustTier;
+use akb_aixf::AixfBundle;
+use akb_aixf::contradictions::{ContradictionOptions, StateReason, contradictions};
+use akb_aixf::lifecycle::{TombstoneKind, successor_chain, tombstones};
+use akb_aixf::links::{EdgeEnd, EdgeOrigin, LinkState, Rel, typed_graph};
+use akb_aixf::stats::stats;
+use akb_okf::Instant;
+use akb_okf::TrustTier;
 
 fn examples() -> AixfBundle {
     AixfBundle::load(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/aixf-examples"))

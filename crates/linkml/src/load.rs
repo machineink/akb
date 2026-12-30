@@ -213,7 +213,7 @@ impl SchemaDefinition {
     /// Element `name` / `from_schema` fields are filled from the map keys.
     /// Imports are not resolved here; see [`crate::SchemaView::new`].
     pub fn from_yaml_str(src: &str) -> Result<Self, LinkmlError> {
-        let value = rusalka_okf::yaml::parse_value(src)?;
+        let value = akb_okf::yaml::parse_value(src)?;
         if !value.is_object() {
             return Err(LinkmlError::NotASchema(
                 "the schema document must be a YAML mapping".into(),

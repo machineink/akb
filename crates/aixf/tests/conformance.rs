@@ -3,13 +3,13 @@
 
 use std::path::PathBuf;
 
-use rusalka_aixf::AixfBundle;
-use rusalka_aixf::conformance::conformance_level;
-use rusalka_aixf::validate::{self, validate};
-use rusalka_okf::Instant;
-use rusalka_okf::bundle::InputFile;
-use rusalka_okf::rules::Severity;
-use rusalka_okf::validate::Options;
+use akb_aixf::AixfBundle;
+use akb_aixf::conformance::conformance_level;
+use akb_aixf::validate::{self, validate};
+use akb_okf::Instant;
+use akb_okf::bundle::InputFile;
+use akb_okf::rules::Severity;
+use akb_okf::validate::Options;
 
 fn workspace(p: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -323,7 +323,7 @@ fn findings_for_guidance() {
         assert_eq!(Some(f.severity), validate::severity(&f.rule), "{}", f.rule);
     }
     assert!(
-        rusalka_okf::rules::catalog(rusalka_okf::bundle::SpecVersion::V03)
+        akb_okf::rules::catalog(akb_okf::bundle::SpecVersion::V03)
             .iter()
             .any(|r| r.id == validate::LINKS_NOT_MIRRORED)
     );

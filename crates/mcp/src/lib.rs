@@ -1,4 +1,4 @@
-//! # rusalka-mcp
+//! # akb-mcp
 //!
 //! A Model Context Protocol server for OKF bundles. [`tools::Toolbox`] is a
 //! transport-agnostic registry (JSON in, JSON out); [`server`] serves it over

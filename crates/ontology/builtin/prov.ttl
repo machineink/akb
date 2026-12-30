@@ -1,4 +1,4 @@
-# Curated core of PROV-O (W3C Recommendation, 2013-04-30) for rusalka-ontology.
+# Curated core of PROV-O (W3C Recommendation, 2013-04-30) for akb-ontology.
 @prefix prov: <http://www.w3.org/ns/prov#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .

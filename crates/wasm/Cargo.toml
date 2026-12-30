@@ -1,5 +1,5 @@
 [package]
-name = "rusalka-wasm"
+name = "akb-wasm"
 description = "WebAssembly bindings for the OKF/AI-XF parser and validator."
 version.workspace = true
 edition.workspace = true
@@ -14,9 +14,9 @@ categories.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-rusalka-okf = { workspace = true, default-features = false }
-rusalka-linkml.workspace = true
-rusalka-aixf = { workspace = true, default-features = false }
+akb-okf = { workspace = true, default-features = false }
+akb-linkml.workspace = true
+akb-aixf = { workspace = true, default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 wasm-bindgen.workspace = true

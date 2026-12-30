@@ -1,5 +1,5 @@
-use rusalka_memory::{LinkSpec, MemoryStore, Remember, Update};
-use rusalka_okf::{Instant, TrustTier, validate};
+use akb_memory::{LinkSpec, MemoryStore, Remember, Update};
+use akb_okf::{Instant, TrustTier, validate};
 
 fn t(s: &str) -> Instant {
     Instant::parse_okf(s).unwrap().0

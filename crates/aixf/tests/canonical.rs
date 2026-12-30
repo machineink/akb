@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use rusalka_aixf::AixfBundle;
-use rusalka_aixf::canonical::{
+use akb_aixf::AixfBundle;
+use akb_aixf::canonical::{
     canonicalize_text, concept_hash, content_hash_text, is_canonical, split,
 };
 

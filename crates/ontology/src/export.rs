@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use akb_okf::bundle::{Bundle, Concept};
+use akb_rdf::project::{Projection, default_base, tag_iri, triples_to_turtle};
+use akb_rdf::vocab::{DCTERMS, OWL, RDF, RDF_TYPE, RDFS, SKOS, XSD};
 use oxrdf::{Literal, NamedNode, Term, Triple};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
-use rusalka_okf::bundle::{Bundle, Concept};
-use rusalka_rdf::project::{Projection, default_base, tag_iri, triples_to_turtle};
-use rusalka_rdf::vocab::{DCTERMS, OWL, RDF, RDF_TYPE, RDFS, SKOS, XSD};
 
 use crate::manager::OntologyManager;
 use crate::{OntologyError, Result};

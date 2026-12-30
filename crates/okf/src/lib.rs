@@ -1,4 +1,4 @@
-//! # rusalka-okf
+//! # akb-okf
 //!
 //! A WASM-safe implementation of the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format)
 //! v0.3, with compatibility for v0.2 and v0.1 bundles.
@@ -13,7 +13,7 @@
 //! (filesystem) and you call [`time::Instant::now`] (native targets only).
 //!
 //! ```
-//! use rusalka_okf::{bundle::{Bundle, InputFile}, validate, time::Instant};
+//! use akb_okf::{bundle::{Bundle, InputFile}, validate, time::Instant};
 //! let b = Bundle::from_files("demo", [
 //!     InputFile::text("index.md", "---\nokf_version: \"0.3\"\n---\n"),
 //!     InputFile::text("tables/orders.md", "---\ntype: Table\ntitle: Orders\n---\n# Schema\n"),

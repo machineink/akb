@@ -5,10 +5,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusalka_okf::bundle::ReservedKind;
-use rusalka_okf::markdown;
-use rusalka_okf::model::{Freshness, is_absent, list_items, scalar_str};
-use rusalka_okf::time::Instant;
+use akb_okf::bundle::ReservedKind;
+use akb_okf::markdown;
+use akb_okf::model::{Freshness, is_absent, list_items, scalar_str};
+use akb_okf::time::Instant;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -151,8 +151,7 @@ pub fn stats(b: &AixfBundle, now: Instant) -> Stats {
         ..Default::default()
     };
     s.ids.duplicates = b.duplicate_ids().len();
-    let deprecated =
-        |c: &rusalka_okf::Concept| c.frontmatter.status().as_deref() == Some("deprecated");
+    let deprecated = |c: &akb_okf::Concept| c.frontmatter.status().as_deref() == Some("deprecated");
     let mut retired: BTreeMap<String, bool> = BTreeMap::new();
     let mut replaced: BTreeSet<String> = BTreeSet::new();
 

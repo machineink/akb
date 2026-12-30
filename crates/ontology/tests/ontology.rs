@@ -1,14 +1,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rusalka_okf::time::Instant;
-use rusalka_ontology::coverage::{RULE_DEPRECATED_CLASS, RULE_UNKNOWN_CLASS, RULE_UNMAPPED_TYPE};
-use rusalka_ontology::{
+use akb_okf::time::Instant;
+use akb_ontology::coverage::{RULE_DEPRECATED_CLASS, RULE_UNKNOWN_CLASS, RULE_UNMAPPED_TYPE};
+use akb_ontology::{
     CONFIG_PATH, MappingStatus, OntologyError, OntologyFormat, OntologyManager, diff,
     enrich_projection, ontology_triples, register_rules,
 };
-use rusalka_rdf::project::{ProjectOptions, parse_turtle, project_bundle};
-use rusalka_rdf::sparql::{self, Engine, QueryOutput};
+use akb_rdf::project::{ProjectOptions, parse_turtle, project_bundle};
+use akb_rdf::sparql::{self, Engine, QueryOutput};
 
 const TABLE_TYPE: &str = "BigQuery Table";
 
@@ -39,7 +39,7 @@ fn acme_copy() -> (tempfile::TempDir, PathBuf) {
 fn import_map_check_and_export_on_acme() {
     register_rules();
     let (_tmp, root) = acme_copy();
-    let bundle = rusalka_okf::fs::load(&root).expect("load");
+    let bundle = akb_okf::fs::load(&root).expect("load");
     let mut mgr = OntologyManager::open(&root).expect("open");
     assert!(mgr.list().is_empty());
 
@@ -53,7 +53,7 @@ fn import_map_check_and_export_on_acme() {
     assert!(root.join(CONFIG_PATH).is_file());
     // The registry lives in a dot path, so it is not part of the bundle.
     assert_eq!(
-        rusalka_okf::fs::load(&root).expect("reload").concepts.len(),
+        akb_okf::fs::load(&root).expect("reload").concepts.len(),
         bundle.concepts.len()
     );
 
@@ -109,10 +109,9 @@ fn import_map_check_and_export_on_acme() {
     assert!(
         findings
             .iter()
-            .all(|f| f.rule == RULE_UNMAPPED_TYPE
-                && f.severity == rusalka_okf::rules::Severity::Info)
+            .all(|f| f.rule == RULE_UNMAPPED_TYPE && f.severity == akb_okf::rules::Severity::Info)
     );
-    assert!(rusalka_okf::rules::known(RULE_UNMAPPED_TYPE));
+    assert!(akb_okf::rules::known(RULE_UNMAPPED_TYPE));
     let json = serde_json::to_value(&report).expect("json");
     assert_eq!(json["types"][0]["status"], serde_json::json!("unmapped"));
 
@@ -196,7 +195,7 @@ fn import_map_check_and_export_on_acme() {
 #[test]
 fn suggestions_rank_plausible_classes() {
     let (_tmp, root) = acme_copy();
-    let bundle = rusalka_okf::fs::load(&root).expect("load");
+    let bundle = akb_okf::fs::load(&root).expect("load");
     let mut mgr = OntologyManager::open(&root).expect("open");
     for b in ["dcat", "dcterms", "schema", "prov"] {
         mgr.import(b, None, None).expect("import");
@@ -245,7 +244,7 @@ fn overrides_enrichment_and_sparql_with_ontologies() {
         "---\ntype: Policy\nx-okf-class: prov:Nope\n---\n",
     )
     .expect("write");
-    let bundle = rusalka_okf::fs::load(&root).expect("load");
+    let bundle = akb_okf::fs::load(&root).expect("load");
     let mut mgr = OntologyManager::open(&root).expect("open");
     mgr.import("dcat", None, None).expect("dcat");
     mgr.import("prov", None, None).expect("prov");
@@ -305,7 +304,7 @@ fn overrides_enrichment_and_sparql_with_ontologies() {
 #[test]
 fn deprecated_classes_and_rdf_xml_import() {
     let (_tmp, root) = acme_copy();
-    let bundle = rusalka_okf::fs::load(&root).expect("load");
+    let bundle = akb_okf::fs::load(&root).expect("load");
     let file = root.join("../finance.owl");
     fs::write(
         &file,

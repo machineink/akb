@@ -1,4 +1,4 @@
-# A curated subset of Schema.org core types and properties for rusalka-ontology.
+# A curated subset of Schema.org core types and properties for akb-ontology.
 # Schema.org publishes types as rdfs:Class and properties as rdf:Property.
 @prefix schema: <https://schema.org/> .
 @prefix dcterms: <http://purl.org/dc/terms/> .

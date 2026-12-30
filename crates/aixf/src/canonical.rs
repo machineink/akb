@@ -5,7 +5,7 @@
 //! byte-identical to the reference `tools/ai-xf-canon.py` on every fixture in
 //! `tests/fixtures/canonical-hashes.json`.
 //!
-//! Limits, all inherited from the data model of [`rusalka_okf::yaml`] (frontmatter keys are
+//! Limits, all inherited from the data model of [`akb_okf::yaml`] (frontmatter keys are
 //! strings and values are JSON values):
 //!
 //! - a non-string mapping key (`1: x`, `true: x`) is held as its text and written as a string
@@ -20,8 +20,8 @@
 
 use std::sync::LazyLock;
 
+use akb_okf::bundle::Concept;
 use regex::Regex;
-use rusalka_okf::bundle::Concept;
 use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 
@@ -33,7 +33,7 @@ pub enum CanonError {
     NoFrontmatter,
     /// The frontmatter is not valid YAML.
     #[error(transparent)]
-    Yaml(#[from] rusalka_okf::yaml::YamlError),
+    Yaml(#[from] akb_okf::yaml::YamlError),
     /// The frontmatter is not a mapping.
     #[error("frontmatter is not a mapping")]
     NotAMapping,
@@ -385,7 +385,7 @@ pub fn parse(text: &str) -> Result<(Map<String, Value>, String), CanonError> {
     if front.trim().is_empty() {
         return Ok((Map::new(), body.to_string()));
     }
-    let doc = rusalka_okf::yaml::parse(&front.replace("\r\n", "\n"))?;
+    let doc = akb_okf::yaml::parse(&front.replace("\r\n", "\n"))?;
     match doc.value {
         Value::Object(m) => Ok((m, body.to_string())),
         Value::Null => Ok((Map::new(), body.to_string())),

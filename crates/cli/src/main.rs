@@ -7,9 +7,9 @@ mod extcmd;
 mod out;
 mod schema;
 
+use akb_okf::envelope::{OkfError, exit};
+use akb_okf::{Instant, SpecVersion, search};
 use clap::Parser;
-use rusalka_okf::envelope::{OkfError, exit};
-use rusalka_okf::{Instant, SpecVersion, search};
 use serde_json::json;
 
 use crate::cli::{Cli, Command};
@@ -68,16 +68,16 @@ fn run(cli: Cli) -> CmdResult {
     };
     match cmd {
         Command::Version => out::json(
-            &json!({"name": "okf", "version": env!("CARGO_PKG_VERSION"), "okf_version": rusalka_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"}),
+            &json!({"name": "okf", "version": env!("CARGO_PKG_VERSION"), "okf_version": akb_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"}),
         ),
         Command::Schema { topic, okf_version } => {
             extcmd::register_extension_rules();
             match topic.as_deref() {
                 None => out::json(&schema::root()),
-                Some("concept") => out::json(&rusalka_okf::authoring::concept_schema()),
+                Some("concept") => out::json(&akb_okf::authoring::concept_schema()),
                 Some("rules") => {
                     let v = core::spec(okf_version).unwrap_or(SpecVersion::V03);
-                    out::json(&json!({"spec_version": v, "rules": rusalka_okf::rules::catalog(v)}))
+                    out::json(&json!({"spec_version": v, "rules": akb_okf::rules::catalog(v)}))
                 }
                 Some(name) => match schema::find(name) {
                     Some(v) => out::json(&v),

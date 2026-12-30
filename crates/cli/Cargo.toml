@@ -1,5 +1,5 @@
 [package]
-name = "rusalka-cli"
+name = "akb-cli"
 description = "okf: agentic-first command-line toolkit for the Open Knowledge Format, AI-XF, LinkML, SPARQL/SHACL, ontologies and agent memory."
 version.workspace = true
 edition.workspace = true
@@ -15,16 +15,16 @@ name = "okf"
 path = "src/main.rs"
 
 [dependencies]
-rusalka-okf = { workspace = true, features = ["fs"] }
+akb-okf = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
-rusalka-mcp.workspace = true
-rusalka-memory.workspace = true
-rusalka-linkml.workspace = true
-rusalka-rdf = { workspace = true, features = ["oxigraph", "grafeo"] }
-rusalka-ontology.workspace = true
-rusalka-aixf = { workspace = true, features = ["fs"] }
+akb-mcp.workspace = true
+akb-memory.workspace = true
+akb-linkml.workspace = true
+akb-rdf = { workspace = true, features = ["oxigraph", "grafeo"] }
+akb-ontology.workspace = true
+akb-aixf = { workspace = true, features = ["fs"] }
 tokio.workspace = true
 
 [dev-dependencies]

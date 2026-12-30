@@ -7,24 +7,24 @@
 //! followed up to the concept that holds it.
 //!
 //! Blank nodes of the projection are loaded as skolem IRIs
-//! (`urn:rusalka:bnode:<label>`, see [`SKOLEM_PREFIX`]) so results can be
+//! (`urn:akb:bnode:<label>`, see [`SKOLEM_PREFIX`]) so results can be
 //! traced back; they are shown as `_:<label>` in reports. Shapes that require
 //! `sh:nodeKind sh:BlankNode` therefore do not apply to projected nodes (the
 //! generated shapes use `sh:BlankNodeOrIRI`).
 
 use std::collections::{BTreeMap, HashMap};
 
+use akb_okf::rules::{self, RuleDef, Severity};
+use akb_okf::validate::Finding;
 use oxrdf::{NamedNode, NamedOrBlankNode, Term, Triple};
-use rusalka_okf::rules::{self, RuleDef, Severity};
-use rusalka_okf::validate::Finding;
 use serde::Serialize;
 
 use crate::project::{Projection, SchemaChoice, triples_to_ntriples};
 use crate::{RdfError, Result};
 
 /// Prefix of the skolem IRIs that stand for projection blank nodes during validation.
-pub const SKOLEM_PREFIX: &str = "urn:rusalka:bnode:";
-const SHAPES_GRAPH: &str = "urn:rusalka:shapes";
+pub const SKOLEM_PREFIX: &str = "urn:akb:bnode:";
+const SHAPES_GRAPH: &str = "urn:akb:shapes";
 const SH: &str = "http://www.w3.org/ns/shacl#";
 
 /// Rule ID of findings from `sh:Violation` results.
@@ -61,7 +61,7 @@ pub static RULES: [RuleDef; 3] = [
     },
 ];
 
-/// Register the `okf/shacl/*` rules with `rusalka_okf::rules` (idempotent).
+/// Register the `okf/shacl/*` rules with `akb_okf::rules` (idempotent).
 pub fn register_rules() {
     rules::register_extension_rules(&RULES);
 }
@@ -121,7 +121,7 @@ pub struct ShaclReport {
 /// The SHACL shapes generated from the LinkML schema of `schema` (`Auto` is AI-XF,
 /// whose shapes include the OKF ones).
 pub fn default_shapes(schema: SchemaChoice) -> Result<String> {
-    Ok(rusalka_linkml::to_shacl_turtle(&schema.view()?))
+    Ok(akb_linkml::to_shacl_turtle(&schema.view()?))
 }
 
 fn skolem(n: &NamedOrBlankNode) -> NamedOrBlankNode {

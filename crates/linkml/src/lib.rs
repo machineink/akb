@@ -11,9 +11,9 @@
 //! The crate does no I/O and compiles for `wasm32-unknown-unknown`.
 //!
 //! ```
-//! let view = rusalka_linkml::okf_view().expect("embedded schema");
+//! let view = akb_linkml::okf_view().expect("embedded schema");
 //! let fm = serde_json::json!({ "type": "Attested Computation", "title": "Revenue" });
-//! let (class, issues) = rusalka_linkml::validate_okf_frontmatter(&view, fm.as_object().unwrap());
+//! let (class, issues) = akb_linkml::validate_okf_frontmatter(&view, fm.as_object().unwrap());
 //! assert_eq!(class, "AttestedComputation");
 //! assert!(issues.iter().any(|i| i.slot.as_deref() == Some("runtime")));
 //! ```
@@ -54,7 +54,7 @@ pub use view::{BaseType, RangeKind, SchemaView};
 pub enum LinkmlError {
     /// The schema YAML did not parse.
     #[error(transparent)]
-    Yaml(#[from] rusalka_okf::yaml::YamlError),
+    Yaml(#[from] akb_okf::yaml::YamlError),
     /// The document is not a LinkML schema (not a mapping, no name).
     #[error("not a LinkML schema: {0}")]
     NotASchema(String),

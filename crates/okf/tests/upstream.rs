@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use rusalka_okf::{Instant, fs, validate};
+use akb_okf::{Instant, fs, validate};
 
 fn testdata(p: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -23,7 +23,7 @@ fn upstream_bundles_have_no_errors() {
         let errors: Vec<_> = rep
             .findings
             .iter()
-            .filter(|f| f.severity == rusalka_okf::rules::Severity::Error)
+            .filter(|f| f.severity == akb_okf::rules::Severity::Error)
             .collect();
         assert!(errors.is_empty(), "{name}: {errors:#?}");
         eprintln!(

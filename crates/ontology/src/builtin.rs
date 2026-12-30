@@ -3,7 +3,7 @@
 //! `skos`, `dcterms`, `dcat`, `prov` and `schema` are small curated Turtle
 //! documents with the core terms of each vocabulary (official IRIs, labels and
 //! definitions). `okf` and `aixf` are generated at runtime from the embedded
-//! LinkML schemas with [`rusalka_linkml::to_owl_turtle`].
+//! LinkML schemas with [`akb_linkml::to_owl_turtle`].
 
 use crate::Result;
 
@@ -76,8 +76,8 @@ pub fn builtin_turtle(name: &str) -> Result<Option<String>> {
         "dcat" => include_str!("../builtin/dcat.ttl").to_string(),
         "prov" => include_str!("../builtin/prov.ttl").to_string(),
         "schema" => include_str!("../builtin/schema.ttl").to_string(),
-        "okf" => rusalka_linkml::to_owl_turtle(&rusalka_linkml::okf_view()?),
-        _ => rusalka_linkml::to_owl_turtle(&rusalka_linkml::aixf_view()?),
+        "okf" => akb_linkml::to_owl_turtle(&akb_linkml::okf_view()?),
+        _ => akb_linkml::to_owl_turtle(&akb_linkml::aixf_view()?),
     }))
 }
 

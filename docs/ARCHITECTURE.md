@@ -29,8 +29,8 @@
 
 ## Layering rules
 
-- **`rusalka-okf` is the only crate that knows OKF.** Everything else consumes its `Bundle`, `Concept`, `Frontmatter`, `Report` and `Finding` types.
-- **WASM-safe crates do no I/O.** These are `rusalka-okf`, `rusalka-aixf` and `rusalka-linkml`. Filesystem access sits behind the `fs` feature, and the clock is always passed in as `Instant`. CI builds them for `wasm32-unknown-unknown`.
+- **`akb-okf` is the only crate that knows OKF.** Everything else consumes its `Bundle`, `Concept`, `Frontmatter`, `Report` and `Finding` types.
+- **WASM-safe crates do no I/O.** These are `akb-okf`, `akb-aixf` and `akb-linkml`. Filesystem access sits behind the `fs` feature, and the clock is always passed in as `Instant`. CI builds them for `wasm32-unknown-unknown`.
 - **Extensions register rules into the core catalog.** They do this with `rules::register_extension_rules`, under rule-ID families such as `aixf/…`, `okf/linkml/…`, `okf/shacl/…` and `okf/ontology/…`. The result:
   - `okf schema rules` lists every rule.
   - `--promote` accepts any of them.

@@ -98,10 +98,10 @@ pub enum OntologyError {
     EmptyType,
     /// An RDF serialisation error.
     #[error(transparent)]
-    Rdf(#[from] rusalka_rdf::RdfError),
+    Rdf(#[from] akb_rdf::RdfError),
     /// An embedded LinkML schema failed to load.
     #[error(transparent)]
-    Linkml(#[from] rusalka_linkml::LinkmlError),
+    Linkml(#[from] akb_linkml::LinkmlError),
 }
 
 /// Result alias.

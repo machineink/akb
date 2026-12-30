@@ -1,7 +1,7 @@
 // Node smoke test for the WASM bindings: node smoke.cjs <pkg-dir>
 const assert = require('node:assert');
 const path = require('node:path');
-const okf = require(path.resolve(process.argv[2], 'rusalka_wasm.js'));
+const okf = require(path.resolve(process.argv[2], 'akb_wasm.js'));
 
 assert.strictEqual(okf.okfVersion(), '0.3');
 const b = new okf.Bundle({

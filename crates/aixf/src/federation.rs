@@ -7,9 +7,9 @@
 //! every namespace where a match was found. Federation order is `precedence` (held, not own,
 //! first occurrence) followed by every other held namespace in UTF-8 byte order.
 
-use rusalka_okf::bundle::TargetKind;
-use rusalka_okf::paths::{self, Resolved};
-use rusalka_okf::rules::Severity;
+use akb_okf::bundle::TargetKind;
+use akb_okf::paths::{self, Resolved};
+use akb_okf::rules::Severity;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -165,7 +165,7 @@ pub fn resolve_in_bundle(b: &AixfBundle, from_path: &str, to: &str) -> FedResolu
     resolve_core(b, None, from_path, to, &mut Vec::new())
 }
 
-fn hit(r: &mut FedResolution, ns: &str, c: &rusalka_okf::Concept, step: ResolutionStep, via: Via) {
+fn hit(r: &mut FedResolution, ns: &str, c: &akb_okf::Concept, step: ResolutionStep, via: Via) {
     r.step = step;
     r.target = Some((ns.to_string(), identity::identity(c)));
     r.target_path = Some(c.path.clone());
@@ -315,7 +315,7 @@ fn resolve_core(
                     (ResolutionStep::OtherId, Via::Id),
                     (ResolutionStep::OtherAlias, Via::Alias),
                 ] {
-                    let found: Vec<(&str, &rusalka_okf::Concept)> = others
+                    let found: Vec<(&str, &akb_okf::Concept)> = others
                         .iter()
                         .filter_map(|(ns, ob)| {
                             if via == Via::Id {
@@ -717,7 +717,7 @@ impl Federation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusalka_okf::bundle::InputFile;
+    use akb_okf::bundle::InputFile;
 
     fn bundle(ns: &str, concepts: &[(&str, &str)]) -> AixfBundle {
         let mut files = vec![InputFile::text(

@@ -39,7 +39,7 @@ usage_window: { from: "2026-06-01T00:00:00Z", to: "2026-06-30T00:00:00Z" }
 
 /// Parse YAML text into a mapping.
 pub fn yaml_map(src: &str) -> Map<String, Value> {
-    match rusalka_okf::yaml::parse_value(src).expect("valid YAML") {
+    match akb_okf::yaml::parse_value(src).expect("valid YAML") {
         Value::Object(m) => m,
         other => panic!("expected a mapping, got {other}"),
     }

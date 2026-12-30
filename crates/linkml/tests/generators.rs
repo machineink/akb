@@ -2,12 +2,12 @@
 
 mod common;
 
-use common::{REVENUE_FRONTMATTER, assert_plausible_turtle, yaml_map};
-use rusalka_linkml::rdf::{RDF_TYPE, XSD_INTEGER};
-use rusalka_linkml::{
+use akb_linkml::rdf::{RDF_TYPE, XSD_INTEGER};
+use akb_linkml::{
     Term, Triple, aixf_view, okf_view, project_instance, to_json_schema, to_markdown, to_ntriples,
     to_owl_turtle, to_shacl_turtle,
 };
+use common::{REVENUE_FRONTMATTER, assert_plausible_turtle, yaml_map};
 use serde_json::Value;
 
 const OKF: &str = "https://w3id.org/okf/ns#";

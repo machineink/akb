@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use rusalka_okf::bundle::Concept;
-use rusalka_okf::markdown::{self, LinkKind};
-use rusalka_okf::model::{
+use akb_okf::bundle::Concept;
+use akb_okf::markdown::{self, LinkKind};
+use akb_okf::model::{
     ActorKind, FrontLink, Frontmatter, TrustAssessment, TrustTier, Verification, is_absent,
     list_items, scalar_str,
 };
@@ -805,7 +805,7 @@ mod tests {
     #[test]
     fn edge_trust_and_state() {
         let l = |yaml: &str| {
-            let v = rusalka_okf::yaml::parse_value(yaml).unwrap();
+            let v = akb_okf::yaml::parse_value(yaml).unwrap();
             TypedLink::from_raw(0, v.as_object().unwrap())
         };
         let a = l(

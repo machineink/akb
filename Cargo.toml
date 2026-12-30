@@ -34,13 +34,13 @@ categories = ["command-line-utilities", "parser-implementations", "wasm"]
 
 [workspace.dependencies]
 # internal
-rusalka-okf = { path = "crates/okf", version = "0.1.0", default-features = false }
-rusalka-aixf = { path = "crates/aixf", version = "0.1.0", default-features = false }
-rusalka-linkml = { path = "crates/linkml", version = "0.1.0" }
-rusalka-rdf = { path = "crates/rdf", version = "0.1.0", default-features = false }
-rusalka-ontology = { path = "crates/ontology", version = "0.1.0" }
-rusalka-memory = { path = "crates/memory", version = "0.1.0" }
-rusalka-mcp = { path = "crates/mcp", version = "0.1.0" }
+akb-okf = { path = "crates/okf", version = "0.1.0", default-features = false }
+akb-aixf = { path = "crates/aixf", version = "0.1.0", default-features = false }
+akb-linkml = { path = "crates/linkml", version = "0.1.0" }
+akb-rdf = { path = "crates/rdf", version = "0.1.0", default-features = false }
+akb-ontology = { path = "crates/ontology", version = "0.1.0" }
+akb-memory = { path = "crates/memory", version = "0.1.0" }
+akb-mcp = { path = "crates/mcp", version = "0.1.0" }
 
 # wasm-safe core deps
 serde = { version = "1", features = ["derive"] }

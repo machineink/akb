@@ -1,6 +1,6 @@
 //! Output helpers: JSON on stdout, diagnostics on stderr, envelopes for errors.
 
-use rusalka_okf::envelope::{self, OkfError};
+use akb_okf::envelope::{self, OkfError};
 use serde::Serialize;
 use serde_json::Value;
 

@@ -3,7 +3,7 @@
 //! Per concept (IRI = base + percent-encoded concept ID):
 //!
 //! - the frontmatter, projected through the LinkML schema of the chosen
-//!   [`SchemaChoice`] with [`rusalka_linkml::project_instance`]: `rdf:type` the
+//!   [`SchemaChoice`] with [`akb_linkml::project_instance`]: `rdf:type` the
 //!   class chosen by `type` (and its `is_a` chain), one triple per schema slot,
 //!   nested values as blank nodes. Extension keys are not projected;
 //! - `okf:conceptId`, `okf:path`, optionally `okf:body`;
@@ -25,13 +25,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
+use akb_linkml::SchemaView;
+use akb_okf::bundle::Bundle;
+use akb_okf::graph::{self, EdgeKind};
+use akb_okf::model::{FrontLink, list_items, scalar_str};
+use akb_okf::time::Instant;
 use oxrdf::{BlankNode, Literal, NamedNode, NamedOrBlankNode, Term, Triple};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
-use rusalka_linkml::SchemaView;
-use rusalka_okf::bundle::Bundle;
-use rusalka_okf::graph::{self, EdgeKind};
-use rusalka_okf::model::{FrontLink, list_items, scalar_str};
-use rusalka_okf::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -67,8 +67,8 @@ impl SchemaChoice {
     /// The LinkML view of this schema (`Auto` is AI-XF, the superset).
     pub fn view(self) -> Result<SchemaView> {
         Ok(match self {
-            SchemaChoice::Okf => rusalka_linkml::okf_view()?,
-            SchemaChoice::Aixf | SchemaChoice::Auto => rusalka_linkml::aixf_view()?,
+            SchemaChoice::Okf => akb_linkml::okf_view()?,
+            SchemaChoice::Aixf | SchemaChoice::Auto => akb_linkml::aixf_view()?,
         })
     }
 }
@@ -181,7 +181,7 @@ pub fn bundle_namespace(bundle: &Bundle) -> Option<String> {
         return None;
     }
     let text = std::fs::read_to_string(Path::new(&bundle.root).join(AIXF_MANIFEST)).ok()?;
-    let (map, _) = rusalka_okf::yaml::parse_mapping(&text).ok()?;
+    let (map, _) = akb_okf::yaml::parse_mapping(&text).ok()?;
     map.get("namespace")
         .and_then(scalar_str)
         .map(|s| s.trim().to_string())
@@ -213,12 +213,12 @@ fn bool_lit(b: bool) -> Term {
     Literal::new_typed_literal(b.to_string(), iri(XSD_BOOLEAN)).into()
 }
 
-/// Convert a `rusalka-linkml` term.
-fn from_linkml_term(t: &rusalka_linkml::Term) -> Term {
+/// Convert a `akb-linkml` term.
+fn from_linkml_term(t: &akb_linkml::Term) -> Term {
     match t {
-        rusalka_linkml::Term::Iri(i) => iri(i).into(),
-        rusalka_linkml::Term::Blank(b) => BlankNode::new_unchecked(b.clone()).into(),
-        rusalka_linkml::Term::Literal {
+        akb_linkml::Term::Iri(i) => iri(i).into(),
+        akb_linkml::Term::Blank(b) => BlankNode::new_unchecked(b.clone()).into(),
+        akb_linkml::Term::Literal {
             value,
             datatype,
             lang,
@@ -234,11 +234,11 @@ fn from_linkml_term(t: &rusalka_linkml::Term) -> Term {
     }
 }
 
-fn from_linkml_subject(t: &rusalka_linkml::Term) -> Option<NamedOrBlankNode> {
+fn from_linkml_subject(t: &akb_linkml::Term) -> Option<NamedOrBlankNode> {
     match t {
-        rusalka_linkml::Term::Iri(i) => Some(iri(i).into()),
-        rusalka_linkml::Term::Blank(b) => Some(BlankNode::new_unchecked(b.clone()).into()),
-        rusalka_linkml::Term::Literal { .. } => None,
+        akb_linkml::Term::Iri(i) => Some(iri(i).into()),
+        akb_linkml::Term::Blank(b) => Some(BlankNode::new_unchecked(b.clone()).into()),
+        akb_linkml::Term::Literal { .. } => None,
     }
 }
 
@@ -357,10 +357,10 @@ pub fn project_bundle(bundle: &Bundle, opts: &ProjectOptions) -> Result<Projecti
         if let Some(class) = view.class_for_okf_type(&c.type_name()) {
             let mut lt = Vec::new();
             let value = Value::Object(fm.raw.clone());
-            rusalka_linkml::project_instance(
+            akb_linkml::project_instance(
                 &view,
                 &class,
-                rusalka_linkml::Term::Iri(c_iri.clone()),
+                akb_linkml::Term::Iri(c_iri.clone()),
                 &value,
                 &mut lt,
                 &mut blank_counter,

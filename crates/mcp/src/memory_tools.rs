@@ -1,7 +1,7 @@
 //! `memory_*` tools.
 
-use rusalka_memory::{LinkSpec, MemoryStore, Remember, Update};
-use rusalka_okf::envelope::OkfError;
+use akb_memory::{LinkSpec, MemoryStore, Remember, Update};
+use akb_okf::envelope::OkfError;
 use serde_json::{Map, Value, json};
 
 use crate::tools::{Entry, ToolSpec, Toolbox, flag, list, now, num, obj, req, s, write_now};

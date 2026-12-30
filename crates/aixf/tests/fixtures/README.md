@@ -1,4 +1,4 @@
-# rusalka-aixf test fixtures
+# akb-aixf test fixtures
 
 Copied from the AI-XF reference repository (`DavidROliverBA/ai-xf-format`, MIT License,
 Copyright (c) 2026 David R Oliver):

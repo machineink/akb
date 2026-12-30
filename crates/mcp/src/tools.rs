@@ -7,8 +7,8 @@
 
 use std::path::PathBuf;
 
-use rusalka_okf::envelope::OkfError;
-use rusalka_okf::{
+use akb_okf::envelope::OkfError;
+use akb_okf::{
     Bundle, Concept, Instant, SpecVersion, TrustTier, authoring, graph, rules, search, validate,
 };
 use serde_json::{Map, Value, json};
@@ -197,8 +197,7 @@ impl Toolbox {
     /// Load the bundle named by the arguments.
     pub fn load(&self, args: &Map<String, Value>) -> Result<Bundle, OkfError> {
         let p = self.bundle_path(args)?;
-        rusalka_okf::fs::load(&p)
-            .map_err(|e| OkfError::io(format!("load bundle {}: {e}", p.display())))
+        akb_okf::fs::load(&p).map_err(|e| OkfError::io(format!("load bundle {}: {e}", p.display())))
     }
 }
 
@@ -258,7 +257,7 @@ pub fn now(args: &Map<String, Value>) -> Result<Instant, OkfError> {
 pub fn namespace(b: &Bundle) -> String {
     let root = std::path::Path::new(&b.root);
     if let Ok(text) = std::fs::read_to_string(root.join("manifest.ai-xf.yaml"))
-        && let Ok(v) = rusalka_okf::yaml::parse_value(&text)
+        && let Ok(v) = akb_okf::yaml::parse_value(&text)
         && let Some(ns) = v.get("namespace").and_then(Value::as_str)
     {
         return ns.to_string();
@@ -541,14 +540,14 @@ fn core_tools() -> Vec<Entry> {
                 let root = tb.bundle_path(a)?;
                 let path = req(a, "path")?;
                 let md = req(a, "markdown")?;
-                let norm = rusalka_okf::paths::normalize(path.trim_start_matches('/'))
+                let norm = akb_okf::paths::normalize(path.trim_start_matches('/'))
                     .filter(|p| p.ends_with(".md") && !p.split('/').any(|seg| seg.starts_with('.')))
                     .ok_or_else(|| OkfError::usage(format!("invalid concept path {path:?}")))?;
                 let name = norm.rsplit('/').next().unwrap_or(&norm).to_lowercase();
-                if rusalka_okf::bundle::RESERVED.contains(&name.as_str()) {
+                if akb_okf::bundle::RESERVED.contains(&name.as_str()) {
                     return Err(OkfError::usage(format!("{name} is reserved (OKF §3.1)")));
                 }
-                rusalka_okf::bundle::parse_concept(&norm, &md).map_err(|e| {
+                akb_okf::bundle::parse_concept(&norm, &md).map_err(|e| {
                     OkfError::validation(format!(
                         "not a concept: {}",
                         serde_json::to_string(&e).unwrap_or_default()
@@ -560,9 +559,9 @@ fn core_tools() -> Vec<Entry> {
                         "{norm} exists; pass overwrite: true to replace it"
                     )));
                 }
-                rusalka_okf::fs::write_file(&root, &norm, &md)
+                akb_okf::fs::write_file(&root, &norm, &md)
                     .map_err(|e| OkfError::io(e.to_string()))?;
-                let b = rusalka_okf::fs::load(&root).map_err(|e| OkfError::io(e.to_string()))?;
+                let b = akb_okf::fs::load(&root).map_err(|e| OkfError::io(e.to_string()))?;
                 let mut r = validate::validate(&b, validate::Options::at(write_now()));
                 r.findings.retain(|f| f.path == norm);
                 Ok(json!({"written": norm, "findings": r.findings}))

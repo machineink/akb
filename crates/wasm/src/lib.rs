@@ -1,4 +1,4 @@
-//! # rusalka-wasm
+//! # akb-wasm
 //!
 //! WebAssembly bindings for the OKF parser and validator. Build with
 //! `wasm-pack build crates/wasm --target web` (or `--target nodejs`).
@@ -8,7 +8,7 @@
 //! map to `null`. Nothing touches a filesystem or the system clock: the
 //! current time comes from `Date.now()` unless `nowMillis` is given.
 
-use rusalka_okf::{
+use akb_okf::{
     Bundle, Instant, SpecVersion, authoring, bundle::InputFile, graph, index, rules, search,
     validate,
 };
@@ -45,13 +45,13 @@ struct ValidateOpts {
 /// The OKF version implemented.
 #[wasm_bindgen(js_name = okfVersion)]
 pub fn okf_version() -> String {
-    rusalka_okf::bundle::LATEST_VERSION.to_string()
+    akb_okf::bundle::LATEST_VERSION.to_string()
 }
 
 /// Parse YAML (1.2 core schema) into a JS value.
 #[wasm_bindgen(js_name = parseYaml)]
 pub fn parse_yaml(text: &str) -> Result<JsValue, JsError> {
-    let v = rusalka_okf::yaml::parse_value(text).map_err(|e| JsError::new(&e.to_string()))?;
+    let v = akb_okf::yaml::parse_value(text).map_err(|e| JsError::new(&e.to_string()))?;
     to_js(&v)
 }
 
@@ -59,7 +59,7 @@ pub fn parse_yaml(text: &str) -> Result<JsValue, JsError> {
 /// or throws when the file is not a concept (no frontmatter, no type, invalid YAML).
 #[wasm_bindgen(js_name = parseConcept)]
 pub fn parse_concept(path: &str, text: &str) -> Result<JsValue, JsError> {
-    let c = rusalka_okf::bundle::parse_concept(path, text).map_err(|e| {
+    let c = akb_okf::bundle::parse_concept(path, text).map_err(|e| {
         JsError::new(&format!(
             "not a concept: {}",
             serde_json::to_string(&e).unwrap_or_default()
@@ -68,7 +68,7 @@ pub fn parse_concept(path: &str, text: &str) -> Result<JsValue, JsError> {
     to_js(&concept_json(&c))
 }
 
-pub(crate) fn concept_json(c: &rusalka_okf::Concept) -> Value {
+pub(crate) fn concept_json(c: &akb_okf::Concept) -> Value {
     let fm = &c.frontmatter;
     json!({
         "id": c.id, "path": c.path, "type": c.type_name(), "title": c.display_title(),

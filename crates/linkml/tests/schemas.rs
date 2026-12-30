@@ -1,6 +1,6 @@
 //! The embedded OKF and AI-XF schemas load and resolve.
 
-use rusalka_linkml::{
+use akb_linkml::{
     DefaultImportResolver, RangeKind, SchemaDefinition, SchemaView, aixf_view, okf_schema_source,
     okf_view,
 };

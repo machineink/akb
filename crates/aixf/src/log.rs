@@ -4,7 +4,7 @@
 //! regenerate**: [`append_entry`] only inserts lines, so every existing entry, heading and
 //! byte of prose is carried forward.
 
-use rusalka_okf::time::{Instant, is_iso_date};
+use akb_okf::time::{Instant, is_iso_date};
 use serde::Serialize;
 
 /// The leading words AI-XF fixes for log entries (§10.2).
