@@ -10,6 +10,7 @@ pub(crate) fn tools() -> Vec<Entry> {
     v.extend(crate::memory_tools::tools());
     v.extend(linkml_tools());
     v.extend(aixf_tools());
+    v.extend(rdf_tools());
     v
 }
 
@@ -155,6 +156,141 @@ fn linkml_tools() -> Vec<Entry> {
                     "owl" => json!({"text": rusalka_linkml::to_owl_turtle(&v)}),
                     _ => json!({"text": rusalka_linkml::to_markdown(&v)}),
                 })
+            },
+        },
+    ]
+}
+
+fn projection(b: &Bundle, now: rusalka_okf::Instant, body: bool) -> Result<rusalka_rdf::project::Projection, OkfError> {
+    let mut o = rusalka_rdf::project::ProjectOptions::at(now);
+    o.include_body = body;
+    let mut p = rusalka_rdf::project::project_bundle(b, &o).map_err(|e| OkfError::validation(e.to_string()))?;
+    if let Ok(mgr) = rusalka_ontology::OntologyManager::open(&b.root) {
+        rusalka_ontology::enrich_projection(&mgr, b, &mut p);
+    }
+    Ok(p)
+}
+
+fn onto(b: &Bundle) -> Result<rusalka_ontology::OntologyManager, OkfError> {
+    rusalka_ontology::OntologyManager::open(&b.root).map_err(|e| OkfError::validation(e.to_string()))
+}
+
+fn rdf_tools() -> Vec<Entry> {
+    use crate::tools::{bundle_prop, flag, now, num, obj, req, s, ToolSpec};
+    use serde_json::json;
+    vec![
+        Entry {
+            spec: ToolSpec {
+                name: "sparql_query",
+                title: "SPARQL query",
+                description: "Run SPARQL 1.1 over the bundle's RDF projection (concepts typed okf:Concept/okf:AttestedComputation and mapped ontology classes; dcterms:title, okf:tags, okf:trustTier, okf:effectiveStatus, okf:stale, okf:linksTo and sub-properties, aixfrel:<rel> typed links, okf:body). Prefixes okf, aixf, aixfrel, dcterms, skos, rdf, rdfs, xsd, prov and registered ontology prefixes are predeclared. Returns SPARQL JSON results.",
+                input_schema: obj(json!({"bundle": bundle_prop(), "query": {"type": "string"}, "engine": {"type": "string", "enum": ["oxigraph", "grafeo"], "default": "oxigraph"}, "with_ontologies": {"type": "boolean"}}), &["query"]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let p = projection(&b, now(a)?, true)?;
+                let mut q = req(a, "query")?;
+                let mgr = onto(&b).ok();
+                if let Some(m) = &mgr {
+                    for o in m.list() {
+                        if !q.to_lowercase().contains(&format!("prefix {}:", o.prefix.to_lowercase())) && q.contains(&format!("{}:", o.prefix)) {
+                            q = format!("PREFIX {}: <{}>\n{q}", o.prefix, o.iri);
+                        }
+                    }
+                }
+                let extra = match (flag(a, "with_ontologies"), &mgr) {
+                    (true, Some(m)) => rusalka_ontology::ontology_triples(m).map_err(|e| OkfError::validation(e.to_string()))?,
+                    _ => vec![],
+                };
+                let engine = if s(a, "engine").as_deref() == Some("grafeo") { rusalka_rdf::sparql::Engine::Grafeo } else { rusalka_rdf::sparql::Engine::Oxigraph };
+                let out = rusalka_rdf::sparql::query(engine, &p, &extra, &q).map_err(|e| OkfError::usage(format!("SPARQL: {e}")))?;
+                serde_json::to_value(out).map_err(|e| OkfError::internal(e.to_string()))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "shacl_validate",
+                title: "SHACL validation",
+                description: "Validate the bundle's RDF projection with SHACL Core (Grafeo). Default shapes are generated from the OKF/AI-XF LinkML schema; pass shapes (Turtle text) to use your own. Results map back to concept ids.",
+                input_schema: obj(json!({"bundle": bundle_prop(), "shapes": {"type": "string", "description": "SHACL shapes in Turtle"}}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let p = projection(&b, now(a)?, false)?;
+                let shapes = match s(a, "shapes") {
+                    Some(t) => t,
+                    None => rusalka_rdf::shacl::default_shapes(p.schema).map_err(|e| OkfError::internal(e.to_string()))?,
+                };
+                let r = rusalka_rdf::shacl::validate(&p, &shapes).map_err(|e| OkfError::validation(e.to_string()))?;
+                serde_json::to_value(r).map_err(|e| OkfError::internal(e.to_string()))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "rdf_export",
+                title: "RDF export",
+                description: "The bundle's RDF projection as Turtle.",
+                input_schema: obj(json!({"bundle": bundle_prop(), "body": {"type": "boolean", "default": false}}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let p = projection(&b, now(a)?, flag(a, "body"))?;
+                Ok(json!({"turtle": rusalka_rdf::project::to_turtle(&p).map_err(|e| OkfError::internal(e.to_string()))?, "triples": p.triples.len()}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "ontology_terms",
+                title: "Ontology terms",
+                description: "Search classes and properties of registered and built-in ontologies (skos, dcterms, dcat, prov, schema, okf, aixf) by label, local name or comment.",
+                input_schema: obj(json!({"bundle": bundle_prop(), "search": {"type": "string"}, "prefix": {"type": "string"}, "classes": {"type": "boolean"}, "limit": {"type": "integer", "default": 25}}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let m = onto(&tb.load(a)?)?;
+                let t = m.terms(s(a, "prefix").as_deref(), s(a, "search").as_deref(), flag(a, "classes"), num(a, "limit", 25)).map_err(|e| OkfError::validation(e.to_string()))?;
+                Ok(json!({"registered": m.list(), "terms": t}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "ontology_check",
+                title: "Ontology coverage",
+                description: "Which concept types are mapped to ontology classes, unmapped, or mapped to unknown/deprecated classes, plus suggestions for unmapped types.",
+                input_schema: obj(json!({"bundle": bundle_prop(), "suggest": {"type": "boolean", "default": true}}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let m = onto(&b)?;
+                let rep = m.check(&b);
+                let sugg = if a.get("suggest").and_then(serde_json::Value::as_bool).unwrap_or(true) { json!(m.suggest(&b, None, 3)) } else { json!(null) };
+                Ok(json!({"coverage": rep, "suggestions": sugg}))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "ontology_map",
+                title: "Map type to class",
+                description: "Map an OKF concept type to an ontology class (CURIE or IRI), importing a built-in ontology first when its prefix is not registered (skos, dcterms, dcat, prov, schema). Stored in .okf/ontology.yaml.",
+                input_schema: obj(json!({"bundle": bundle_prop(), "type": {"type": "string"}, "class": {"type": "string"}}), &["type", "class"]),
+                read_only: false,
+            },
+            handler: |tb, a| {
+                let b = tb.load(a)?;
+                let mut m = onto(&b)?;
+                let class = req(a, "class")?;
+                if let Some((prefix, _)) = class.split_once(':')
+                    && !class.contains("://")
+                    && !m.list().iter().any(|o| o.prefix == prefix)
+                {
+                    let _ = m.import(prefix, Some(prefix), None);
+                }
+                let r = m.map(&req(a, "type")?, &class, false).map_err(|e| OkfError::validation(e.to_string()))?;
+                Ok(json!({"mapping": r}))
             },
         },
     ]

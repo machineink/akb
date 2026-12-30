@@ -22,6 +22,8 @@ clap.workspace = true
 rusalka-mcp.workspace = true
 rusalka-memory.workspace = true
 rusalka-linkml.workspace = true
+rusalka-rdf = { workspace = true, features = ["oxigraph", "grafeo"] }
+rusalka-ontology.workspace = true
 rusalka-aixf = { workspace = true, features = ["fs"] }
 tokio.workspace = true
 

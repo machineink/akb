@@ -8,13 +8,37 @@ use crate::cli::CheckArgs;
 use crate::ext::*;
 use crate::out::CmdResult;
 
-fn todo(what: &str) -> CmdResult {
-    Err(OkfError::internal(format!("{what} is not available in this build yet")))
-}
 
 pub fn register_extension_rules() {
     rusalka_linkml::register_rules();
     rusalka_aixf::validate::register_rules();
+    rusalka_rdf::shacl::register_rules();
+    rusalka_ontology::register_rules();
+}
+
+fn rdf_err(e: impl std::fmt::Display) -> OkfError {
+    OkfError::validation(e.to_string())
+}
+
+/// Project a bundle to RDF, adding `rdf:type` for ontology-mapped types.
+pub fn projection(b: &Bundle, base: Option<String>, body: bool, now: Instant) -> Result<rusalka_rdf::project::Projection, OkfError> {
+    let mut opts = rusalka_rdf::project::ProjectOptions::at(now);
+    opts.base = base.unwrap_or_default();
+    opts.include_body = body;
+    let mut p = rusalka_rdf::project::project_bundle(b, &opts).map_err(rdf_err)?;
+    if let Ok(mgr) = rusalka_ontology::OntologyManager::open(&b.root) {
+        rusalka_ontology::enrich_projection(&mgr, b, &mut p);
+    }
+    Ok(p)
+}
+
+fn shacl_report(b: &Bundle, shapes: Option<&str>, base: Option<String>, now: Instant) -> Result<rusalka_rdf::shacl::ShaclReport, OkfError> {
+    let p = projection(b, base, false, now)?;
+    let shapes = match shapes {
+        None | Some("generated") => rusalka_rdf::shacl::default_shapes(p.schema).map_err(rdf_err)?,
+        Some(path) => std::fs::read_to_string(path).map_err(|e| OkfError::io(format!("read shapes {path}: {e}")))?,
+    };
+    rusalka_rdf::shacl::validate(&p, &shapes).map_err(rdf_err)
 }
 
 /// AI-XF view of an already-loaded OKF bundle.
@@ -53,8 +77,11 @@ pub fn extra_checks(b: &Bundle, c: &CheckArgs, opts: validate::Options, r: &mut 
     if c.aixf {
         r.extend(rusalka_aixf::validate::validate(&aixf_bundle(b), opts));
     }
-    if c.shacl.is_some() {
-        return Err(OkfError::internal("--shacl checks are not available in this build yet"));
+    if let Some(shapes) = &c.shacl {
+        let rep = shacl_report(b, Some(shapes), None, opts.now)?;
+        for f in rusalka_rdf::shacl::to_findings(&rep) {
+            r.add(v, &f.concept_id, &f.path, &f.rule, f.message, f.line);
+        }
     }
     let _ = opts;
     Ok(())
@@ -195,10 +222,115 @@ pub fn linkml(c: LinkmlCmd) -> CmdResult {
         }
     }
 }
-pub fn rdf(_c: RdfCmd) -> CmdResult { todo("rdf") }
-pub fn sparql(_a: SparqlArgs) -> CmdResult { todo("sparql") }
-pub fn shacl(_a: ShaclArgs) -> CmdResult { todo("shacl") }
-pub fn ontology(_c: OntologyCmd) -> CmdResult { todo("ontology") }
+pub fn rdf(c: RdfCmd, now: Instant) -> CmdResult {
+    match c {
+        RdfCmd::Export { bundle, format, base } => {
+            let b = crate::core::load(&bundle)?;
+            let p = projection(&b, base, true, now)?;
+            match format {
+                RdfFormat::Turtle => crate::out::text(&rusalka_rdf::project::to_turtle(&p).map_err(rdf_err)?),
+                RdfFormat::Ntriples => crate::out::text(&rusalka_rdf::project::to_ntriples(&p)),
+            }
+        }
+    }
+}
+
+pub fn sparql(a: SparqlArgs, now: Instant) -> CmdResult {
+    let query = match a.query.strip_prefix('@') {
+        Some(path) => std::fs::read_to_string(path).map_err(|e| OkfError::io(format!("read query {path}: {e}")))?,
+        None => a.query.clone(),
+    };
+    let b = crate::core::load(&a.bundle)?;
+    let p = projection(&b, a.base, true, now)?;
+    // Declare prefixes of registered ontologies that the query uses but does not declare.
+    let mut query = query;
+    if let Ok(mgr) = rusalka_ontology::OntologyManager::open(&b.root) {
+        let lower = query.to_lowercase();
+        for o in mgr.list() {
+            let decl = format!("prefix {}:", o.prefix.to_lowercase());
+            if !lower.contains(&decl) && query.contains(&format!("{}:", o.prefix)) {
+                query = format!("PREFIX {}: <{}>\n{query}", o.prefix, o.iri);
+            }
+        }
+    }
+    let extra = if a.with_ontologies {
+        let mgr = rusalka_ontology::OntologyManager::open(&b.root).map_err(rdf_err)?;
+        rusalka_ontology::ontology_triples(&mgr).map_err(rdf_err)?
+    } else {
+        vec![]
+    };
+    let engine = match a.engine {
+        Engine::Oxigraph => rusalka_rdf::sparql::Engine::Oxigraph,
+        Engine::Grafeo => rusalka_rdf::sparql::Engine::Grafeo,
+    };
+    let out = rusalka_rdf::sparql::query(engine, &p, &extra, &query).map_err(|e| OkfError::usage(format!("SPARQL: {e}")))?;
+    crate::out::json(&out)
+}
+
+pub fn shacl(a: ShaclArgs, now: Instant) -> CmdResult {
+    let b = crate::core::load(&a.bundle)?;
+    let rep = shacl_report(&b, a.shapes.as_deref(), a.base, now)?;
+    let failed = rep.violations > 0;
+    crate::out::json(&serde_json::json!({"command": "shacl", "bundle": b.root, "report": rep}))?;
+    Ok(if failed && !a.exit_zero { 1 } else { 0 })
+}
+
+pub fn ontology(c: OntologyCmd) -> CmdResult {
+    use rusalka_ontology::OntologyManager;
+    use serde_json::json;
+    let out = crate::out::json;
+    let open = |b: &str| OntologyManager::open(b).map_err(rdf_err);
+    match c {
+        OntologyCmd::List { bundle } => out(&json!({"command": "ontology list", "ontologies": open(&bundle)?.list(), "type_map": open(&bundle)?.config().type_map})),
+        OntologyCmd::Import { bundle, source, prefix, iri } => {
+            let mut m = open(&bundle)?;
+            let s = m.import(&source, prefix.as_deref(), iri.as_deref()).map_err(rdf_err)?;
+            out(&json!({"command": "ontology import", "ontology": s}))
+        }
+        OntologyCmd::Remove { bundle, prefix } => {
+            let mut m = open(&bundle)?;
+            out(&json!({"command": "ontology remove", "result": m.remove(&prefix).map_err(rdf_err)?}))
+        }
+        OntologyCmd::Show { bundle, prefix } => out(&json!({"command": "ontology show", "ontology": open(&bundle)?.show(&prefix).map_err(rdf_err)?})),
+        OntologyCmd::Terms { bundle, prefix, search, classes, limit } => {
+            let t = open(&bundle)?.terms(prefix.as_deref(), search.as_deref(), classes, limit).map_err(rdf_err)?;
+            out(&json!({"command": "ontology terms", "terms": t, "count": t.len()}))
+        }
+        OntologyCmd::Map { bundle, type_name, class } => {
+            let mut m = open(&bundle)?;
+            out(&json!({"command": "ontology map", "mapping": m.map(&type_name, &class, false).map_err(rdf_err)?}))
+        }
+        OntologyCmd::Unmap { bundle, type_name } => {
+            let mut m = open(&bundle)?;
+            out(&json!({"command": "ontology unmap", "type": type_name, "removed": m.unmap(&type_name).map_err(rdf_err)?}))
+        }
+        OntologyCmd::Suggest { bundle, type_name, limit } => {
+            let b = crate::core::load(&bundle)?;
+            out(&json!({"command": "ontology suggest", "suggestions": open(&bundle)?.suggest(&b, type_name.as_deref(), limit)}))
+        }
+        OntologyCmd::Check { bundle } => {
+            register_extension_rules();
+            let b = crate::core::load(&bundle)?;
+            let rep = open(&bundle)?.check(&b);
+            out(&json!({"command": "ontology check", "coverage": rep, "findings": rep.findings()}))
+        }
+        OntologyCmd::Export { bundle, format } => {
+            let b = crate::core::load(&bundle)?;
+            let m = open(&bundle)?;
+            crate::out::text(&match format {
+                OntologyExport::Skos => m.export_skos(&b),
+                OntologyExport::Owl => m.export_owl(&b),
+            }
+            .map_err(rdf_err)?)
+        }
+        OntologyCmd::Diff { old, new } => {
+            let read = |p: &str| std::fs::read_to_string(p).map_err(|e| OkfError::io(format!("read {p}: {e}")));
+            let (o, n) = (read(&old)?, read(&new)?);
+            let fmt = rusalka_ontology::OntologyFormat::detect(std::path::Path::new(&new), &n);
+            out(&json!({"command": "ontology diff", "diff": rusalka_ontology::diff(&o, &n, fmt).map_err(rdf_err)?}))
+        }
+    }
+}
 fn read_content(c: String) -> Result<String, OkfError> {
     if c == "-" {
         let mut s = String::new();
