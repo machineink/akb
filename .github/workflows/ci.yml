@@ -50,3 +50,20 @@ jobs:
           for b in testdata/upstream/*/; do ./target/release/okf validate "$b" --now 2026-07-01T00:00:00Z > /dev/null; done
       - name: SARIF
         run: ./target/release/okf validate testdata/upstream/stackoverflow --format sarif --exit-zero > okf.sarif
+
+  knowledge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p akb-cli
+      - name: knowledge/ is valid (OKF, AI-XF, LinkML, SHACL), Level 3, 100% ontology coverage
+        run: |
+          ./target/release/okf validate knowledge --aixf --linkml aixf --shacl --now 2026-12-30T00:00:00Z
+          ./target/release/okf aixf level knowledge | grep -q '"level": 3'
+          ./target/release/okf ontology check knowledge | grep -q '"coverage_pct": 100.0'
+      - name: knowledge/ is reproducible from scripts/build-knowledge.sh
+        run: |
+          K=$RUNNER_TEMP/knowledge scripts/build-knowledge.sh > /dev/null
+          diff -r knowledge "$RUNNER_TEMP/knowledge"

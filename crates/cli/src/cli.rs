@@ -129,6 +129,57 @@ pub enum Command {
         /// Also write an AI-XF manifest.ai-xf.yaml with this namespace.
         #[arg(long, value_name = "NAMESPACE")]
         aixf: Option<String>,
+        /// The bundle's own release version, recorded as `x-akb-version` in the root index.md
+        /// (and the AI-XF manifest).
+        #[arg(long, value_name = "SEMVER")]
+        bundle_version: Option<String>,
+    },
+    /// Create a concept file from flags (canonical AI-XF form) and validate it.
+    New {
+        /// Bundle directory.
+        bundle: String,
+        /// Bundle-relative path of the new concept, e.g. tables/orders.md.
+        path: String,
+        /// Concept type (OKF §4.1).
+        #[arg(long = "type", value_name = "TYPE")]
+        type_name: String,
+        /// Title (default: from the file name).
+        #[arg(long)]
+        title: Option<String>,
+        /// One-sentence description.
+        #[arg(long)]
+        description: Option<String>,
+        /// Tag (repeatable).
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        /// AI-XF stable id (default: the file stem, when the bundle has an AI-XF manifest).
+        #[arg(long)]
+        id: Option<String>,
+        /// Lifecycle status.
+        #[arg(long, value_parser = ["draft", "stable", "deprecated"])]
+        status: Option<String>,
+        /// Resource URI of the underlying asset.
+        #[arg(long)]
+        resource: Option<String>,
+        /// Source URL or path (repeatable); cited as footnotes [^sN].
+        #[arg(long = "source")]
+        sources: Vec<String>,
+        /// Typed link `rel:target-id` (repeatable), mirrored as a body link (AI-XF §6.4).
+        #[arg(long = "link")]
+        links: Vec<String>,
+        /// Extra frontmatter `key=<YAML value>` (repeatable), e.g. --set runtime=sparql or
+        /// --set 'parameters=[{name: year, type: integer, required: true}]'.
+        #[arg(long = "set", value_name = "KEY=YAML")]
+        set: Vec<String>,
+        /// Markdown body, or - to read stdin (default: the type's template body).
+        #[arg(long)]
+        body: Option<String>,
+        /// Actor recorded in generated.by (OKF §7).
+        #[arg(long, env = "OKF_ACTOR", default_value = "okf/0.1.0")]
+        by: String,
+        /// Replace an existing file.
+        #[arg(long)]
+        force: bool,
     },
     /// Validate a bundle against the OKF spec (exit 1 on errors or promoted warnings).
     Validate {

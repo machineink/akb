@@ -1,0 +1,1037 @@
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix linkml: <https://w3id.org/linkml/> .
+@prefix shex: <http://www.w3.org/ns/shex#> .
+@prefix okf: <https://w3id.org/okf/ns#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix aixf: <https://w3id.org/ai-xf/ns#> .
+@prefix okfsh: <https://w3id.org/okf/schema/shapes#> .
+@prefix aixfsh: <https://w3id.org/ai-xf/schema/shapes#> .
+
+okfsh:Concept
+    a sh:NodeShape ;
+    rdfs:label "Concept" ;
+    rdfs:comment "The frontmatter of an OKF concept document (OKF v0.3 §4.1). `type` is the only required key; every other family is optional (OKF v0.3 §5, §11). This class validates any `type` value that no more specific class claims." ;
+    sh:targetClass okf:Concept ;
+    sh:property [
+        sh:path okf:conceptType ;
+        sh:name "type" ;
+        sh:description "REQUIRED. A short string that identifies the kind of concept, used for routing, filtering and presentation (OKF v0.3 §4.1). Not centrally registered; unknown types are accepted." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path dcterms:title ;
+        sh:name "title" ;
+        sh:description "A display name for humans (OKF v0.3 §4.1, §8.1, §5.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path dcterms:description ;
+        sh:name "description" ;
+        sh:description "One sentence about the concept or bundle (OKF v0.3 §4.1, §8.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:resource ;
+        sh:name "resource" ;
+        sh:description "A URI that identifies the underlying asset (OKF v0.3 §4.1), or a path field (OKF v0.3 §6.2). In a `sources` entry it can also be a scope descriptor that cannot be followed (OKF v0.3 §5.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:tags ;
+        sh:name "tags" ;
+        sh:description "Short strings for cross-cutting categories (OKF v0.3 §4.1). A scalar is one tag; consumers MUST NOT split it at commas (OKF v0.3 §11.2)." ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:sources ;
+        sh:name "sources" ;
+        sh:description "The materials that a concept derives from (OKF v0.3 §5.1)." ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:usage_window ;
+        sh:name "usage_window" ;
+        sh:description "The `{ from, to }` time range for each `usage_count` (OKF v0.3 §5.1). Written once as a sibling of `sources`, or on one entry." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class okf:UsageWindow ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:generated ;
+        sh:name "generated" ;
+        sh:description "How the current content was made (OKF v0.3 §5.2)." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class okf:GenerationEvent ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:verified ;
+        sh:name "verified" ;
+        sh:description "Verification events (OKF v0.3 §5.2). A bare `{ by, at }` mapping is a list with one item." ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class okf:VerificationEvent ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:status ;
+        sh:name "status" ;
+        sh:description "Lifecycle state, `draft` | `stable` | `deprecated` (OKF v0.3 §5.4). Absent means `stable`. Unknown values are kept and warned about." ;
+        sh:maxCount 1 ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:status ;
+        sh:name "status" ;
+        sh:in ( "draft" "stable" "deprecated" ) ;
+        sh:severity sh:Warning ;
+        sh:message "`status` has a value outside its open vocabulary; kept as is"
+    ] ;
+    sh:property [
+        sh:path okf:superseded_by ;
+        sh:name "superseded_by" ;
+        sh:description "One path (OKF v0.3 §6.2) to the concept that replaces this one; meaningful only with `status: deprecated` (OKF v0.3 §5.4)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:stale_after ;
+        sh:name "stale_after" ;
+        sh:description "The absolute instant from which the content is stale, `now >= stale_after` (OKF v0.3 §5.5). A value that does not parse is never fresh." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])([Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:timestamp ;
+        sh:name "timestamp" ;
+        sh:description "Legacy OKF v0.1 timestamp, read as a fallback for `generated.at` with an unknown actor (OKF v0.3 §12.1, Appendix B). Do not write it." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:timestamp ;
+        sh:name "timestamp" ;
+        sh:maxCount 0 ;
+        sh:severity sh:Warning ;
+        sh:message "`timestamp` is deprecated: OKF v0.1 key; use generated.at (OKF v0.3 Appendix B)"
+    ] .
+
+okfsh:AttestedComputation
+    a sh:NodeShape ;
+    rdfs:label "AttestedComputation" ;
+    rdfs:comment "A concept with `type: Attested Computation`: a sanctioned computation with a contract of `runtime`, `parameters`, `computation`, `executor` and `attester` (OKF v0.3 §10)." ;
+    sh:targetClass okf:AttestedComputation ;
+    sh:property [
+        sh:path okf:runtime ;
+        sh:name "runtime" ;
+        sh:description "REQUIRED for this type (OKF v0.3 §10.2)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:parameters ;
+        sh:name "parameters" ;
+        sh:description "The typed, named holes that the agent can fill (OKF v0.3 §10.2). A single mapping is a list with one item." ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class okf:Parameter ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:computation ;
+        sh:name "computation" ;
+        sh:description "A path (OKF v0.3 §6.2) to a file that contains the computation, in place of a fenced block in the body (OKF v0.3 §10.2, §10.3)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:executor ;
+        sh:name "executor" ;
+        sh:description "How to run the computation (OKF v0.3 §10.2)." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class okf:Executor ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:attester ;
+        sh:name "attester" ;
+        sh:description "The deterministic check of a run receipt (OKF v0.3 §10.2)." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class okf:Attester ;
+        sh:severity sh:Violation
+    ] .
+
+okfsh:Parameter
+    a sh:NodeShape ;
+    rdfs:label "Parameter" ;
+    rdfs:comment "One typed, named hole of an attested computation, `{ name, type, required }` (OKF v0.3 §10.2)." ;
+    sh:targetClass okf:Parameter ;
+    sh:property [
+        sh:path okf:name ;
+        sh:name "name" ;
+        sh:description "REQUIRED. The parameter name; its binding follows `runtime` (OKF v0.3 §10.2)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:parameterType ;
+        sh:name "type" ;
+        sh:description "REQUIRED. The parameter type (OKF v0.3 §10.2). Common types are `string`, `integer`, `number`, `boolean`, `date` and `timestamp`; others are specific to a runtime." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:parameterRequired ;
+        sh:name "required" ;
+        sh:description "Whether the agent must supply a value. Defaults to false (OKF v0.3 §10.2)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:boolean ;
+        sh:severity sh:Violation
+    ] .
+
+okfsh:Executor
+    a sh:NodeShape ;
+    rdfs:label "Executor" ;
+    rdfs:comment "How to run an attested computation (OKF v0.3 §10.2)." ;
+    sh:targetClass okf:Executor ;
+    sh:property [
+        sh:path okf:resource ;
+        sh:name "resource" ;
+        sh:description "A path (OKF v0.3 §6.2) to run instructions or code (OKF v0.3 §10.2)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:receipt ;
+        sh:name "receipt" ;
+        sh:description "The fields that a run must return, the evidence the attester examines, for example `job_id` and `executed_sql` (OKF v0.3 §10.2)." ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] .
+
+okfsh:Attester
+    a sh:NodeShape ;
+    rdfs:label "Attester" ;
+    rdfs:comment "The deterministic (no LLM) check that takes a receipt and returns a verdict (OKF v0.3 §10.2, §10.5)." ;
+    sh:targetClass okf:Attester ;
+    sh:property [
+        sh:path okf:resource ;
+        sh:name "resource" ;
+        sh:description "A path (OKF v0.3 §6.2) to the attester code (OKF v0.3 §10.2)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] .
+
+okfsh:Source
+    a sh:NodeShape ;
+    rdfs:label "Source" ;
+    rdfs:comment "One `sources` entry: a material the concept derives from, with optional credibility signals (OKF v0.3 §5.1)." ;
+    sh:targetClass okf:Source ;
+    sh:property [
+        sh:path okf:id ;
+        sh:name "id" ;
+        sh:description "A stable key of a `sources` entry, used as a footnote label for per-claim attribution (OKF v0.3 §5.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:resource ;
+        sh:name "resource" ;
+        sh:description "REQUIRED in an entry. A followable artifact (absolute URL or bundle path) or a scope descriptor (OKF v0.3 §5.1)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path dcterms:title ;
+        sh:name "title" ;
+        sh:description "A display name for humans (OKF v0.3 §4.1, §8.1, §5.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:author ;
+        sh:name "author" ;
+        sh:description "Who or what made the source, as an actor (OKF v0.3 §5.1, §7)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^([^\\s/:]+/\\S+|[a-z][a-z0-9+.-]*:\\S+)$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:usage_count ;
+        sh:name "usage_count" ;
+        sh:description "How frequently something used the source `resource` during `usage_window` (OKF v0.3 §5.1). A coarse liveness signal." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:minInclusive 0 ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:last_modified ;
+        sh:name "last_modified" ;
+        sh:description "When the source itself last changed (OKF v0.3 §5.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])([Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:usage_window ;
+        sh:name "usage_window" ;
+        sh:description "The `{ from, to }` time range for each `usage_count` (OKF v0.3 §5.1). Written once as a sibling of `sources`, or on one entry." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class okf:UsageWindow ;
+        sh:severity sh:Violation
+    ] .
+
+okfsh:UsageWindow
+    a sh:NodeShape ;
+    rdfs:label "UsageWindow" ;
+    rdfs:comment "The time range that `usage_count` values cover (OKF v0.3 §5.1)." ;
+    sh:targetClass okf:UsageWindow ;
+    sh:property [
+        sh:path okf:usageFrom ;
+        sh:name "from" ;
+        sh:description "Start of the window, an OKF timestamp (OKF v0.3 §5)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])([Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:usageTo ;
+        sh:name "to" ;
+        sh:description "End of the window, an OKF timestamp (OKF v0.3 §5)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])([Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$" ;
+        sh:severity sh:Violation
+    ] .
+
+okfsh:GenerationEvent
+    a sh:NodeShape ;
+    rdfs:label "GenerationEvent" ;
+    rdfs:comment "`generated`: which actor produced the content and when it last changed in meaning (OKF v0.3 §5.2)." ;
+    sh:targetClass okf:GenerationEvent ;
+    sh:property [
+        sh:path okf:by ;
+        sh:name "by" ;
+        sh:description "REQUIRED in `generated`. An actor (OKF v0.3 §5.2, §7)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^([^\\s/:]+/\\S+|[a-z][a-z0-9+.-]*:\\S+)$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:at ;
+        sh:name "at" ;
+        sh:description "The time of the last meaningful change to the content (OKF v0.3 §5.2). Producers SHOULD use the date-time form." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])([Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$" ;
+        sh:severity sh:Violation
+    ] .
+
+okfsh:VerificationEvent
+    a sh:NodeShape ;
+    rdfs:label "VerificationEvent" ;
+    rdfs:comment "One `verified` event: who or what confirmed the content, and when (OKF v0.3 §5.2). Both keys are REQUIRED; consumers ignore an event that lacks either." ;
+    sh:targetClass okf:VerificationEvent ;
+    sh:property [
+        sh:path okf:by ;
+        sh:name "by" ;
+        sh:description "REQUIRED. The verifying actor (OKF v0.3 §5.2, §7)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^([^\\s/:]+/\\S+|[a-z][a-z0-9+.-]*:\\S+)$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:at ;
+        sh:name "at" ;
+        sh:description "REQUIRED. When the check happened (OKF v0.3 §5.2)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])([Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$" ;
+        sh:severity sh:Violation
+    ] .
+
+okfsh:BundleMetadata
+    a sh:NodeShape ;
+    rdfs:label "BundleMetadata" ;
+    rdfs:comment "The optional frontmatter of the bundle-root `index.md` (OKF v0.3 §8.1). Extension keys are permitted and describe the bundle." ;
+    sh:targetClass okf:BundleMetadata ;
+    sh:property [
+        sh:path okf:okf_version ;
+        sh:name "okf_version" ;
+        sh:description "The OKF version that the bundle uses, as a quoted string (OKF v0.3 §8.1, §12)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:okf_version ;
+        sh:name "okf_version" ;
+        sh:minCount 1 ;
+        sh:severity sh:Warning ;
+        sh:message "missing recommended key `okf_version`"
+    ] ;
+    sh:property [
+        sh:path dcterms:title ;
+        sh:name "title" ;
+        sh:description "A display name for humans (OKF v0.3 §4.1, §8.1, §5.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path dcterms:description ;
+        sh:name "description" ;
+        sh:description "One sentence about the concept or bundle (OKF v0.3 §4.1, §8.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path dcterms:license ;
+        sh:name "license" ;
+        sh:description "The license of the bundle content, as an SPDX expression or a path (OKF v0.3 §6.2) to a license file in the bundle (OKF v0.3 §8.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:AixfConcept
+    a sh:NodeShape ;
+    rdfs:label "AixfConcept" ;
+    rdfs:comment "An AI-XF concept: every AI-XF concept is a valid OKF concept (AI-XF v0.6.2 §2) plus identity, aliases, provenance, typed links and media (§5). Validates any `type` value no more specific class claims." ;
+    sh:targetClass aixf:Concept ;
+    sh:property [
+        sh:path okf:sources ;
+        sh:name "sources" ;
+        sh:description "The OKF `sources` list (OKF v0.3 §5.1), where one entry MAY instead be a withheld marker `{ withheld: n }` (AI-XF v0.6.2 §7.1, §7.5)." ;
+        sh:or ( [
+                sh:nodeKind sh:BlankNodeOrIRI ;
+                sh:class okf:Source
+            ] [
+                sh:nodeKind sh:BlankNodeOrIRI ;
+                sh:class aixf:WithheldMarker
+            ] ) ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:id ;
+        sh:name "id" ;
+        sh:description "A stable identifier that uniquely names the concept within the bundle; lowercase kebab-case, no `/` (AI-XF v0.6.2 §5.2). SHOULD be present; the bundle-relative path is the identity when absent." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:id ;
+        sh:name "id" ;
+        sh:minCount 1 ;
+        sh:severity sh:Warning ;
+        sh:message "missing recommended key `id`"
+    ] ;
+    sh:property [
+        sh:path aixf:aliases ;
+        sh:name "aliases" ;
+        sh:description "Alternative names or labels for the concept; old paths, titles and merged ids accumulate here (AI-XF v0.6.2 §5.4, §6.6)." ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:provenance ;
+        sh:name "provenance" ;
+        sh:description "Trust metadata OKF does not carry (AI-XF v0.6.2 §7.2)." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class aixf:Provenance ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:links ;
+        sh:name "links" ;
+        sh:description "Typed relationships (AI-XF v0.6.2 §6.1). An entry is a link object or a withheld marker `{ withheld: n }`." ;
+        sh:or ( [
+                sh:nodeKind sh:BlankNodeOrIRI ;
+                sh:class aixf:Link
+            ] [
+                sh:nodeKind sh:BlankNodeOrIRI ;
+                sh:class aixf:WithheldMarker
+            ] ) ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:media ;
+        sh:name "media" ;
+        sh:description "Identity for binary assets the concept owns or references (AI-XF v0.6.2 §8)." ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class aixf:MediaObject ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:AixfAttestedComputation
+    a sh:NodeShape ;
+    rdfs:label "AixfAttestedComputation" ;
+    rdfs:comment "An OKF Attested Computation (OKF v0.3 §10) written in an AI-XF bundle, with the AI-XF additions (AI-XF v0.6.2 §5.5: keys OKF defines keep their meaning)." ;
+    sh:targetClass aixf:AttestedComputation ;
+    sh:property [
+        sh:path okf:sources ;
+        sh:name "sources" ;
+        sh:description "The OKF `sources` list (OKF v0.3 §5.1), where one entry MAY instead be a withheld marker `{ withheld: n }` (AI-XF v0.6.2 §7.1, §7.5)." ;
+        sh:or ( [
+                sh:nodeKind sh:BlankNodeOrIRI ;
+                sh:class okf:Source
+            ] [
+                sh:nodeKind sh:BlankNodeOrIRI ;
+                sh:class aixf:WithheldMarker
+            ] ) ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:id ;
+        sh:name "id" ;
+        sh:description "A stable identifier that uniquely names the concept within the bundle; lowercase kebab-case, no `/` (AI-XF v0.6.2 §5.2). SHOULD be present; the bundle-relative path is the identity when absent." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:id ;
+        sh:name "id" ;
+        sh:minCount 1 ;
+        sh:severity sh:Warning ;
+        sh:message "missing recommended key `id`"
+    ] ;
+    sh:property [
+        sh:path aixf:aliases ;
+        sh:name "aliases" ;
+        sh:description "Alternative names or labels for the concept; old paths, titles and merged ids accumulate here (AI-XF v0.6.2 §5.4, §6.6)." ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:provenance ;
+        sh:name "provenance" ;
+        sh:description "Trust metadata OKF does not carry (AI-XF v0.6.2 §7.2)." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class aixf:Provenance ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:links ;
+        sh:name "links" ;
+        sh:description "Typed relationships (AI-XF v0.6.2 §6.1). An entry is a link object or a withheld marker `{ withheld: n }`." ;
+        sh:or ( [
+                sh:nodeKind sh:BlankNodeOrIRI ;
+                sh:class aixf:Link
+            ] [
+                sh:nodeKind sh:BlankNodeOrIRI ;
+                sh:class aixf:WithheldMarker
+            ] ) ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:media ;
+        sh:name "media" ;
+        sh:description "Identity for binary assets the concept owns or references (AI-XF v0.6.2 §8)." ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class aixf:MediaObject ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:Provenance
+    a sh:NodeShape ;
+    rdfs:label "Provenance" ;
+    rdfs:comment "The AI-XF `provenance` map: only what OKF lacks (AI-XF v0.6.2 §7.2). Custom provenance keys are allowed and preserved." ;
+    sh:targetClass aixf:Provenance ;
+    sh:property [
+        sh:path aixf:confidence ;
+        sh:name "confidence" ;
+        sh:description "How authoritative the content is (AI-XF v0.6.2 §7.2)." ;
+        sh:maxCount 1 ;
+        sh:in ( "high" "medium" "low" ) ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:epistemicSource ;
+        sh:name "source" ;
+        sh:description "The epistemic class of the content; distinct from `sources` (AI-XF v0.6.2 §7.2)." ;
+        sh:maxCount 1 ;
+        sh:in ( "primary" "secondary" "synthesis" "external" ) ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:TypedLink
+    a sh:NodeShape ;
+    rdfs:label "TypedLink" ;
+    rdfs:comment "One `links` entry: a directed, typed edge from the containing concept to `to` (AI-XF v0.6.2 §6.1). Extension keys are allowed." ;
+    sh:targetClass aixf:Link ;
+    sh:property [
+        sh:path aixf:rel ;
+        sh:name "rel" ;
+        sh:description "The relationship type (AI-XF v0.6.2 §6.1, §6.2): a core or registered value, or any custom lowercase kebab-case string." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:rel ;
+        sh:name "rel" ;
+        sh:in ( "relates-to" "part-of" "has-part" "depends-on" "depended-on-by" "references" "referenced-by" "derived-from" "source-of" "supersedes" "superseded-by" "contradicts" "supports" "supported-by" "merged-into" "merged-from" "split-from" "split-into" "imported" "exported-to" "authored-by" "author-of" "describes" "described-by" "depicts" "depicted-in" "remediates" "remediated-by" "discusses" "discussed-in" ) ;
+        sh:severity sh:Warning ;
+        sh:message "`rel` has a value outside its open vocabulary; kept as is"
+    ] ;
+    sh:property [
+        sh:path aixf:to ;
+        sh:name "to" ;
+        sh:description "The target concept: an `id` (preferred), a bundle-relative path, or a federation-qualified reference `namespace/id` or `ai-xf://namespace/id` (AI-XF v0.6.2 §6.1, §9.2)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:note ;
+        sh:name "note" ;
+        sh:description "One-line human explanation of this specific edge (AI-XF v0.6.2 §6.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:by ;
+        sh:name "by" ;
+        sh:description "The actor that asserted this edge (AI-XF v0.6.2 §6.1, §7.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^([^\\s/:]+/\\S+|[a-z][a-z0-9+.-]*:\\S+)$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:at ;
+        sh:name "at" ;
+        sh:description "When the edge was asserted (AI-XF v0.6.2 §6.1, §5.6)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])([Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:state ;
+        sh:name "state" ;
+        sh:description "Lifecycle of a `contradicts` edge (AI-XF v0.6.2 §6.1, §6.5)." ;
+        sh:maxCount 1 ;
+        sh:in ( "open" "resolved" ) ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:resolved ;
+        sh:name "resolved" ;
+        sh:description "How a contradiction was settled (AI-XF v0.6.2 §6.1, §6.5)." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class aixf:Resolution ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:verified ;
+        sh:name "verified" ;
+        sh:description "Verification events for this edge, same shape as the concept-level field (AI-XF v0.6.2 §6.1)." ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class okf:VerificationEvent ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:WithheldMarker
+    a sh:NodeShape ;
+    rdfs:label "WithheldMarker" ;
+    rdfs:comment "A marker that replaces removed `links` or `sources` entries, naming only their count (AI-XF v0.6.2 §6.1, §7.5). It has no `resource`, `rel` or `to` and MUST NOT be resolved or cited." ;
+    sh:targetClass aixf:WithheldMarker ;
+    sh:property [
+        sh:path aixf:withheld ;
+        sh:name "withheld" ;
+        sh:description "The number of entries removed for a reader who may not see them (AI-XF v0.6.2 §6.1 withheld links, §7.5 withheld sources)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:minInclusive 1 ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:Resolution
+    a sh:NodeShape ;
+    rdfs:label "Resolution" ;
+    rdfs:comment "How a contradiction was settled (AI-XF v0.6.2 §6.5)." ;
+    sh:targetClass aixf:Resolution ;
+    sh:property [
+        sh:path okf:by ;
+        sh:name "by" ;
+        sh:description "REQUIRED. Who resolved the contradiction (AI-XF v0.6.2 §6.5, Level 2 §11)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^([^\\s/:]+/\\S+|[a-z][a-z0-9+.-]*:\\S+)$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path okf:at ;
+        sh:name "at" ;
+        sh:description "A timestamp (OKF v0.3 §5, §5.2)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])([Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:outcome ;
+        sh:name "outcome" ;
+        sh:description "The outcome of a contradiction (AI-XF v0.6.2 §6.5)." ;
+        sh:maxCount 1 ;
+        sh:in ( "superseded" "reconciled" "both-stand" ) ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:MediaObject
+    a sh:NodeShape ;
+    rdfs:label "MediaObject" ;
+    rdfs:comment "One `media` entry: identity for a binary asset (AI-XF v0.6.2 §8). It does not make the asset a concept." ;
+    sh:targetClass aixf:MediaObject ;
+    sh:property [
+        sh:path aixf:uri ;
+        sh:name "uri" ;
+        sh:description "Where the asset currently lives: a bundle-relative path or an absolute URI (AI-XF v0.6.2 §8)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:hash ;
+        sh:name "hash" ;
+        sh:description "Content hash in `<algo>:<hex>` form; the asset's identity, stable across moves (AI-XF v0.6.2 §8)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+:[0-9a-fA-F]+$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:hash ;
+        sh:name "hash" ;
+        sh:minCount 1 ;
+        sh:severity sh:Warning ;
+        sh:message "missing recommended key `hash`"
+    ] ;
+    sh:property [
+        sh:path dcterms:title ;
+        sh:name "title" ;
+        sh:description "A display name for humans (OKF v0.3 §4.1, §8.1, §5.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:describes ;
+        sh:name "describes" ;
+        sh:description "The `id` (or `namespace/id`) of the concept the asset is about, when it is not the containing concept (AI-XF v0.6.2 §8)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:embedding ;
+        sh:name "embedding" ;
+        sh:description "Pointer (URI) to a stored embedding of the asset's content (AI-XF v0.6.2 §8)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:BundleManifest
+    a sh:NodeShape ;
+    rdfs:label "BundleManifest" ;
+    rdfs:comment "The bundle manifest `manifest.ai-xf.yaml` at the bundle root (AI-XF v0.6.2 §10.3). Not a concept." ;
+    sh:targetClass aixf:BundleManifest ;
+    sh:property [
+        sh:path aixf:specVersion ;
+        sh:name "ai-xf" ;
+        sh:description "The AI-XF spec version this file targets, a quoted string (AI-XF v0.6.2 §9.5, §10.3)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:name ;
+        sh:name "name" ;
+        sh:description "Descriptive bundle identifier; MAY change (AI-XF v0.6.2 §10.3). Required at Level 1 (§11)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:name ;
+        sh:name "name" ;
+        sh:minCount 1 ;
+        sh:severity sh:Warning ;
+        sh:message "missing recommended key `name`"
+    ] ;
+    sh:property [
+        sh:path aixf:namespace ;
+        sh:name "namespace" ;
+        sh:description "Federation namespace: lowercase kebab-case, unique within the federation, stable for the life of the bundle (AI-XF v0.6.2 §9.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path dcterms:description ;
+        sh:name "description" ;
+        sh:description "One sentence about the concept or bundle (OKF v0.3 §4.1, §8.1)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:producer ;
+        sh:name "producer" ;
+        sh:description "The tool or person that generated the bundle, as an actor (AI-XF v0.6.2 §10.3)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^([^\\s/:]+/\\S+|[a-z][a-z0-9+.-]*:\\S+)$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:conformance ;
+        sh:name "conformance" ;
+        sh:description "The highest conformance level the producer claims, 0 to 3 (AI-XF v0.6.2 §10.3, §11)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:minInclusive 0 ;
+        sh:maxInclusive 3 ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:vocabularies ;
+        sh:name "vocabularies" ;
+        sh:description "Shared vocabulary pointers (AI-XF v0.6.2 §9.3)." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class aixf:Vocabularies ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:counts ;
+        sh:name "counts" ;
+        sh:description "Optional, informational counts (AI-XF v0.6.2 §10.3)." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class aixf:BundleCounts ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:manifestGenerated ;
+        sh:name "generated" ;
+        sh:description "When the manifest was generated, an OKF timestamp (AI-XF v0.6.2 §10.3). Written `generated`; not the concept-level `generated` map." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])([Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$" ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:Vocabularies
+    a sh:NodeShape ;
+    rdfs:label "Vocabularies" ;
+    rdfs:comment "Pointers to the shared `type` and `rel` vocabularies a bundle or federation targets (AI-XF v0.6.2 §9.3)." ;
+    sh:targetClass aixf:Vocabularies ;
+    sh:property [
+        sh:path aixf:typeVocabulary ;
+        sh:name "types" ;
+        sh:description "Location of the `type` vocabulary document (AI-XF v0.6.2 §9.3)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:relVocabulary ;
+        sh:name "rels" ;
+        sh:description "Location of the `rel` vocabulary document (AI-XF v0.6.2 §9.3)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:BundleCounts
+    a sh:NodeShape ;
+    rdfs:label "BundleCounts" ;
+    rdfs:comment "Informational counts in a bundle manifest (AI-XF v0.6.2 §10.3)." ;
+    sh:targetClass aixf:BundleCounts ;
+    sh:property [
+        sh:path aixf:conceptCount ;
+        sh:name "concepts" ;
+        sh:description "The number of concepts in the bundle (AI-XF v0.6.2 §10.3)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:minInclusive 0 ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:FederationManifest
+    a sh:NodeShape ;
+    rdfs:label "FederationManifest" ;
+    rdfs:comment "The federation manifest `federation.ai-xf.yaml` describing which bundles a consumer holds and where each came from (AI-XF v0.6.2 §9.5)." ;
+    sh:targetClass aixf:FederationManifest ;
+    sh:property [
+        sh:path aixf:specVersion ;
+        sh:name "ai-xf" ;
+        sh:description "The AI-XF spec version this file targets, a quoted string (AI-XF v0.6.2 §9.5, §10.3)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:federation ;
+        sh:name "federation" ;
+        sh:description "The federation name (AI-XF v0.6.2 §9.5)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:vocabularies ;
+        sh:name "vocabularies" ;
+        sh:description "Shared vocabulary pointers (AI-XF v0.6.2 §9.3)." ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class aixf:Vocabularies ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:precedence ;
+        sh:name "precedence" ;
+        sh:description "Namespaces tried first, in order, for unqualified references not found in their own bundle (AI-XF v0.6.2 §9.2, §9.5)." ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:bundles ;
+        sh:name "bundles" ;
+        sh:description "The bundles a federation holds and where each came from (AI-XF v0.6.2 §9.5)." ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:class aixf:FederatedBundle ;
+        sh:severity sh:Violation
+    ] .
+
+aixfsh:FederatedBundle
+    a sh:NodeShape ;
+    rdfs:label "FederatedBundle" ;
+    rdfs:comment "One bundle of a federation (AI-XF v0.6.2 §9.5)." ;
+    sh:targetClass aixf:FederatedBundle ;
+    sh:property [
+        sh:path aixf:namespace ;
+        sh:name "namespace" ;
+        sh:description "MUST equal the `namespace` in the bundle's own manifest; two entries MUST NOT share one (AI-XF v0.6.2 §9.5)." ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+(-[a-z0-9]+)*$" ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:bundleSource ;
+        sh:name "source" ;
+        sh:description "Where the bundle comes from (AI-XF v0.6.2 §9.5)." ;
+        sh:maxCount 1 ;
+        sh:in ( "git" "path" "oci" ) ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:repo ;
+        sh:name "repo" ;
+        sh:description "The git repository URL, for `source: git` (AI-XF v0.6.2 §9.5)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:ref ;
+        sh:name "ref" ;
+        sh:description "The exact git commit, or the OCI reference, held; a string (quote an all-digit SHA) (AI-XF v0.6.2 §9.5)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:subdir ;
+        sh:name "subdir" ;
+        sh:description "The bundle root relative to the repository root, for git sources (AI-XF v0.6.2 §9.5)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:path ;
+        sh:name "path" ;
+        sh:description "The bundle root relative to the federation manifest, for path sources (AI-XF v0.6.2 §9.5)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation
+    ] ;
+    sh:property [
+        sh:path aixf:digest ;
+        sh:name "digest" ;
+        sh:description "The OCI artifact's manifest digest, for `source: oci` (AI-XF v0.6.2 §9.5)." ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[a-z0-9]+:[0-9a-fA-F]+$" ;
+        sh:severity sh:Violation
+    ] .
+

@@ -1,0 +1,59 @@
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix aixf: <https://w3id.org/ai-xf/ns#> .
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix okf: <https://w3id.org/okf/ns#> .
+@prefix schema: <https://schema.org/> .
+@prefix bundle: <urn:okf:akb/> .
+bundle:ontology a owl:Ontology ;
+	rdfs:label "akb knowledge base" .
+bundle:type\/Application a owl:Class ;
+	rdfs:label "Application" ;
+	rdfs:comment "OKF type `Application` (2 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf schema:SoftwareApplication .
+bundle:type\/Attested\%20Computation a owl:Class ;
+	rdfs:label "Attested Computation" ;
+	rdfs:comment "OKF type `Attested Computation` (1 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf okf:AttestedComputation .
+bundle:type\/Dataset a owl:Class ;
+	rdfs:label "Dataset" ;
+	rdfs:comment "OKF type `Dataset` (3 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf dcat:Dataset .
+bundle:type\/Design\%20Decision a owl:Class ;
+	rdfs:label "Design Decision" ;
+	rdfs:comment "OKF type `Design Decision` (5 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf schema:Claim .
+bundle:type\/Organization a owl:Class ;
+	rdfs:label "Organization" ;
+	rdfs:comment "OKF type `Organization` (1 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf schema:Organization .
+bundle:type\/Playbook a owl:Class ;
+	rdfs:label "Playbook" ;
+	rdfs:comment "OKF type `Playbook` (5 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf schema:HowTo .
+bundle:type\/Software\%20Component a owl:Class ;
+	rdfs:label "Software Component" ;
+	rdfs:comment "OKF type `Software Component` (9 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf schema:SoftwareSourceCode .
+bundle:type\/Specification a owl:Class ;
+	rdfs:label "Specification" ;
+	rdfs:comment "OKF type `Specification` (8 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf dcterms:Standard .
+bundle:type\/Term a owl:Class ;
+	rdfs:label "Term" ;
+	rdfs:comment "OKF type `Term` (7 concepts)" ;
+	rdfs:isDefinedBy bundle:ontology ;
+	rdfs:subClassOf skos:Concept .

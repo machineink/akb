@@ -16,6 +16,15 @@ fn side_effects(path: &str) -> Option<Value> {
         "index" => {
             json!({"writes_files": true, "overwrites_existing": true, "targets": ["index.md", "**/index.md"], "unless": "--dry-run", "preserves": "bundle-root index.md frontmatter"})
         }
+        "new" => {
+            json!({"writes_files": true, "overwrites_existing": false, "targets": ["<bundle>/<path>.md"], "unless": "the file exists (use --force)"})
+        }
+        "aixf vocab" => {
+            json!({"writes_files": true, "overwrites_existing": true, "targets": ["vocab/types.json", "vocab/rels.json", "manifest.ai-xf.yaml"], "unless": "no --write"})
+        }
+        "aixf level" => {
+            json!({"writes_files": true, "overwrites_existing": true, "targets": ["manifest.ai-xf.yaml"], "unless": "no --write-manifest"})
+        }
         "aixf canon" => {
             json!({"writes_files": true, "overwrites_existing": true, "targets": ["<concept>.md"], "unless": "no --write"})
         }

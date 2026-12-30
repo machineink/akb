@@ -9,6 +9,9 @@ pub enum AixfCmd {
     Level {
         /// Bundle directory.
         bundle: String,
+        /// Record the achieved level as the manifest's `conformance` claim.
+        #[arg(long)]
+        write_manifest: bool,
     },
     /// Validate AI-XF rules (typed links, ids, manifest, mirroring) together with OKF rules.
     Validate {
@@ -63,6 +66,15 @@ pub enum AixfCmd {
         /// Treat contradictions resolved only by non-human actors as open.
         #[arg(long)]
         human_only: bool,
+    },
+    /// Generate AI-XF vocabularies (§9.3) of the bundle's types and rels, with definitions from
+    /// ontology mappings, and point the manifest at them.
+    Vocab {
+        /// Bundle directory.
+        bundle: String,
+        /// Write vocab/types.json, vocab/rels.json and the manifest `vocabularies` key.
+        #[arg(long)]
+        write: bool,
     },
     /// Curation health: link and contradiction counts, trust and confidence distributions, log ratios.
     Stats {

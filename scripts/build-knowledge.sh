@@ -1,0 +1,516 @@
+#!/usr/bin/env bash
+# Build the akb knowledge bundle (knowledge/) with the okf CLI only.
+#
+# The bundle describes this project: the specifications it implements, its
+# crates and applications, test data, glossary terms, design decisions,
+# playbooks and one attested computation. Every concept type is mapped to a
+# class in a registered ontology, so ontology coverage is 100%, and the
+# bundle targets AI-XF conformance Level 3.
+#
+# OKF_NOW pins generated.at, so rebuilding gives byte-identical files.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+OKF=${OKF:-target/release/okf}
+K=${K:-knowledge}
+export OKF_NOW=${OKF_NOW:-2026-12-30T00:00:00Z}
+export OKF_ACTOR=${OKF_ACTOR:-pi-agent/claude-opus-5-5}
+REPO=https://github.com/machineink/akb
+
+[ -x "$OKF" ] || cargo build --release -q -p akb-cli
+if [ -e "$K" ]; then
+  echo "$K exists; remove it to rebuild" >&2
+  exit 1
+fi
+
+q() { "$OKF" "$@" > /dev/null; }
+new() { q new "$K" "$@"; }
+
+# --- bundle -----------------------------------------------------------------
+q init "$K" \
+  --title "akb knowledge base" \
+  --description "What akb is and how it is built: the specifications it implements, its crates and applications, test data, terms, design decisions and playbooks. Use it to learn or change akb." \
+  --license Apache-2.0 \
+  --dir organizations --dir specs --dir components --dir applications --dir datasets \
+  --dir concepts --dir decisions --dir playbooks --dir computations \
+  --log --aixf akb --bundle-version 0.1.0
+
+# --- organizations ----------------------------------------------------------
+new organizations/machine-ink.md --type Organization --title "Machine Ink" \
+  --description "The organization that maintains akb." --tag org \
+  --resource https://machineink.dev \
+  --body "# Overview
+
+Machine Ink maintains [akb](https://github.com/machineink/akb), the agentic knowledge base.
+
+- Website: https://machineink.dev
+- Contact: hello@machineink.dev"
+
+# --- specifications ---------------------------------------------------------
+new specs/okf-v0-2.md --type Specification --title "Open Knowledge Format v0.2" \
+  --description "The previous OKF revision, implemented by the okfcli Go reference CLI." \
+  --tag okf --tag spec --resource https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md \
+  --source https://github.com/okfcli/okf \
+  --body "# Summary
+
+OKF v0.2 introduced the provenance (\`sources\`), trust (\`generated\`, \`verified\`), lifecycle
+(\`status\`, \`stale_after\`) and Attested Computation families.
+
+akb still reads v0.2 bundles: with \`okf_version: \"0.2\"\` (or \`--okf-version 0.2\`) it applies the
+okfcli severities and the root-relative path fallback."
+
+new specs/okf-v0-3.md --type Specification --title "Open Knowledge Format v0.3" \
+  --description "The current OKF revision: markdown concepts with YAML frontmatter, provenance, trust, lifecycle and attested computations." \
+  --tag okf --tag spec --resource https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md \
+  --source "$REPO/blob/main/docs/OKF-SPEC-v0.3.md" \
+  --link derived-from:okf-v0-2 \
+  --body "# Summary
+
+A bundle is a directory of markdown files. A \`.md\` file with frontmatter and a non-empty \`type\`
+is a concept; \`index.md\` and \`log.md\` are reserved; other files are assets.
+
+# What changed from v0.2
+
+- Trust tiers count only verifications at or after \`generated.at\`.
+- Paths without a leading \`/\` resolve from the file's own directory.
+- A \`.md\` file without \`type\` is skipped, not rejected.
+- A scalar \`tags\` value is one tag, never split at commas.
+- New: \`superseded_by\`, bundle metadata in the root \`index.md\`, \`x-\` extension keys."
+
+new specs/ai-xf-v0-6-2.md --type Specification --title "AI-XF v0.6.2" \
+  --description "AI eXchange Format: a strict superset of OKF v0.3 adding stable ids, typed links, contradictions, federation and a canonical form." \
+  --tag ai-xf --tag spec --resource https://github.com/DavidROliverBA/ai-xf-format/blob/main/SPEC.md \
+  --source "$REPO/blob/main/docs/AI-XF-SPEC-v0.6.2.md" \
+  --link depends-on:okf-v0-3 \
+  --body "# Summary
+
+Every AI-XF bundle is a valid OKF bundle. AI-XF adds:
+
+- a stable \`id\` per concept and \`aliases\`;
+- typed \`links\` (\`depends-on\`, \`supports\`, \`contradicts\`, …) mirrored by body links;
+- a contradiction lifecycle, tombstones and successor redirects;
+- federation with namespaces and qualified references;
+- a canonical serialisation with a \`sha256:\` content hash;
+- conformance levels 0–3."
+
+new specs/linkml.md --type Specification --title "LinkML" \
+  --description "The Linked Data Modeling Language, used for the OKF and AI-XF frontmatter schemas." \
+  --tag linkml --tag spec --resource https://linkml.io/linkml-model/latest/docs/ \
+  --body "# Use in akb
+
+\`schemas/okf.linkml.yaml\` and \`schemas/aixf.linkml.yaml\` are the single source of the
+frontmatter model. JSON Schema, SHACL shapes, OWL, Markdown docs and the RDF projection are
+generated from them."
+
+new specs/shacl.md --type Specification --title "SHACL" \
+  --description "The W3C Shapes Constraint Language, used to validate a bundle's RDF projection." \
+  --tag rdf --tag spec --resource https://www.w3.org/TR/shacl/ \
+  --body "# Use in akb
+
+\`okf shacl\` and \`okf validate --shacl\` load the projection and the shapes generated from LinkML
+into Grafeo, which implements SHACL Core. Results map back to concept IDs."
+
+new specs/sparql-1-1.md --type Specification --title "SPARQL 1.1" \
+  --description "The W3C query language for RDF, used by okf sparql over Oxigraph or Grafeo." \
+  --tag rdf --tag spec --resource https://www.w3.org/TR/sparql11-query/ \
+  --body "# Use in akb
+
+\`okf sparql <bundle> <query> [--engine oxigraph|grafeo]\` runs SELECT, ASK, CONSTRUCT and DESCRIBE
+queries. Common prefixes and the prefixes of registered ontologies are declared automatically."
+
+new specs/mcp.md --type Specification --title "Model Context Protocol" \
+  --description "The protocol agents use to call tools; okf mcp serves OKF, memory, RDF and ontology tools over stdio." \
+  --tag mcp --tag spec --resource https://modelcontextprotocol.io/specification \
+  --body "# Use in akb
+
+The server is built on the official Rust SDK (\`rmcp\`). Every item carries \`namespace\`, \`id\`
+and \`ref\` as AI-XF §9.8 recommends."
+
+new specs/sarif-2-1-0.md --type Specification --title "SARIF 2.1.0" \
+  --description "The OASIS Static Analysis Results Interchange Format, emitted by okf validate --format sarif." \
+  --tag ci --tag spec --resource https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html \
+  --body "# Use in akb
+
+Findings become SARIF results with rule IDs, levels and line regions, so GitHub code scanning
+shows them as pull-request annotations."
+
+# --- components (crates) ----------------------------------------------------
+new components/akb-okf.md --type "Software Component" --title "akb-okf" \
+  --description "Core OKF crate: YAML 1.2 reader, bundle discovery, link resolution, trust and freshness, validation rules, graph, search and index generation." \
+  --tag crate --tag wasm --resource "$REPO/tree/main/crates/okf" \
+  --link derived-from:okf-v0-3 --link derived-from:okf-v0-2 --link derived-from:sarif-2-1-0 \
+  --body "# Responsibilities
+
+- YAML 1.2 core schema with duplicate-key detection and an alias-expansion cap.
+- Concept discovery (OKF §3.2), reserved files, assets, symlink handling.
+- Link and path resolution (§6), trust tiers (§5.3), freshness (§5.5).
+- Stable rule IDs with per-spec-version severities; SARIF output.
+- Minimal-diff frontmatter editing and safe, atomic writes.
+
+Compiles for \`wasm32-unknown-unknown\` without the \`fs\` feature."
+
+new components/akb-aixf.md --type "Software Component" --title "akb-aixf" \
+  --description "AI-XF crate: ids, typed links, contradictions, lifecycle, federation resolution, canonical form and conformance levels." \
+  --tag crate --tag wasm --resource "$REPO/tree/main/crates/aixf" \
+  --link depends-on:akb-okf --link derived-from:ai-xf-v0-6-2 \
+  --body "# Responsibilities
+
+Implements AI-XF v0.6.2 on top of the OKF core. The canonical form matches the Python reference
+byte for byte on 115 vectors, and federation resolution matches all 29 E15 cases."
+
+new components/akb-linkml.md --type "Software Component" --title "akb-linkml" \
+  --description "LinkML crate: OKF and AI-XF schemas, schema views, instance validation and JSON Schema, SHACL, OWL and Markdown generators." \
+  --tag crate --tag wasm --resource "$REPO/tree/main/crates/linkml" \
+  --link depends-on:akb-okf --link derived-from:linkml \
+  --body "# Responsibilities
+
+Loads a subset of the LinkML metamodel, merges imports, computes induced slots, validates
+frontmatter and projects it to RDF consistently with the generated SHACL shapes."
+
+new components/akb-rdf.md --type "Software Component" --title "akb-rdf" \
+  --description "RDF crate: projects bundles to RDF and runs SPARQL (Oxigraph, Grafeo) and SHACL (Grafeo)." \
+  --tag crate --tag rdf --resource "$REPO/tree/main/crates/rdf" \
+  --link depends-on:akb-okf --link depends-on:akb-linkml --link derived-from:sparql-1-1 --link derived-from:shacl \
+  --body "# Responsibilities
+
+Concept IRIs, LinkML-driven frontmatter triples, derived facts (trust tier, status, staleness),
+graph edges under \`okf:linksTo\` and typed links under \`aixfrel:\`."
+
+new components/akb-ontology.md --type "Software Component" --title "akb-ontology" \
+  --description "Ontology crate: registry, built-in vocabularies, type mapping, coverage checks, suggestions, SKOS/OWL export and diffs." \
+  --tag crate --tag ontology --resource "$REPO/tree/main/crates/ontology" \
+  --link depends-on:akb-rdf --link depends-on:akb-linkml \
+  --body "# Responsibilities
+
+State lives in \`.okf/ontology.yaml\` and \`.okf/ontologies/\`. Built-ins: SKOS, DCTERMS, DCAT,
+PROV, a schema.org subset, and OKF/AI-XF generated from LinkML."
+
+new components/akb-memory.md --type "Software Component" --title "akb-memory" \
+  --description "Agent memory crate: remember, recall, verify, link, contradict, resolve and forget memories stored as OKF concepts." \
+  --tag crate --tag memory --resource "$REPO/tree/main/crates/memory" \
+  --link depends-on:akb-okf \
+  --body "# Responsibilities
+
+Memories carry provenance and typed links, conflicts stay open until resolved, and forgetting
+writes a tombstone. Harness snippets wire it into Claude Code, Codex, Cursor, Gemini CLI and pi."
+
+new components/akb-mcp.md --type "Software Component" --title "akb-mcp" \
+  --description "MCP crate: a transport-agnostic tool registry and an rmcp stdio adapter." \
+  --tag crate --tag mcp --resource "$REPO/tree/main/crates/mcp" \
+  --link depends-on:akb-okf --link depends-on:akb-aixf --link depends-on:akb-linkml \
+  --link depends-on:akb-rdf --link depends-on:akb-ontology --link depends-on:akb-memory --link derived-from:mcp \
+  --body "# Responsibilities
+
+34 tools across OKF, LinkML, AI-XF, RDF, ontology and memory, confined to the configured
+bundles by default."
+
+new components/akb-wasm.md --type "Software Component" --title "akb-wasm" \
+  --description "WebAssembly bindings for parsing, validation, graph, search, LinkML and AI-XF." \
+  --tag crate --tag wasm --resource "$REPO/tree/main/crates/wasm" \
+  --link depends-on:akb-okf --link depends-on:akb-aixf --link depends-on:akb-linkml \
+  --body "# Responsibilities
+
+Bundles are passed in as \`{path: text}\` objects; the current time comes from \`Date.now()\`.
+\`scripts/wasm-test.sh\` builds the package and runs a Node smoke test."
+
+new components/akb-cli.md --type "Software Component" --title "akb-cli" \
+  --description "The crate that builds the okf binary." \
+  --tag crate --tag cli --resource "$REPO/tree/main/crates/cli" \
+  --link depends-on:akb-okf --link depends-on:akb-aixf --link depends-on:akb-linkml \
+  --link depends-on:akb-rdf --link depends-on:akb-ontology --link depends-on:akb-memory --link depends-on:akb-mcp \
+  --body "# Responsibilities
+
+Command definitions (clap), JSON envelopes and exit codes, and \`okf schema\`, which is generated
+from the command definitions."
+
+# --- applications -----------------------------------------------------------
+new applications/okf-cli.md --type Application --title "okf command line" \
+  --description "The agentic-first okf CLI: JSON on stdout, error envelopes, stable exit codes and machine-readable self-description." \
+  --tag cli --resource "$REPO" \
+  --link part-of:akb-cli --link derived-from:okf-v0-2 \
+  --body "# Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | validation error or promoted warning |
+| 2 | filesystem or I/O error |
+| 3 | internal error |
+| 4 | usage error |
+
+# Discovery
+
+\`okf schema\` lists every command, flag, argument, output format and file side effect;
+\`okf schema rules\` lists every rule ID with its severities."
+
+new applications/okf-mcp-server.md --type Application --title "okf MCP server" \
+  --description "okf mcp: serves OKF, memory, LinkML, AI-XF, SPARQL/SHACL and ontology tools to agents over stdio." \
+  --tag mcp \
+  --link part-of:akb-mcp --link derived-from:mcp \
+  --body "# Safety defaults
+
+- Tool arguments are confined to \`--bundle\`/\`--memory\` unless \`--unrestricted\`.
+- Tool calls cannot record \`human:\` actors unless \`--allow-human-actor\`.
+- Write tools ignore caller-supplied timestamps.
+- \`--read-only\` hides every tool that writes."
+
+# --- datasets ---------------------------------------------------------------
+new datasets/upstream-reference-bundles.md --type Dataset --title "Upstream OKF reference bundles" \
+  --description "The four reference bundles from the OKF project (acme_retail, crypto_bitcoin, ga4, stackoverflow), vendored under testdata/upstream." \
+  --tag testdata --tag okf --resource "$REPO/tree/main/testdata/upstream" \
+  --source https://github.com/open-knowledge-format/open-knowledge-format/tree/main/bundles \
+  --link references:okf-v0-3 \
+  --body "# Use
+
+Every bundle validates with zero errors and conforms to the generated SHACL shapes. Licensed
+Apache-2.0."
+
+new datasets/okfcli-testdata.md --type Dataset --title "okfcli test data" \
+  --description "The valid test bundle from the okfcli Go reference CLI, vendored under testdata/okfcli-valid." \
+  --tag testdata --tag okf --resource "$REPO/tree/main/testdata/okfcli-valid" \
+  --source https://github.com/okfcli/okf/tree/main/testdata \
+  --link references:okf-v0-2 \
+  --body "# Use
+
+Checks parity with the okfcli reference. Licensed Apache-2.0."
+
+new datasets/aixf-fixtures.md --type Dataset --title "AI-XF examples and fixtures" \
+  --description "The AI-XF worked example (Level 3) and federation fixtures, vendored under testdata/aixf-examples and testdata/aixf-federation." \
+  --tag testdata --tag ai-xf --resource "$REPO/tree/main/testdata/aixf-examples" \
+  --source https://github.com/DavidROliverBA/ai-xf-format \
+  --link references:ai-xf-v0-6-2 \
+  --body "# Use
+
+Conformance-level, federation-resolution and canonical-form tests. Licensed MIT."
+
+# --- glossary ---------------------------------------------------------------
+new concepts/concept.md --type Term --title "Concept" \
+  --description "One unit of knowledge in a bundle: a markdown file whose frontmatter has a non-empty type." \
+  --tag glossary --link describes:okf-v0-3 \
+  --body "# Definition
+
+A concept's ID is its path without \`.md\`. In AI-XF it also has a stable \`id\` that survives
+moves."
+
+new concepts/trust-tier.md --type Term --title "Trust tier" \
+  --description "A derived level — unverified, machine-confirmed or human-reviewed — computed from current verification events." \
+  --tag glossary --tag trust --link describes:okf-v0-3 \
+  --body "# Definition
+
+A verification is current when its \`at\` is at or after \`generated.at\`. Only a \`human:<id>\`
+actor gives human-reviewed, so any later edit drops the tier until a person re-verifies."
+
+new concepts/attested-computation.md --type Term --title "Attested Computation" \
+  --description "A concept carrying a sanctioned way to compute a value, so a consumer can confirm a value was produced by running it." \
+  --tag glossary --link describes:okf-v0-3 \
+  --body "# Definition
+
+The contract is \`runtime\`, \`parameters\`, the computation (inline fenced block or a file),
+\`executor\` and \`attester\`. Without a runtime and an attester nothing can be shown as attested."
+
+new concepts/typed-link.md --type Term --title "Typed link" \
+  --description "An AI-XF links entry with a rel and a target, mirrored by a plain markdown body link." \
+  --tag glossary --tag ai-xf --link describes:ai-xf-v0-6-2 \
+  --body "# Definition
+
+Core rels have defined inverses (\`depends-on\`/\`depended-on-by\`, \`supports\`/\`supported-by\`, …);
+consumers synthesize inverse edges. Unknown rels read as \`relates-to\`."
+
+new concepts/tombstone.md --type Term --title "Tombstone" \
+  --description "A retired concept kept as status deprecated with a pointer to its successor, instead of being deleted." \
+  --tag glossary --tag lifecycle --link describes:ai-xf-v0-6-2 \
+  --body "# Definition
+
+A tombstone keeps links and stored references resolving, and records how the concept was
+replaced: \`superseded-by\` or \`merged-into\`."
+
+new concepts/federation.md --type Term --title "Federation" \
+  --description "Several AI-XF bundles consumed together, each with a namespace, resolving references in one defined order." \
+  --tag glossary --tag ai-xf --link describes:ai-xf-v0-6-2 \
+  --body "# Definition
+
+An unqualified id resolves in the containing bundle first; resolving it in another bundle always
+warns. \`namespace/id\` and \`ai-xf://namespace/id\` name a bundle explicitly."
+
+new concepts/knowledge-bundle.md --type Term --title "Knowledge bundle" \
+  --description "A self-contained directory of OKF concepts, reserved files and assets: the unit of distribution." \
+  --tag glossary --link describes:okf-v0-3 --link relates-to:concept \
+  --body "# Definition
+
+A bundle-root \`index.md\` may declare \`okf_version\`, \`title\`, \`description\` and \`license\`.
+This bundle also records its release version as \`x-akb-version\`."
+
+# --- design decisions -------------------------------------------------------
+new decisions/v03-conformance-severities.md --type "Design Decision" \
+  --title "Only conformance failures are errors under OKF v0.3" \
+  --description "Under v0.3 akb reports guidance departures as warnings; only unparseable frontmatter and reserved-file structure fail validation." \
+  --tag decision --tag validation \
+  --link derived-from:okf-v0-3 --link relates-to:akb-okf \
+  --body "# Decision
+
+Rule severities depend on the spec generation the bundle declares. Under v0.2 the okfcli
+severities apply; under v0.3 only conformance failures (§11.1) are errors.
+
+# Why
+
+OKF v0.3 §11.2 says consumers keep values outside a vocabulary and that the bundle stays
+conformant. \`--promote <rule-id>\` turns any warning into a CI failure when a team wants one."
+
+new decisions/linkml-single-source.md --type "Design Decision" \
+  --title "LinkML is the single source of the frontmatter model" \
+  --description "JSON Schema, SHACL shapes, OWL, docs and the RDF projection are all generated from the LinkML schemas." \
+  --tag decision --tag linkml \
+  --link relates-to:akb-linkml --link supports:linkml \
+  --body "# Decision
+
+Hand-written shapes and projections drift. Generating both from one schema keeps SHACL results
+consistent with the projected data; every upstream bundle conforms."
+
+new decisions/memory-never-deletes.md --type "Design Decision" \
+  --title "Memories are retired as tombstones, never deleted" \
+  --description "akb memory forget marks a memory deprecated with a successor and logs it; no file is ever removed." \
+  --tag decision --tag memory \
+  --link relates-to:akb-memory --link supports:tombstone \
+  --body "# Decision
+
+Deleting a memory makes it indistinguishable from one never written, and links to it look like
+unwritten knowledge. A tombstone says what replaced it (AI-XF §6.6)."
+
+new decisions/no-agent-human-verification.md --type "Design Decision" \
+  --title "MCP tool calls cannot record human actors" \
+  --description "By default the MCP server rejects human: actors in tool calls, so an agent cannot mark its own work human-reviewed." \
+  --tag decision --tag trust \
+  --link relates-to:okf-mcp-server --link supports:trust-tier \
+  --body "# Decision
+
+Only a person should produce a \`human:\` verification. People verify with
+\`okf memory verify --by human:<id>\`; servers that need otherwise start with \`--allow-human-actor\`."
+
+new decisions/wasm-core-no-io.md --type "Design Decision" \
+  --title "Core crates do no I/O so they compile to WASM" \
+  --description "akb-okf, akb-aixf and akb-linkml keep filesystem access behind a feature and take the current time as a parameter." \
+  --tag decision --tag wasm \
+  --link relates-to:akb-okf --link relates-to:akb-wasm \
+  --body "# Decision
+
+\`std::time::SystemTime::now\` panics on \`wasm32-unknown-unknown\`, so every API takes an
+\`Instant\`. Bundles can be built from in-memory files with \`Bundle::from_files\`."
+
+# --- playbooks --------------------------------------------------------------
+new playbooks/validate-in-ci.md --type Playbook --title "Validate a bundle in CI" \
+  --description "Fail pull requests on OKF errors and upload findings to GitHub code scanning." \
+  --tag ci --tag validation \
+  --link references:okf-cli --link references:sarif-2-1-0 \
+  --body '# Trigger
+
+A pull request changes files under a bundle.
+
+# Steps
+
+1. Run `okf validate <bundle>`; exit code 1 fails the job.
+2. Add `--promote <rule-id>` for warnings that should also fail.
+3. For annotations: `okf validate <bundle> --format sarif --exit-zero > okf.sarif` and upload it
+   with `github/codeql-action/upload-sarif`.'
+
+new playbooks/connect-agent-memory.md --type Playbook --title "Connect agent memory to a harness" \
+  --description "Give Claude Code, Codex, Cursor, Gemini CLI or pi a persistent OKF memory over MCP." \
+  --tag memory --tag mcp \
+  --link references:akb-memory --link references:okf-mcp-server \
+  --body '# Steps
+
+1. `okf memory init ./memory --namespace team`
+2. `okf memory install ./memory --harness claude-code` prints the MCP entry, a session-start
+   hook (`okf memory context ./memory --raw`) and agent instructions.
+3. Add the snippets to the files it names; nothing is written for you.
+4. People review memories with `okf memory verify ./memory <id> --by human:<id>`.'
+
+new playbooks/map-types-to-ontology.md --type Playbook --title "Map concept types to an ontology" \
+  --description "Register vocabularies, map every concept type to a class and check coverage." \
+  --tag ontology \
+  --link references:akb-ontology \
+  --body '# Steps
+
+1. `okf ontology import <bundle> schema` (also: skos, dcterms, dcat, prov, okf, aixf, or a file).
+2. `okf ontology suggest <bundle>` proposes classes for unmapped types.
+3. `okf ontology map <bundle> "<Type>" <prefix:Class>`
+4. `okf ontology check <bundle>` reports coverage; mapped classes appear as `rdf:type` in SPARQL.
+5. `okf ontology export <bundle> --format owl` writes the bundle taxonomy as OWL.'
+
+new playbooks/rebuild-this-bundle.md --type Playbook --title "Rebuild this knowledge bundle" \
+  --description "Regenerate knowledge/ from scripts/build-knowledge.sh and confirm it reaches AI-XF Level 3 with full ontology coverage." \
+  --tag maintenance \
+  --link references:okf-cli --link references:knowledge-bundle \
+  --body '# Steps
+
+1. `rm -rf knowledge && scripts/build-knowledge.sh`
+2. `okf validate knowledge --aixf --linkml aixf --shacl`
+3. `okf aixf level knowledge` reports level 3.
+4. `okf ontology check knowledge` reports 100% coverage.'
+
+# --- attested computation ---------------------------------------------------
+# The attester is an asset (OKF §3.2): deterministic code, no LLM (§10.2).
+cat > "$K/computations/attest-count.sh" <<'SH'
+#!/usr/bin/env sh
+# Attester for computations/concepts-by-type.md: re-run the sanctioned query bound to the
+# claimed type and compare with the receipt's result. Prints {"ok": bool, "reason": ...}.
+set -eu
+bundle=$1 type=$2 claimed=$3
+q="SELECT (COUNT(?c) AS ?n) WHERE { ?c okf:conceptType ?t . FILTER(?t = \"$type\") }"
+n=$(okf sparql "$bundle" "$q" | sed -n 's/.*"value": "\([0-9]*\)".*/\1/p' | head -n1)
+if [ "$n" = "$claimed" ]; then echo '{"ok": true}'; else echo "{\"ok\": false, \"reason\": \"expected $n, receipt says $claimed\"}"; fi
+SH
+chmod +x "$K/computations/attest-count.sh"
+
+new playbooks/run-attested-computation.md --type Playbook --title "Run an attested computation" \
+  --description "Execute a sanctioned SPARQL computation with declared parameters and return a receipt for its attester." \
+  --tag computation --tag rdf \
+  --link references:okf-cli --link references:attested-computation \
+  --body '# Steps
+
+1. Read the contract with `okf show knowledge <computation-id>`; note `runtime` and `parameters`.
+2. Bind only the declared parameters into the computation; never edit the query.
+3. Run it with `okf sparql knowledge "<bound query>"`.
+4. Return the receipt fields named by `executor.receipt`: the bound `query` and the `result`.
+5. Run the attester on the receipt and show the verdict next to the value.'
+
+new computations/concepts-by-type.md --type "Attested Computation" --title "Concepts by type" \
+  --description "Counts the concepts of a given type in this bundle with SPARQL over its RDF projection." \
+  --tag computation --tag rdf \
+  --set runtime=sparql \
+  --set 'parameters=[{name: type, type: string, required: true}]' \
+  --set 'executor={resource: /playbooks/run-attested-computation.md, receipt: [query, result]}' \
+  --set 'attester={resource: /computations/attest-count.sh}' \
+  --link derived-from:sparql-1-1 --link references:run-attested-computation \
+  --body '# Computation
+
+```sparql
+SELECT (COUNT(?c) AS ?n) WHERE { ?c okf:conceptType ?type . FILTER(?type = $type) }
+```
+
+# Use
+
+Bind `$type` to a declared parameter value only, run it with `okf sparql`, and check the receipt
+with the attester, which re-runs the bound query and compares counts.'
+
+# --- full ontology ----------------------------------------------------------
+for o in skos dcterms dcat prov schema okf aixf; do q ontology import "$K" "$o"; done
+q ontology map "$K" "Organization" schema:Organization
+q ontology map "$K" "Specification" dcterms:Standard
+q ontology map "$K" "Software Component" schema:SoftwareSourceCode
+q ontology map "$K" "Application" schema:SoftwareApplication
+q ontology map "$K" "Dataset" dcat:Dataset
+q ontology map "$K" "Term" skos:Concept
+q ontology map "$K" "Design Decision" schema:Claim
+q ontology map "$K" "Playbook" schema:HowTo
+q ontology map "$K" "Attested Computation" okf:AttestedComputation
+
+mkdir -p "$K/ontology"
+"$OKF" ontology export "$K" --format owl > "$K/ontology/akb-types.owl.ttl"
+"$OKF" ontology export "$K" --format skos > "$K/ontology/akb-taxonomy.skos.ttl"
+"$OKF" linkml schema aixf --format owl > "$K/ontology/aixf-frontmatter.owl.ttl"
+"$OKF" linkml schema aixf --format shacl > "$K/ontology/aixf-frontmatter.shacl.ttl"
+
+# --- vocabularies, navigation, conformance claim ------------------------------
+q aixf vocab "$K" --write
+q index "$K"
+"$OKF" aixf level "$K" --write-manifest

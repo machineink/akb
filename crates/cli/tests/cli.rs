@@ -490,3 +490,118 @@ fn mcp_security_guards() {
     drop(stdin);
     let _ = child.wait();
 }
+
+#[test]
+fn new_vocab_version_and_level_claim() {
+    let d = tempfile::tempdir().unwrap();
+    let k = d.path().join("k").display().to_string();
+    let (code, _, _) = okf(&[
+        "init",
+        &k,
+        "--aixf",
+        "k",
+        "--log",
+        "--bundle-version",
+        "0.1.0",
+    ]);
+    assert_eq!(code, 0);
+    assert!(
+        std::fs::read_to_string(d.path().join("k/index.md"))
+            .unwrap()
+            .contains("x-akb-version: \"0.1.0\"")
+    );
+    let (code, v, _) = okf(&["init", &format!("{k}2"), "--bundle-version", "one"]);
+    assert_eq!((code, v["error"]["kind"].as_str()), (4, Some("usage")));
+    let (code, v, _) = okf(&[
+        "new",
+        &k,
+        "specs/a.md",
+        "--type",
+        "Specification",
+        "--title",
+        "A",
+        "--description",
+        "d",
+        "--tag",
+        "x",
+        "--body",
+        "Spec A.",
+    ]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["id"], "a");
+    assert_eq!(v["findings"].as_array().unwrap().len(), 0, "{v}");
+    let (code, v, _) = okf(&[
+        "new",
+        &k,
+        "specs/b.md",
+        "--type",
+        "Specification",
+        "--title",
+        "B",
+        "--description",
+        "d",
+        "--tag",
+        "x",
+        "--link",
+        "references:a",
+        "--set",
+        "x-k-owner=team:docs",
+        "--body",
+        "Spec B.",
+    ]);
+    assert_eq!(code, 0, "{v}");
+    let b = std::fs::read_to_string(d.path().join("k/specs/b.md")).unwrap();
+    assert!(
+        b.contains("- references: [A](a.md)") && b.contains("x-k-owner: team:docs"),
+        "{b}"
+    );
+    assert!(
+        std::fs::read_to_string(d.path().join("k/log.md"))
+            .unwrap()
+            .contains("**Creation**: [B](specs/b.md)")
+    );
+    let (code, _, _) = okf(&["new", &k, "specs/a.md", "--type", "Specification"]);
+    assert_eq!(code, 1, "refuses to overwrite");
+    let (code, _, _) = okf(&[
+        "new",
+        &k,
+        "specs/c.md",
+        "--type",
+        "Specification",
+        "--link",
+        "references:nope",
+    ]);
+    assert_eq!(code, 1, "link target must exist");
+    let (code, _, _) = okf(&["new", &k, "../escape.md", "--type", "X"]);
+    assert_eq!(code, 4);
+    let (code, _, _) = okf(&["aixf", "vocab", &k, "--write"]);
+    assert_eq!(code, 0);
+    let (_, v, _) = okf(&["aixf", "level", &k, "--write-manifest"]);
+    assert_eq!(v["report"]["level"], 3, "{v}");
+    assert!(
+        std::fs::read_to_string(d.path().join("k/manifest.ai-xf.yaml"))
+            .unwrap()
+            .contains("conformance: 3")
+    );
+}
+
+#[test]
+fn knowledge_bundle_is_valid_level_3_with_full_ontology() {
+    let k = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../knowledge")
+        .display()
+        .to_string();
+    let (code, v, _) = okf(&["validate", &k, "--aixf", "--linkml", "aixf", "--shacl"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(
+        (v["errors"].as_u64(), v["warnings"].as_u64()),
+        (Some(0), Some(0)),
+        "{v}"
+    );
+    let (_, v, _) = okf(&["aixf", "level", &k]);
+    assert_eq!(v["report"]["level"], 3);
+    let (_, v, _) = okf(&["ontology", "check", &k]);
+    assert_eq!(v["coverage"]["coverage_pct"], 100.0);
+    let (_, v, _) = okf(&["show", &k, "computations/concepts-by-type"]);
+    assert_eq!(v["concept"]["attestable"], true);
+}

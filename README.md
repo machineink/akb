@@ -39,6 +39,40 @@ okf graph ./kb --format mermaid
 okf schema                                # machine-readable CLI surface
 ```
 
+## The `knowledge/` bundle
+
+`knowledge/` is a knowledge bundle about akb itself. It is built entirely with the `okf` CLI by `scripts/build-knowledge.sh`, and the build is reproducible byte for byte.
+
+- **Contents:** 41 concepts covering:
+  - specifications (OKF v0.3/v0.2, AI-XF, LinkML, SHACL, SPARQL, MCP, SARIF);
+  - the nine crates;
+  - the CLI and the MCP server;
+  - test datasets;
+  - glossary terms;
+  - design decisions, phrased as claims;
+  - playbooks;
+  - one Attested Computation, with a SPARQL runtime and a shell attester.
+- **Full ontology:**
+  - SKOS, DCTERMS, DCAT, PROV, schema.org, OKF and AI-XF are all registered.
+  - Every concept type is mapped to a class, so coverage is 100%.
+  - The bundle's own taxonomy is exported to `knowledge/ontology/` as OWL and SKOS, alongside the AI-XF frontmatter OWL and SHACL.
+- **AI-XF Level 3:** stable ids, typed links with body mirrors, provenance, a namespace (`akb`), and generated vocabularies in `vocab/`.
+- **Version:** `x-akb-version: "0.1.0"` in the root `index.md` and the manifest.
+- **Zero findings:** `okf validate knowledge --aixf --linkml aixf --shacl` reports 0 errors and 0 warnings. CI checks this, and checks that a rebuild is identical.
+
+```bash
+okf search knowledge -q "trust tier"
+okf sparql knowledge 'SELECT ?crate ?spec WHERE { ?crate a schema:SoftwareSourceCode ; aixfrel:derived-from ?spec }'
+okf graph knowledge --typed --format mermaid
+```
+
+Authoring commands used by the build:
+
+- `okf new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set key=<yaml> --body]` writes a concept in AI-XF canonical form, mirrors typed links in the body, logs a `Creation` entry and reports findings.
+- `okf init --bundle-version X.Y.Z` records the bundle's release version.
+- `okf aixf vocab --write` generates the type and rel vocabularies from the bundle and its ontology mappings.
+- `okf aixf level --write-manifest` records the achieved conformance level.
+
 ## Agentic-first CLI
 
 These conventions come from okfcli:
@@ -61,12 +95,13 @@ These conventions come from okfcli:
 | `okf schema [command\|concept\|rules]` | Machine-readable CLI metadata, authoring fields, rule catalog |
 | `okf describe <bundle>` | Counts by type, tag, status and trust tier, plus bundle metadata |
 | `okf template [--type T]` | Draft concept returned in JSON; writes nothing |
-| `okf init <bundle> [--title --description --license --dir --log --aixf NS]` | New bundle with `okf_version: "0.3"` |
+| `okf init <bundle> [--title --description --license --dir --log --aixf NS --bundle-version X.Y.Z]` | New bundle with `okf_version: "0.3"` |
+| `okf new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set k=v --body]` | New concept in AI-XF canonical form, validated |
 | `okf validate <bundle> [--strict-citations] [--promote ID]… [--format json\|sarif] [--exit-zero] [--okf-version 0.2\|0.3] [--aixf] [--linkml SCHEMA] [--shacl [SHAPES]]` | Spec validation |
 | `okf lint <bundle> …` | Warnings only |
 | `okf index <bundle> [--dry-run]` | Generate index.md files (§8); root frontmatter is kept byte for byte |
 | `okf list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph |
-| `okf aixf level\|validate\|canon\|hash\|resolve\|federation\|contradictions\|stats` | AI-XF |
+| `okf aixf level\|validate\|canon\|hash\|resolve\|federation\|contradictions\|vocab\|stats` | AI-XF |
 | `okf linkml schema\|classes\|validate` | LinkML schemas, generators, validation |
 | `okf rdf export`, `okf sparql`, `okf shacl` | RDF, SPARQL (`--engine oxigraph\|grafeo`), SHACL |
 | `okf ontology list\|import\|remove\|show\|terms\|map\|unmap\|suggest\|check\|export\|diff` | Ontology management |

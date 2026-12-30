@@ -144,7 +144,22 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
     use serde_json::json;
     let out = crate::out::json;
     match c {
-        AixfCmd::Level { bundle } => {
+        AixfCmd::Level {
+            bundle,
+            write_manifest,
+        } => {
+            let ab = load_aixf(&bundle)?;
+            if write_manifest {
+                let level = conformance::conformance_level(&ab)
+                    .level
+                    .ok_or_else(|| OkfError::validation("the bundle is not even Level 0"))?;
+                let m = akb_okf::fs::read_file(&ab.okf.root, akb_aixf::MANIFEST_FILE)
+                    .map_err(|e| OkfError::io(e.to_string()))?;
+                let m = akb_okf::edit::set_in_front(&m, "conformance", &json!(level))
+                    .map_err(|e| OkfError::validation(e.to_string()))?;
+                akb_okf::fs::write_file(&ab.okf.root, akb_aixf::MANIFEST_FILE, &m)
+                    .map_err(|e| OkfError::io(e.to_string()))?;
+            }
             let ab = load_aixf(&bundle)?;
             out(
                 &json!({"command": "aixf level", "bundle": ab.okf.root, "namespace": ab.namespace, "report": conformance::conformance_level(&ab)}),
@@ -255,6 +270,7 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
                 &json!({"command": "aixf contradictions", "contradictions": list, "count": list.len()}),
             )
         }
+        AixfCmd::Vocab { bundle, write } => aixf_vocab(&bundle, write),
         AixfCmd::Stats { bundle } => {
             let ab = load_aixf(&bundle)?;
             out(&json!({"command": "aixf stats", "stats": stats::stats(&ab, now)}))
@@ -383,7 +399,7 @@ pub fn shacl(a: ShaclArgs, now: Instant) -> CmdResult {
     Ok(if failed && !a.exit_zero { 1 } else { 0 })
 }
 
-pub fn ontology(c: OntologyCmd) -> CmdResult {
+pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
     use akb_ontology::OntologyManager;
     use serde_json::json;
     let out = crate::out::json;
@@ -400,7 +416,7 @@ pub fn ontology(c: OntologyCmd) -> CmdResult {
         } => {
             let mut m = open(&bundle)?;
             let s = m
-                .import(&source, prefix.as_deref(), iri.as_deref())
+                .import_at(&source, prefix.as_deref(), iri.as_deref(), now)
                 .map_err(rdf_err)?;
             out(&json!({"command": "ontology import", "ontology": s}))
         }
@@ -663,4 +679,350 @@ pub fn mcp(a: McpArgs) -> CmdResult {
     rt.block_on(akb_mcp::serve_stdio(tb))
         .map_err(|e| OkfError::internal(format!("mcp server: {e}")))?;
     Ok(0)
+}
+
+/// Arguments of `okf new`.
+pub struct NewArgs {
+    pub bundle: String,
+    pub path: String,
+    pub type_name: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub tags: Vec<String>,
+    pub id: Option<String>,
+    pub status: Option<String>,
+    pub resource: Option<String>,
+    pub sources: Vec<String>,
+    pub links: Vec<String>,
+    pub set: Vec<String>,
+    pub body: Option<String>,
+    pub by: String,
+    pub force: bool,
+}
+
+/// Body of a type's template (`okf template`), without the frontmatter.
+fn template_body(type_name: &str) -> Result<String, OkfError> {
+    let md = akb_okf::authoring::template(type_name).map_err(|e| OkfError::usage(e.to_string()))?;
+    Ok(match akb_okf::bundle::split_frontmatter(&md) {
+        akb_okf::bundle::Split::Parts { body, .. } => body,
+        _ => String::new(),
+    })
+}
+
+/// `okf new`: create a concept in canonical AI-XF form and report findings for it.
+pub fn new_concept(a: NewArgs, now: Instant) -> CmdResult {
+    use serde_json::{Map, json};
+    let path = a
+        .path
+        .trim_start_matches("./")
+        .trim_start_matches('/')
+        .to_string();
+    if !path.ends_with(".md") {
+        return Err(OkfError::usage(format!(
+            "{path}: a concept path ends in .md"
+        )));
+    }
+    let name = path.rsplit('/').next().unwrap_or(&path).to_lowercase();
+    if akb_okf::bundle::RESERVED.contains(&name.as_str()) {
+        return Err(OkfError::usage(format!("{name} is reserved (OKF §3.1)")));
+    }
+    if akb_okf::model::ActorKind::of(&a.by) == akb_okf::model::ActorKind::Unknown {
+        return Err(OkfError::usage(format!(
+            "--by {:?}: use <producer>/<version> or <scheme>:<id> (OKF §7)",
+            a.by
+        )));
+    }
+    let root = std::path::Path::new(&a.bundle);
+    let target = akb_okf::fs::safe_path(root, &path).map_err(|e| OkfError::usage(e.to_string()))?;
+    let existed = target.exists();
+    if existed && !a.force {
+        return Err(OkfError::validation(format!(
+            "{path} exists; pass --force to replace it"
+        )));
+    }
+    let b = crate::core::load(&a.bundle)?;
+    let ab = aixf_bundle(&b);
+    let stem = path
+        .rsplit('/')
+        .next()
+        .unwrap_or(&path)
+        .trim_end_matches(".md")
+        .to_string();
+    let id =
+        a.id.clone()
+            .or_else(|| ab.manifest.is_some().then(|| akb_memory::slugify(&stem)));
+    if let Some(i) = &id
+        && ab.concept_by_ref(i).is_some_and(|h| h.concept.path != path)
+    {
+        return Err(OkfError::validation(format!(
+            "id {i} is already used in this bundle (AI-XF §5.2)"
+        )));
+    }
+    let title = a
+        .title
+        .clone()
+        .unwrap_or_else(|| stem.replace(['-', '_'], " "));
+
+    let mut fm = Map::new();
+    fm.insert("type".into(), json!(a.type_name.trim()));
+    if let Some(i) = &id {
+        fm.insert("id".into(), json!(i));
+    }
+    fm.insert("title".into(), json!(title));
+    if let Some(d) = &a.description {
+        fm.insert("description".into(), json!(d));
+    }
+    if let Some(r) = &a.resource {
+        fm.insert("resource".into(), json!(r));
+    }
+    if !a.tags.is_empty() {
+        fm.insert("tags".into(), json!(a.tags));
+    }
+    fm.insert(
+        "generated".into(),
+        json!({"by": a.by, "at": now.to_rfc3339()}),
+    );
+    if let Some(s) = &a.status {
+        fm.insert("status".into(), json!(s));
+    }
+    if !a.sources.is_empty() {
+        let srcs: Vec<Value> = a
+            .sources
+            .iter()
+            .enumerate()
+            .map(|(i, s)| json!({"id": format!("s{}", i + 1), "resource": s}))
+            .collect();
+        fm.insert("sources".into(), Value::Array(srcs));
+    }
+
+    for kv in &a.set {
+        let (k, v) = kv
+            .split_once('=')
+            .map(|(k, v)| (k.trim(), v))
+            .filter(|(k, _)| !k.is_empty())
+            .ok_or_else(|| OkfError::usage(format!("--set {kv:?}: expected key=<YAML value>")))?;
+        if matches!(k, "type" | "id" | "generated" | "links") {
+            return Err(OkfError::usage(format!(
+                "--set {k}: use the dedicated flag"
+            )));
+        }
+        let value = akb_okf::yaml::parse_value(v)
+            .map_err(|e| OkfError::usage(format!("--set {k}: {e}")))?;
+        fm.insert(k.to_string(), value);
+    }
+    let mut body = match a.body {
+        Some(b) if b == "-" => {
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)
+                .map_err(|e| OkfError::io(e.to_string()))?;
+            s
+        }
+        Some(b) => b,
+        None => template_body(&a.type_name)?,
+    }
+    .trim()
+    .to_string();
+    if !a.sources.is_empty() {
+        let cites: String = (1..=a.sources.len()).map(|i| format!("[^s{i}]")).collect();
+        body.push_str(&format!(" {cites}\n\n"));
+        for (i, s) in a.sources.iter().enumerate() {
+            body.push_str(&format!("[^s{}]: {s}\n", i + 1));
+        }
+    }
+    let mut links = vec![];
+    let mut mirrors = vec![];
+    for l in &a.links {
+        let (rel, to) = l
+            .split_once(':')
+            .map(|(r, t)| (r.trim(), t.trim()))
+            .filter(|(r, t)| !r.is_empty() && !t.is_empty())
+            .ok_or_else(|| OkfError::usage(format!("--link {l:?}: expected rel:target-id")))?;
+        if !rel.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+            return Err(OkfError::usage(format!(
+                "--link {l:?}: rel must be lowercase kebab-case"
+            )));
+        }
+        let hit = ab
+            .concept_by_ref(to)
+            .map(|h| h.concept)
+            .or_else(|| b.get(to))
+            .ok_or_else(|| {
+                OkfError::validation(format!(
+                    "--link {l:?}: no concept {to} in the bundle (create it first)"
+                ))
+            })?;
+        let to_id = akb_aixf::identity::identity(hit);
+        let mut e = Map::new();
+        e.insert("rel".into(), json!(rel));
+        e.insert("to".into(), json!(to_id));
+        e.insert("by".into(), json!(a.by));
+        e.insert("at".into(), json!(now.to_rfc3339()));
+        if rel == "contradicts" {
+            e.insert("state".into(), json!("open"));
+        }
+        links.push(Value::Object(e));
+        mirrors.push(format!(
+            "- {rel}: [{}]({})",
+            hit.display_title().replace(['[', ']'], ""),
+            akb_memory::relative_path(&path, &hit.path)
+        ));
+    }
+    if !links.is_empty() {
+        fm.insert("links".into(), Value::Array(links));
+        let (prose, related) = akb_memory::split_related(&body);
+        let related = match related {
+            Some(r) => format!("{}\n{}\n", r.trim_end(), mirrors.join("\n")),
+            None => format!("## Related\n\n{}\n", mirrors.join("\n")),
+        };
+        body = format!("{}\n\n{related}", prose.trim_end());
+    }
+    let text = akb_aixf::canonical::canonicalize(&fm, &body);
+    akb_okf::fs::write_file(&a.bundle, &path, &text).map_err(|e| OkfError::io(e.to_string()))?;
+    // AI-XF §10.2: one log entry per concept affected, read-then-add.
+    if let Ok(log) = akb_okf::fs::read_file(&a.bundle, "log.md") {
+        let word = if existed { "Update" } else { "Creation" };
+        let entry = format!(
+            "[{}]({path}) by {}",
+            title.replace(['[', ']', '\n'], " "),
+            a.by
+        );
+        let updated = akb_memory::append_log(&log, &now.to_date_string(), word, &entry);
+        akb_okf::fs::write_file(&a.bundle, "log.md", &updated)
+            .map_err(|e| OkfError::io(e.to_string()))?;
+    }
+
+    register_extension_rules();
+    let b = crate::core::load(&a.bundle)?;
+    let opts = validate::Options::at(now);
+    let mut r = validate::validate(&b, opts);
+    if ab.manifest.is_some() {
+        r.extend(akb_aixf::validate::validate(&aixf_bundle(&b), opts));
+    }
+    let findings: Vec<_> = r.findings.into_iter().filter(|f| f.path == path).collect();
+    crate::out::json(
+        &json!({"command": "new", "bundle": b.root, "path": path, "id": id, "hash": akb_aixf::canonical::content_hash(&fm, &body), "findings": findings}),
+    )
+}
+
+/// One-line definitions of the AI-XF core and registered rels (§6.2).
+fn rel_definition(rel: &str) -> &'static str {
+    match rel {
+        "relates-to" => "Generic association (symmetric).",
+        "part-of" => "Composition or containment: the source is part of the target.",
+        "has-part" => "The source contains the target.",
+        "depends-on" => "The source requires the target to function.",
+        "depended-on-by" => "The target requires the source.",
+        "references" => "The source cites or points at the target.",
+        "referenced-by" => "The target cites the source.",
+        "derived-from" => "The source was produced from the target.",
+        "source-of" => "The target was produced from the source.",
+        "supersedes" => "The source replaces the target (the target is deprecated).",
+        "superseded-by" => "The source is replaced by the target.",
+        "contradicts" => "Known conflict (symmetric), with an open/resolved lifecycle.",
+        "supports" => "The source is evidence for the target.",
+        "supported-by" => "The target is evidence for the source.",
+        "merged-into" => "The source was absorbed by the target and is a tombstone.",
+        "merged-from" => "The target was absorbed by the source.",
+        "split-from" => "The source was carved out of the target.",
+        "split-into" => "The target was carved out of the source.",
+        "imported" => {
+            "The source is a copy of the target in another bundle; trust is not inherited."
+        }
+        "exported-to" => "The target is a copy of the source in another bundle.",
+        "authored-by" => "Attribution to a person or agent concept.",
+        "author-of" => "The source authored the target.",
+        "describes" => "The source explains or documents the target.",
+        "described-by" => "The target explains or documents the source.",
+        "implements" => "The source realises the specification or design named by the target.",
+        "implemented-by" => "The target realises the source.",
+        _ => "Custom relationship used in this bundle.",
+    }
+}
+
+/// `okf aixf vocab`.
+pub fn aixf_vocab(bundle: &str, write: bool) -> CmdResult {
+    use serde_json::json;
+    use std::collections::BTreeMap;
+    let b = crate::core::load(bundle)?;
+    let ab = aixf_bundle(&b);
+    let mgr = akb_ontology::OntologyManager::open(&b.root).ok();
+    let mut types: BTreeMap<String, usize> = BTreeMap::new();
+    for c in &b.concepts {
+        *types.entry(c.type_name()).or_default() += 1;
+    }
+    let type_values: Vec<Value> = types
+        .iter()
+        .map(|(t, n)| {
+            let class = mgr
+                .as_ref()
+                .and_then(|m| m.mapped_class(t).map(str::to_string));
+            let term = class.as_ref().and_then(|cl| {
+                mgr.as_ref().and_then(|m| m.expand(cl)).and_then(|iri| {
+                    mgr.as_ref()
+                        .and_then(|m| m.lookup(&iri).map(|(_, t)| t.clone()))
+                })
+            });
+            let definition = term
+                .as_ref()
+                .and_then(|t| t.comment().map(str::to_string))
+                .unwrap_or_else(|| format!("{n} concept(s) of type {t} in this bundle."));
+            let mut v = json!({"name": t, "definition": definition, "count": n});
+            if let Some(cl) = class {
+                v["class"] = json!(cl);
+            }
+            v
+        })
+        .collect();
+    let mut rels: BTreeMap<String, usize> = BTreeMap::new();
+    for e in akb_aixf::links::typed_graph(&ab)
+        .edges
+        .iter()
+        .filter(|e| matches!(e.origin, akb_aixf::links::EdgeOrigin::Declared))
+    {
+        *rels.entry(e.rel.as_str().to_string()).or_default() += 1;
+    }
+    for core in [
+        "relates-to",
+        "part-of",
+        "depends-on",
+        "references",
+        "derived-from",
+        "supersedes",
+        "contradicts",
+        "supports",
+        "describes",
+    ] {
+        rels.entry(core.to_string()).or_default();
+    }
+    let rel_values: Vec<Value> = rels
+        .iter()
+        .map(|(r, n)| {
+            let parsed = akb_aixf::links::Rel::parse(r);
+            json!({"name": r, "inverse": parsed.inverse().as_str(), "definition": rel_definition(r), "count": n})
+        })
+        .collect();
+    let types_doc = json!({"version": 1, "values": type_values});
+    let rels_doc = json!({"version": 1, "values": rel_values});
+    if write {
+        let io = |e: std::io::Error| OkfError::io(e.to_string());
+        let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
+        akb_okf::fs::write_file(&b.root, "vocab/types.json", &pretty(&types_doc)).map_err(io)?;
+        akb_okf::fs::write_file(&b.root, "vocab/rels.json", &pretty(&rels_doc)).map_err(io)?;
+        let m = akb_okf::fs::read_file(&b.root, akb_aixf::MANIFEST_FILE).map_err(|e| {
+            OkfError::io(format!(
+                "{}: {e} (create it with okf init --aixf)",
+                akb_aixf::MANIFEST_FILE
+            ))
+        })?;
+        let m = akb_okf::edit::set_in_front(
+            &m,
+            "vocabularies",
+            &json!({"types": "vocab/types.json", "rels": "vocab/rels.json"}),
+        )
+        .map_err(|e| OkfError::validation(e.to_string()))?;
+        akb_okf::fs::write_file(&b.root, akb_aixf::MANIFEST_FILE, &m).map_err(io)?;
+    }
+    crate::out::json(
+        &json!({"command": "aixf vocab", "written": write, "types": types_doc, "rels": rels_doc}),
+    )
 }

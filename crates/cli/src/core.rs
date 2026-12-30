@@ -51,6 +51,7 @@ pub fn init(
     dirs: Vec<String>,
     log: bool,
     aixf: Option<String>,
+    bundle_version: Option<String>,
     now: Instant,
 ) -> CmdResult {
     let opts = akb_okf::fs::InitOptions {
@@ -68,9 +69,41 @@ pub fn init(
             .map_err(|e| OkfError::io(format!("write manifest: {e}")))?;
         rep.files.push("manifest.ai-xf.yaml".into());
     }
+    if let Some(v) = &bundle_version {
+        set_bundle_version(bundle, v)?;
+    }
     out::json(
         &json!({"command": "init", "bundle": bundle, "created": rep.created, "files": rep.files, "index": "index.md", "gitignore": ".gitignore", "okf_version": akb_okf::bundle::LATEST_VERSION}),
     )
+}
+
+/// Extension key for the bundle's own release version (OKF §4.1, §8.1: bundle-level extension key).
+pub const BUNDLE_VERSION_KEY: &str = "x-akb-version";
+
+/// Record the bundle release version in the root index.md (and the AI-XF manifest when present),
+/// with minimal-diff edits.
+pub fn set_bundle_version(bundle: &str, version: &str) -> Result<(), OkfError> {
+    let v = version.trim();
+    let semver_like = v.split('.').count() == 3
+        && v.split(['.', '-', '+'])
+            .take(3)
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    if !semver_like {
+        return Err(OkfError::usage(format!(
+            "--bundle-version {v:?}: expected MAJOR.MINOR.PATCH"
+        )));
+    }
+    let io = |e: std::io::Error| OkfError::io(e.to_string());
+    let index = akb_okf::fs::read_file(bundle, "index.md").map_err(io)?;
+    let doc = akb_okf::edit::set_key(&index, BUNDLE_VERSION_KEY, &json!(v))
+        .map_err(|e| OkfError::validation(e.to_string()))?;
+    akb_okf::fs::write_file(bundle, "index.md", &doc).map_err(io)?;
+    if let Ok(m) = akb_okf::fs::read_file(bundle, "manifest.ai-xf.yaml") {
+        let m = akb_okf::edit::set_in_front(&m, BUNDLE_VERSION_KEY, &json!(v))
+            .map_err(|e| OkfError::validation(e.to_string()))?;
+        akb_okf::fs::write_file(bundle, "manifest.ai-xf.yaml", &m).map_err(io)?;
+    }
+    Ok(())
 }
 
 /// Minimal AI-XF manifest text (AI-XF §10.3).

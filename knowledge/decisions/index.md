@@ -1,0 +1,9 @@
+Directory: `decisions/`
+
+# Design Decision
+
+* [Core crates do no I/O so they compile to WASM](wasm-core-no-io.md) - akb-okf, akb-aixf and akb-linkml keep filesystem access behind a feature and take the current time as a parameter.
+* [LinkML is the single source of the frontmatter model](linkml-single-source.md) - JSON Schema, SHACL shapes, OWL, docs and the RDF projection are all generated from the LinkML schemas.
+* [MCP tool calls cannot record human actors](no-agent-human-verification.md) - By default the MCP server rejects human: actors in tool calls, so an agent cannot mark its own work human-reviewed.
+* [Memories are retired as tombstones, never deleted](memory-never-deletes.md) - akb memory forget marks a memory deprecated with a successor and logs it; no file is ever removed.
+* [Only conformance failures are errors under OKF v0.3](v03-conformance-severities.md) - Under v0.3 akb reports guidance departures as warnings; only unparseable frontmatter and reserved-file structure fail validation.

@@ -393,6 +393,17 @@ impl OntologyManager {
         prefix: Option<&str>,
         iri: Option<&str>,
     ) -> Result<OntologySummary> {
+        self.import_at(source, prefix, iri, Instant::now())
+    }
+
+    /// [`import`](Self::import) recording `now` as `imported_at` (reproducible builds).
+    pub fn import_at(
+        &mut self,
+        source: &str,
+        prefix: Option<&str>,
+        iri: Option<&str>,
+        now: Instant,
+    ) -> Result<OntologySummary> {
         let candidates = [PathBuf::from(source), self.root.join(source)];
         let file = candidates.iter().find(|p| p.is_file());
         let (text, format, default_prefix, default_iri) = match file {
@@ -463,7 +474,7 @@ impl OntologyManager {
             file: rel,
             title: info.title.clone(),
             version: info.version.clone(),
-            imported_at: Some(Instant::now().to_rfc3339()),
+            imported_at: Some(now.to_rfc3339()),
         };
         match self
             .config
