@@ -267,6 +267,7 @@ Safety defaults:
 - **No back-dating.** Write tools always use the server clock.
 - **Safe writes.** Every write goes through `okf::fs::safe_path`: no symlinks, nothing outside the root, and temp file plus rename.
 - **Read-only mode.** `--read-only` hides the tools that write.
+- **Only the tools an agent needs.** `--tools 'okf_*,memory_recall'` offers just those tools, and `--deny-tools sparql_query` removes some. Other tools are hidden and refused. An unknown name stops the server from starting. The limit applies to one server process, so start one per agent when agents need different tools.
 
 ## Agent memory
 

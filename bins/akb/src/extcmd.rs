@@ -686,8 +686,17 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         actor: a.actor,
         allow_human_actor: a.allow_human_actor,
         unrestricted: a.unrestricted,
+        tools: a.tools,
+        deny_tools: a.deny_tools,
     };
     let tb = akb_mcp::Toolbox::new(cfg);
+    let unknown = tb.unknown_tools();
+    if !unknown.is_empty() {
+        return Err(OkfError::usage(format!(
+            "--tools/--deny-tools: no such tool: {} (see `akb mcp --list-tools`)",
+            unknown.join(", ")
+        )));
+    }
     if a.list_tools {
         let tools: Vec<Value> = tb.list().iter().map(|t| serde_json::json!({"name": t.name, "title": t.title, "description": t.description, "read_only": t.read_only, "input_schema": t.input_schema})).collect();
         return crate::out::json(

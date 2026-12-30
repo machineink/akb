@@ -533,6 +533,12 @@ pub struct McpArgs {
     /// Allow tool arguments to name bundles and files outside --bundle/--memory.
     #[arg(long)]
     pub unrestricted: bool,
+    /// Offer only these tools: comma-separated names, or prefixes ending in `*` (`okf_*`).
+    #[arg(long, value_name = "TOOLS", value_delimiter = ',')]
+    pub tools: Option<Vec<String>>,
+    /// Never offer these tools (same patterns as --tools, and wins over it).
+    #[arg(long, value_name = "TOOLS", value_delimiter = ',')]
+    pub deny_tools: Vec<String>,
     /// Print the tool catalog as JSON and exit.
     #[arg(long)]
     pub list_tools: bool,
