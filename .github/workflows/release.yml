@@ -291,7 +291,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
+          # Test with the oldest supported SDK (.NET 10), even where the image has a newer default.
+          Set-Content global.json '{ "sdk": { "version": "10.0.100", "rollForward": "latestFeature" } }'
           dotnet --version
+          if (-not (dotnet --version).StartsWith('10.')) { throw 'the .NET 10 SDK is not selected' }
           # Only the local feed: the packages under test, never nuget.org.
           $feed = (Resolve-Path nupkg).Path
           Set-Content nuget.config "<?xml version=`"1.0`" encoding=`"utf-8`"?><configuration><packageSources><clear /><add key=`"local`" value=`"$feed`" /></packageSources></configuration>"
@@ -311,7 +314,8 @@ jobs:
 
           $toolPath = Join-Path $env:RUNNER_TEMP tools
           dotnet tool install --tool-path $toolPath akb --version $env:VERSION --configfile nuget.config
-          Assert-Version (Join-Path $toolPath ($IsWindows ? 'akb.exe' : 'akb'))
+          # The command shim is akb (Linux, macOS) or akb.cmd (Windows, for Runner="executable").
+          Assert-Version (Get-ChildItem $toolPath -File | Where-Object BaseName -eq 'akb' | Select-Object -First 1).FullName
 
   homebrew-test:
     name: homebrew-test ${{ matrix.os }}
