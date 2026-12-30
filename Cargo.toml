@@ -27,8 +27,8 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
-repository = "https://github.com/okfcli/rusalka"
-authors = ["Rusalka contributors"]
+repository = "https://github.com/machineink/akb"
+authors = ["Machine Ink <hello@machineink.dev>"]
 keywords = ["okf", "knowledge", "linkml", "shacl", "mcp"]
 categories = ["command-line-utilities", "parser-implementations", "wasm"]
 

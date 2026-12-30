@@ -16,7 +16,7 @@ description: |-
 version: "0.6.2"
 license: Apache-2.0
 see_also:
-  - https://github.com/okfcli/rusalka/blob/main/docs/AI-XF-SPEC-v0.6.2.md
+  - https://github.com/machineink/akb/blob/main/docs/AI-XF-SPEC-v0.6.2.md
 prefixes:
   linkml: https://w3id.org/linkml/
   okf: https://w3id.org/okf/ns#

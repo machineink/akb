@@ -162,7 +162,7 @@ pub fn report_out(
                 &kept,
                 "okf",
                 env!("CARGO_PKG_VERSION"),
-                "https://github.com/okfcli/rusalka",
+                "https://github.com/machineink/akb",
             ))?;
         }
         ReportFormat::Json => {

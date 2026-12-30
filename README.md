@@ -1,4 +1,4 @@
-# rusalka — OKF in Rust
+# akb — agentic knowledge base
 
 A Rust implementation of the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) (**OKF v0.3**, with v0.2/v0.1 compatibility): a WASM-compliant parser and validator, an agentic-first `okf` command line, and an MCP server. It also covers:
 
