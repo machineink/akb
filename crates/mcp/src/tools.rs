@@ -29,6 +29,11 @@ pub struct Config {
     pub allow_human_actor: bool,
     /// Allow `bundle`/`schema`/`federation` arguments outside the configured roots.
     pub unrestricted: bool,
+    /// Scoped memory (ADR 0001): when set, `memory_*` calls without a `bundle` argument use
+    /// the session/agent/user/global layers instead of one bundle.
+    pub scopes: Option<akb_memory::federation::MemoryConfig>,
+    /// Working directory for project detection (default: the process's).
+    pub cwd: Option<PathBuf>,
 }
 
 /// A tool description.
@@ -109,11 +114,19 @@ impl Toolbox {
     /// Confine a caller-supplied path to the configured roots (`--bundle`, `--memory`) unless
     /// the server is unrestricted or no root is configured.
     pub fn check_path(&self, p: &std::path::Path) -> Result<PathBuf, OkfError> {
-        let roots: Vec<PathBuf> = [&self.config.bundle, &self.config.memory]
+        let mut roots: Vec<PathBuf> = [&self.config.bundle, &self.config.memory]
             .into_iter()
             .flatten()
             .filter_map(|r| std::fs::canonicalize(r).ok())
             .collect();
+        // Configured memory layers are roots too (ADR 0001 "Configuration").
+        if let Some(f) = self.federation("mcp").ok().flatten() {
+            roots.extend(
+                f.layers
+                    .iter()
+                    .filter_map(|l| std::fs::canonicalize(&l.path).ok()),
+            );
+        }
         if self.config.unrestricted || roots.is_empty() {
             return Ok(p.to_path_buf());
         }
@@ -156,6 +169,26 @@ impl Toolbox {
                 p.display()
             )))
         }
+    }
+
+    /// The scoped memory federation, when the server runs with scopes. MCP callers never write
+    /// the global layer.
+    pub fn federation(
+        &self,
+        actor: &str,
+    ) -> Result<Option<akb_memory::federation::MemoryFederation>, OkfError> {
+        let Some(cfg) = &self.config.scopes else {
+            return Ok(None);
+        };
+        let cwd = self
+            .config
+            .cwd
+            .clone()
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("."));
+        let mut f = akb_memory::federation::MemoryFederation::open(cfg.clone(), actor, &cwd)?;
+        f.allow_global_writes = false;
+        Ok(Some(f))
     }
 
     /// Reject `human:` actors supplied by a tool call unless the server allows them: an agent

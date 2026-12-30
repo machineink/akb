@@ -730,3 +730,210 @@ fn memory_concurrent_processes_and_if_match() {
     ]);
     assert_eq!((code, v["error"]["kind"].as_str()), (5, Some("conflict")));
 }
+
+/// A memory.yaml whose layers live under `root`, and an environment isolated from the user's.
+fn scoped_env(root: &Path) -> (String, Vec<(&'static str, String)>) {
+    let cfg = root.join("memory.yaml");
+    let p = |s: &str| root.join(s).display().to_string();
+    std::fs::write(
+        &cfg,
+        format!(
+            "user: jb\nlayers:\n  - {{scope: session, path: '{}'}}\n  - {{scope: agent, path: '{}'}}\n  - {{scope: user, path: '{}'}}\n  - {{scope: global, path: '{}'}}\n",
+            p("sessions/{session}"),
+            p("agents/{agent}"),
+            p("user"),
+            p("global")
+        ),
+    )
+    .unwrap();
+    let env = vec![
+        ("XDG_CONFIG_HOME", p("xdg-config")),
+        ("XDG_DATA_HOME", p("xdg-data")),
+        ("XDG_STATE_HOME", p("xdg-state")),
+        ("AKB_MEMORY_CONFIG", cfg.display().to_string()),
+        ("AKB_AGENT", "pi".into()),
+        ("AKB_SESSION", "s1".into()),
+    ];
+    (cfg.display().to_string(), env)
+}
+
+fn akb_env(args: &[&str], env: &[(&str, String)]) -> (i32, Value) {
+    let out = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .args(args)
+        .env("AKB_NOW", NOW)
+        .envs(env.iter().map(|(k, v)| (k, v.as_str())))
+        .current_dir(env[0].1.rsplit_once('/').map(|x| x.0).unwrap_or("."))
+        .output()
+        .expect("run akb");
+    (
+        out.status.code().unwrap_or(-1),
+        serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),
+    )
+}
+
+#[test]
+fn memory_scoped_cli() {
+    let d = tempfile::tempdir().unwrap();
+    let (_, env) = scoped_env(d.path());
+    let (code, v) = akb_env(&["memory", "layers"], &env);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["default_scope"], "session");
+    assert_eq!(v["layers"][0]["namespace"], "session-s1");
+    let rem = |b: &str, title: &str| {
+        akb_env(
+            &[
+                "memory",
+                "remember",
+                b,
+                "--title",
+                title,
+                "--content",
+                "Uses canaries.",
+            ],
+            &env,
+        )
+    };
+    let (code, v) = rem("@", "Deploys use canaries");
+    assert_eq!(
+        (code, v["memory"]["scope"].as_str()),
+        (0, Some("session")),
+        "{v}"
+    );
+    let (_, v) = rem("@user", "Deploys use canaries");
+    assert_eq!(v["memory"]["ref"], "user-jb/deploys-use-canaries");
+    // People may write global through the CLI.
+    let (code, v) = rem("@global", "Org deploys need approval");
+    assert_eq!(
+        (code, v["memory"]["scope"].as_str()),
+        (0, Some("global")),
+        "{v}"
+    );
+    let (_, v) = akb_env(&["memory", "recall", "@", "canaries"], &env);
+    assert_eq!(
+        v["results"][0]["ref"], "session-s1/deploys-use-canaries",
+        "{v}"
+    );
+    assert_eq!(v["results"][1]["ref"], "user-jb/deploys-use-canaries");
+    // Ambiguous unqualified ref is a usage error.
+    let (code, _) = akb_env(&["memory", "get", "@", "deploys-use-canaries"], &env);
+    assert_eq!(code, 4);
+    let (code, v) = akb_env(
+        &[
+            "memory",
+            "promote",
+            "@",
+            "session-s1/deploys-use-canaries",
+            "--to",
+            "agent",
+        ],
+        &env,
+    );
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["promoted"]["ref"], "agent-pi/deploys-use-canaries");
+    let (code, v) = akb_env(&["memory", "session", "end"], &env);
+    assert_eq!(code, 0, "{v}");
+    assert!(v["archived"].as_str().unwrap().contains("archive"));
+    // Single-path mode is unchanged.
+    let (code, v) = akb_env(
+        &[
+            "memory",
+            "recall",
+            &d.path().join("user").display().to_string(),
+            "canaries",
+        ],
+        &env,
+    );
+    assert_eq!(
+        (code, v["results"][0]["ref"].as_str()),
+        (0, Some("user-jb/deploys-use-canaries"))
+    );
+}
+
+#[test]
+fn mcp_scoped_layers() {
+    use std::io::{BufRead, BufReader, Write};
+    let d = tempfile::tempdir().unwrap();
+    let (_, env) = scoped_env(d.path());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .args(["mcp", "--scoped", "--actor", "pi/agent"])
+        .envs(env.iter().map(|(k, v)| (k, v.as_str())))
+        .current_dir(d.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let init = serde_json::json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}});
+    writeln!(stdin, "{init}").unwrap();
+    let _ = lines.next();
+    writeln!(
+        stdin,
+        "{}",
+        serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    )
+    .unwrap();
+    let mut id = 0;
+    let mut call = |name: &str, args: Value| -> Value {
+        id += 1;
+        let msg = serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        writeln!(stdin, "{msg}").unwrap();
+        stdin.flush().unwrap();
+        serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap()["result"].clone()
+    };
+    let r = call("memory_scopes", serde_json::json!({}));
+    assert_eq!(r["structuredContent"]["default_scope"], "session", "{r}");
+    // Agents cannot write global.
+    let r = call(
+        "memory_remember",
+        serde_json::json!({"title": "Org rule", "content": "x", "scope": "global"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    assert!(!d.path().join("global").exists());
+    let r = call(
+        "memory_remember",
+        serde_json::json!({"title": "Jb likes small PRs", "content": "x"}),
+    );
+    assert_eq!(r["structuredContent"]["memory"]["scope"], "session", "{r}");
+    let etag = r["structuredContent"]["memory"]["etag"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = call(
+        "memory_update",
+        serde_json::json!({"id": "session-s1/jb-likes-small-prs", "append": "y", "if_match": "stale"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let r = call(
+        "memory_update",
+        serde_json::json!({"id": "session-s1/jb-likes-small-prs", "append": "y", "if_match": etag}),
+    );
+    assert_eq!(r["structuredContent"]["scope"], "session", "{r}");
+    let r = call(
+        "memory_promote",
+        serde_json::json!({"id": "jb-likes-small-prs", "to": "global"}),
+    );
+    assert_eq!(r["isError"], true, "{r}");
+    let r = call(
+        "memory_promote",
+        serde_json::json!({"id": "jb-likes-small-prs", "to": "user"}),
+    );
+    assert_eq!(
+        r["structuredContent"]["promoted"]["ref"], "user-jb/jb-likes-small-prs",
+        "{r}"
+    );
+    let r = call("memory_recall", serde_json::json!({"query": "small PRs"}));
+    assert_eq!(r["structuredContent"]["count"], 1, "{r}");
+    assert_eq!(r["structuredContent"]["results"][0]["scope"], "user");
+    let r = call("memory_context", serde_json::json!({}));
+    assert!(
+        r["structuredContent"]["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("## user (`user-jb`)"),
+        "{r}"
+    );
+    drop(call);
+    drop(stdin);
+    let _ = child.wait();
+}

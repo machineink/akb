@@ -529,12 +529,72 @@ fn read_content(c: String) -> Result<String, OkfError> {
     }
 }
 
-pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
+/// `@`, `@<scope>`: the scoped layers (and the layer a write goes to); anything else is a path.
+fn at_scope(bundle: &str) -> Result<Option<Option<akb_memory::federation::Scope>>, OkfError> {
+    use akb_memory::federation::Scope;
+    let Some(rest) = bundle.strip_prefix('@') else {
+        return Ok(None);
+    };
+    if rest.is_empty() {
+        return Ok(Some(None));
+    }
+    Scope::parse(rest).map(|s| Some(Some(s))).ok_or_else(|| {
+        OkfError::usage(format!(
+            "unknown scope @{rest}: use @session, @agent, @user or @global"
+        ))
+    })
+}
+
+/// The scoped layers for the CLI. People run the CLI, so it may write the global layer.
+pub fn memory_layers(
+    sa: &ScopeArgs,
+    actor: &str,
+) -> Result<akb_memory::federation::MemoryFederation, OkfError> {
+    let cfg = scope_config(sa)?;
+    let cwd = std::env::current_dir().map_err(|e| OkfError::io(e.to_string()))?;
+    let mut f = akb_memory::federation::MemoryFederation::open(cfg, actor, &cwd)?;
+    f.allow_global_writes = true;
+    Ok(f)
+}
+
+/// Resolve `memory.yaml` + environment, then the flags.
+pub fn scope_config(sa: &ScopeArgs) -> Result<akb_memory::federation::MemoryConfig, OkfError> {
+    use akb_memory::federation::MemoryConfig;
+    let cwd = std::env::current_dir().map_err(|e| OkfError::io(e.to_string()))?;
+    let mut cfg =
+        MemoryConfig::resolve(sa.memory_config.as_deref().map(std::path::Path::new), &cwd)?;
+    cfg.merge(MemoryConfig {
+        agent: sa.agent.clone(),
+        session: sa.session.clone(),
+        parent_session: sa.parent_session.clone(),
+        ..Default::default()
+    });
+    Ok(cfg)
+}
+
+fn parse_scopes(v: &[String]) -> Result<Option<Vec<akb_memory::federation::Scope>>, OkfError> {
+    if v.is_empty() {
+        return Ok(None);
+    }
+    v.iter()
+        .map(|x| {
+            akb_memory::federation::Scope::parse(x)
+                .ok_or_else(|| OkfError::usage(format!("unknown scope {x:?}")))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
+pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
     use akb_memory::{LinkSpec, MemoryStore, Remember, Update, harness};
     use serde_json::json;
     let out = crate::out::json;
+    let sa = args.scope;
     let open = |b: &str, actor: &str| MemoryStore::open(b, actor);
-    match c {
+    let fed = |actor: &str, if_match: Option<String>| {
+        memory_layers(&sa, actor).map(|f| f.with_if_match(if_match))
+    };
+    match args.cmd {
         MemoryCmd::Init { bundle, namespace } => {
             let written =
                 MemoryStore::init(std::path::Path::new(&bundle), namespace.as_deref(), now)?;
@@ -552,9 +612,10 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             id,
             confidence,
             stale_after,
+            applies_to,
+            shared,
             actor,
         } => {
-            let store = MemoryStore::open_or_init(&bundle, actor, None, now)?;
             let links = links
                 .iter()
                 .map(|l| {
@@ -563,6 +624,10 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            let mut extra = serde_json::Map::new();
+            if shared {
+                extra.insert(akb_memory::SHARED.into(), json!(true));
+            }
             let req = Remember {
                 title,
                 content: read_content(content)?,
@@ -575,7 +640,16 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
                 confidence,
                 stale_after,
                 status: None,
+                applies_to,
+                extra,
             };
+            if let Some(scope) = at_scope(&bundle)? {
+                let (rec, similar) = fed(&actor, None)?.remember(&req, scope, now)?;
+                return out(
+                    &json!({"command": "memory remember", "memory": rec, "similar": similar}),
+                );
+            }
+            let store = MemoryStore::open_or_init(&bundle, actor, None, now)?;
             let (rec, similar) = store.remember(&req, now)?;
             out(&json!({"command": "memory remember", "memory": rec, "similar": similar}))
         }
@@ -585,14 +659,50 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             limit,
             tag,
             all,
+            scopes,
+            applies_to,
+            archived,
         } => {
-            let hits = open(&bundle, "akb/0.1.0")?.recall(&query, limit, tag, all, now)?;
+            let hits = if let Some(None) = at_scope(&bundle)? {
+                let at = (!applies_to.is_empty()).then_some(applies_to);
+                json!(fed("akb/0.1.0", None)?.recall(
+                    &query,
+                    limit,
+                    tag,
+                    all,
+                    parse_scopes(&scopes)?.as_deref(),
+                    at.as_deref(),
+                    archived,
+                    now
+                )?)
+            } else if bundle.starts_with('@') {
+                // `@user` etc.: one layer.
+                let s = at_scope(&bundle)?.flatten().map(|s| vec![s]);
+                json!(fed("akb/0.1.0", None)?.recall(
+                    &query,
+                    limit,
+                    tag,
+                    all,
+                    s.as_deref(),
+                    None,
+                    archived,
+                    now
+                )?)
+            } else {
+                json!(open(&bundle, "akb/0.1.0")?.recall(&query, limit, tag, all, now)?)
+            };
+            let count = hits.as_array().map_or(0, Vec::len);
             out(
-                &json!({"command": "memory recall", "query": query, "results": hits, "count": hits.len()}),
+                &json!({"command": "memory recall", "query": query, "results": hits, "count": count}),
             )
         }
         MemoryCmd::Get { bundle, id } => {
-            out(&json!({"command": "memory get", "memory": open(&bundle, "akb/0.1.0")?.get(&id)?}))
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed("akb/0.1.0", None)?.get(&id)?)
+            } else {
+                json!(open(&bundle, "akb/0.1.0")?.get(&id)?)
+            };
+            out(&json!({"command": "memory get", "memory": m}))
         }
         MemoryCmd::Update {
             bundle,
@@ -611,18 +721,34 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
                 tags: (!tags.is_empty()).then_some(tags),
                 description: None,
             };
-            out(
-                &json!({"command": "memory update", "memory": open(&bundle, &actor)?.with_if_match(if_match).update(&id, &u, now)?}),
-            )
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&actor, if_match)?.update(&id, &u, now)?)
+            } else {
+                json!(
+                    open(&bundle, &actor)?
+                        .with_if_match(if_match)
+                        .update(&id, &u, now)?
+                )
+            };
+            out(&json!({"command": "memory update", "memory": m}))
         }
         MemoryCmd::Verify {
             bundle,
             id,
             by,
             if_match,
-        } => out(
-            &json!({"command": "memory verify", "memory": open(&bundle, &by)?.with_if_match(if_match).verify(&id, &by, now)?}),
-        ),
+        } => {
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&by, if_match)?.verify(&id, &by, now)?)
+            } else {
+                json!(
+                    open(&bundle, &by)?
+                        .with_if_match(if_match)
+                        .verify(&id, &by, now)?
+                )
+            };
+            out(&json!({"command": "memory verify", "memory": m}))
+        }
         MemoryCmd::Link {
             bundle,
             from,
@@ -631,9 +757,20 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             note,
             actor,
             if_match,
-        } => out(
-            &json!({"command": "memory link", "memory": open(&bundle, &actor)?.with_if_match(if_match).link(&from, &rel, &to, note.as_deref(), now)?}),
-        ),
+        } => {
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&actor, if_match)?.link(&from, &rel, &to, note.as_deref(), now)?)
+            } else {
+                json!(open(&bundle, &actor)?.with_if_match(if_match).link(
+                    &from,
+                    &rel,
+                    &to,
+                    note.as_deref(),
+                    now
+                )?)
+            };
+            out(&json!({"command": "memory link", "memory": m}))
+        }
         MemoryCmd::Contradict {
             bundle,
             a,
@@ -641,9 +778,19 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             note,
             actor,
             if_match,
-        } => out(
-            &json!({"command": "memory contradict", "memory": open(&bundle, &actor)?.with_if_match(if_match).contradict(&a, &b, note.as_deref(), now)?}),
-        ),
+        } => {
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&actor, if_match)?.contradict(&a, &b, note.as_deref(), now)?)
+            } else {
+                json!(open(&bundle, &actor)?.with_if_match(if_match).contradict(
+                    &a,
+                    &b,
+                    note.as_deref(),
+                    now
+                )?)
+            };
+            out(&json!({"command": "memory contradict", "memory": m}))
+        }
         MemoryCmd::Resolve {
             bundle,
             a,
@@ -651,9 +798,18 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             outcome,
             by,
             if_match,
-        } => out(
-            &json!({"command": "memory resolve", "memory": open(&bundle, &by)?.with_if_match(if_match).resolve(&a, &b, &outcome, &by, now)?}),
-        ),
+        } => {
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&by, if_match)?.resolve(&a, &b, &outcome, &by, now)?)
+            } else {
+                json!(
+                    open(&bundle, &by)?
+                        .with_if_match(if_match)
+                        .resolve(&a, &b, &outcome, &by, now)?
+                )
+            };
+            out(&json!({"command": "memory resolve", "memory": m}))
+        }
         MemoryCmd::Forget {
             bundle,
             id,
@@ -662,23 +818,90 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             merged,
             actor,
             if_match,
-        } => out(
-            &json!({"command": "memory forget", "memory": open(&bundle, &actor)?.with_if_match(if_match).forget(&id, reason.as_deref(), successor.as_deref(), merged, now)?}),
-        ),
+        } => {
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&actor, if_match)?.forget(
+                    &id,
+                    reason.as_deref(),
+                    successor.as_deref(),
+                    merged,
+                    now
+                )?)
+            } else {
+                json!(open(&bundle, &actor)?.with_if_match(if_match).forget(
+                    &id,
+                    reason.as_deref(),
+                    successor.as_deref(),
+                    merged,
+                    now
+                )?)
+            };
+            out(&json!({"command": "memory forget", "memory": m}))
+        }
         MemoryCmd::Context {
             bundle,
             query,
             budget,
             raw,
+            scopes,
         } => {
-            let md = open(&bundle, "akb/0.1.0")?.context(query.as_deref(), budget, now)?;
+            let md = match at_scope(&bundle)? {
+                Some(one) => {
+                    let s = match one {
+                        Some(s) => Some(vec![s]),
+                        None => parse_scopes(&scopes)?,
+                    };
+                    fed("akb/0.1.0", None)?.context(query.as_deref(), budget, s.as_deref(), now)?
+                }
+                None => open(&bundle, "akb/0.1.0")?.context(query.as_deref(), budget, now)?,
+            };
             if raw {
                 crate::out::text(&md)
             } else {
                 out(&json!({"command": "memory context", "markdown": md}))
             }
         }
-        MemoryCmd::Stats { bundle } => out(&open(&bundle, "akb/0.1.0")?.stats(now)?),
+        MemoryCmd::Stats { bundle } => {
+            if at_scope(&bundle)?.is_some() {
+                let f = fed("akb/0.1.0", None)?;
+                let mut layers = vec![];
+                for l in f.layers.iter().filter(|l| l.exists()) {
+                    let mut v = MemoryStore::open(&l.path, "akb/0.1.0")?.stats(now)?;
+                    v["scope"] = json!(l.scope);
+                    layers.push(v);
+                }
+                return out(&json!({"command": "memory stats", "layers": layers}));
+            }
+            out(&open(&bundle, "akb/0.1.0")?.stats(now)?)
+        }
+        MemoryCmd::Promote {
+            bundle,
+            id,
+            to,
+            reason,
+            actor,
+            if_match,
+        } => {
+            if at_scope(&bundle)?.is_none() {
+                return Err(OkfError::usage("promote works on the scoped layers: use @"));
+            }
+            let v = fed(&actor, if_match)?.promote(&id, &to, reason.as_deref(), now)?;
+            out(
+                &json!({"command": "memory promote", "promoted": v["promoted"], "retired": v["retired"]}),
+            )
+        }
+        MemoryCmd::Session {
+            cmd: SessionCmd::End { actor },
+        } => {
+            let mut v = fed(&actor, None)?.end_session(now)?;
+            v["command"] = json!("memory session end");
+            out(&v)
+        }
+        MemoryCmd::Layers => {
+            let mut v = fed("akb/0.1.0", None)?.describe();
+            v["command"] = json!("memory layers");
+            out(&v)
+        }
         MemoryCmd::Install { bundle, harness: h } => {
             let abs = std::fs::canonicalize(&bundle)
                 .map(|p| p.display().to_string())
@@ -689,6 +912,15 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
     }
 }
 pub fn mcp(a: McpArgs) -> CmdResult {
+    // Scoped layers unless one memory bundle is named (ADR 0001: --memory keeps today's
+    // single-bundle behavior).
+    let scoped =
+        a.memory.is_none() && (a.scoped || a.scope.memory_config.is_some() || a.bundle.is_none());
+    let scopes = if scoped {
+        Some(scope_config(&a.scope)?)
+    } else {
+        None
+    };
     let cfg = akb_mcp::Config {
         bundle: a.bundle.map(Into::into),
         memory: a.memory.map(Into::into),
@@ -696,6 +928,8 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         actor: a.actor,
         allow_human_actor: a.allow_human_actor,
         unrestricted: a.unrestricted,
+        scopes,
+        cwd: None,
     };
     let tb = akb_mcp::Toolbox::new(cfg);
     if a.list_tools {

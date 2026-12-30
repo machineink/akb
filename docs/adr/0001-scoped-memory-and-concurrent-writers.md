@@ -341,3 +341,34 @@ Changes made while implementing this ADR:
   LockFileEx on Windows), so no new dependency. `AKB_LOCK_TIMEOUT_MS` overrides the 5 s wait.
 - **`if_match`.** The CLI and MCP tools take `if_match` per call. On `link`/`contradict` it
   applies to the source memory, and on `resolve` to the first memory.
+- **Choosing a mode.** `akb mcp` serves the scoped layers in three cases: with `--scoped`, with
+  `--memory-config`, or when neither `--memory` nor `--bundle` is given. `--memory <dir>`
+  always keeps single-bundle mode. A tool call that passes `bundle` also uses that one bundle.
+- **CLI addressing.** `akb memory` commands take `@` instead of a bundle path to use the
+  scoped layers. `@session`, `@agent`, `@user` and `@global` name the layer a write goes to.
+  Layers are located by `--memory-config`/`AKB_MEMORY_CONFIG`, `--agent`/`AKB_AGENT`,
+  `--session`/`AKB_SESSION` and `--parent-session`/`AKB_PARENT_SESSION`. The new commands are
+  `akb memory promote @ <ref> --to …`, `akb memory session end` and `akb memory layers`. The
+  new MCP tools are `memory_promote`, `memory_session_end` and `memory_scopes`.
+- **The repo-shipped layer** has scope name `repo`, sits last in precedence, and is always
+  read-only.
+- **Successors in another bundle.** `superseded_by` is a path (AI-XF §6.6), so it is set only
+  for a successor in the same bundle. Promotion and other cross-layer retirements record the
+  successor as a qualified `superseded-by` edge, and the body link uses `ai-xf://ns/id`.
+- **Applicability.** On reads, the caller's applicability is the detected project (`origin`
+  remote, else the repository path), plus `applies_to` from the config and `AKB_APPLIES_TO`.
+  A memory that has `x-akb-applies-to` is visible only when its list overlaps the caller's;
+  `*` turns the filter off.
+- **Parent sessions.** A subagent reads its parent session's layer (it is a session-scope layer
+  after the subagent's own). It promotes into that layer with `--to parent`.
+- **Namespaces.** Scoped layers always have an explicit namespace: from the config, else the
+  layer's manifest, else derived from the scope (`session-<id>`, `agent-<name>`,
+  `user-<name>`, `global`). `akb memory init <dir>` without `--namespace` still derives one
+  from the directory name, so existing single-bundle setups keep working. Duplicate
+  namespaces in a federation are refused.
+- **LinkML (deferred).** The `x-akb-*` keys are not added to the OKF/AI-XF LinkML schemas,
+  because those schemas model the specifications. This matches `x-akb-version`. Extension keys
+  already pass OKF, AI-XF and LinkML validation.
+- **Promotion is two writes.** Promotion writes the target layer and then the source layer,
+  each under its own lock. If the second write fails, the copy exists but the original is not
+  yet tombstoned. Retrying the tombstone with `memory_forget` and the successor finishes it.
