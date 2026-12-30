@@ -1,0 +1,28 @@
+[package]
+name = "rusalka-okf"
+description = "Open Knowledge Format (OKF v0.3, v0.2, v0.1) parser, validator, graph and index generator. WASM-safe core."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["fs"]
+# Native filesystem loader and writer. Disable for wasm32-unknown-unknown.
+fs = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+saphyr-parser.workspace = true
+pulldown-cmark.workspace = true
+regex.workspace = true
+percent-encoding.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

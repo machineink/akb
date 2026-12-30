@@ -1,0 +1,80 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/okf",
+    "crates/aixf",
+    "crates/linkml",
+    "crates/rdf",
+    "crates/ontology",
+    "crates/memory",
+    "crates/mcp",
+    "crates/cli",
+    "crates/wasm",
+]
+default-members = [
+    "crates/okf",
+    "crates/aixf",
+    "crates/linkml",
+    "crates/rdf",
+    "crates/ontology",
+    "crates/memory",
+    "crates/mcp",
+    "crates/cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/okfcli/rusalka"
+authors = ["Rusalka contributors"]
+keywords = ["okf", "knowledge", "linkml", "shacl", "mcp"]
+categories = ["command-line-utilities", "parser-implementations", "wasm"]
+
+[workspace.dependencies]
+# internal
+rusalka-okf = { path = "crates/okf", version = "0.1.0", default-features = false }
+rusalka-aixf = { path = "crates/aixf", version = "0.1.0", default-features = false }
+rusalka-linkml = { path = "crates/linkml", version = "0.1.0" }
+rusalka-rdf = { path = "crates/rdf", version = "0.1.0", default-features = false }
+rusalka-ontology = { path = "crates/ontology", version = "0.1.0" }
+rusalka-memory = { path = "crates/memory", version = "0.1.0" }
+rusalka-mcp = { path = "crates/mcp", version = "0.1.0" }
+
+# wasm-safe core deps
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+saphyr-parser = "0.5"
+pulldown-cmark = { version = "0.13", default-features = false }
+regex = "1"
+percent-encoding = "2"
+sha2 = "0.11"
+thiserror = "2"
+
+# RDF / graph
+oxrdf = "0.3"
+oxttl = "0.2"
+oxigraph = { version = "0.5", default-features = false }
+grafeo = { version = "0.6.4", default-features = false }
+
+# native-only
+clap = { version = "4.6", features = ["derive", "env", "wrap_help"] }
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io", "macros", "base64"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "sync"] }
+anyhow = "1"
+tempfile = "3"
+
+# wasm
+wasm-bindgen = "0.2"
+serde-wasm-bindgen = "0.6"
+js-sys = "0.3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.release-wasm]
+inherits = "release"
+opt-level = "z"
