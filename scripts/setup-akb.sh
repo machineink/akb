@@ -52,6 +52,8 @@ if [ ! -x "$BIN/akb" ] && [ ! -f "$BIN/akb.exe" ]; then
   [ -n "$want" ] || { echo "::error::$ASSET is not listed in SHA256SUMS" >&2; exit 1; }
   if command -v sha256sum >/dev/null; then have=$(sha256sum "$work/$ASSET" | cut -d' ' -f1)
   else have=$(shasum -a 256 "$work/$ASSET" | cut -d' ' -f1); fi
+  # GNU sha256sum prefixes the line with "\\" when the file name has a backslash (Git Bash on Windows).
+  have=${have#\\}
   [ "$have" = "$want" ] || { echo "::error::checksum mismatch for $ASSET: $have != $want" >&2; exit 1; }
   mkdir -p "$DEST"
   case "$EXT" in

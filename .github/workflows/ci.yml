@@ -82,7 +82,7 @@ jobs:
         run: |
           test -n "${{ steps.akb.outputs.version }}"
           test "${{ steps.akb.outputs.exit-code }}" = 0
-          grep -q '"valid": true' knowledge/report.json
+          grep -q '"valid": true' report.json
           akb version
           akb-server --help > /dev/null
 
