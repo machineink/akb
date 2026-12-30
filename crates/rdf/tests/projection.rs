@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use akb_okf::bundle::{Bundle, InputFile};
 use akb_okf::time::Instant;
 use akb_rdf::project::{
-    ProjectOptions, Projection, SchemaChoice, parse_turtle, project_bundle, to_ntriples, to_turtle,
+    self, ProjectOptions, Projection, SchemaChoice, parse_turtle, project_bundle, to_ntriples,
+    to_turtle,
 };
 use akb_rdf::shacl::{self, ShaclSeverity};
 use akb_rdf::sparql::{self, Engine, QueryOutput};
@@ -301,4 +302,250 @@ fn missing_runtime_is_a_violation_mapped_to_its_concept() {
     assert_eq!(f.concept_id, "computations/no-runtime");
     assert_eq!(f.path, "computations/no-runtime.md");
     assert!(akb_okf::rules::known(shacl::RULE_VIOLATION));
+}
+
+fn extension_bundle() -> Bundle {
+    Bundle::from_files(
+        "ext",
+        [
+            InputFile::text("index.md", "---\nokf_version: \"0.3\"\n---\n"),
+            InputFile::text(
+                "claims/c.md",
+                "---\ntype: Table\ntitle: C\nx-acme-owner: team:x\nx-acme-reviewers: [alice, bob]\nx-acme-review:\n  at: 2026-01-02T03:04:05Z\n  score: 0.5\n  passed: true\n  skipped: null\n  nested: { depth: 2 }\nsources:\n  - resource: r\n    x-acme-weight: 3\n---\n# C\n",
+            ),
+        ],
+    )
+}
+
+fn objects<'a>(p: &'a Projection, s: &oxrdf::NamedOrBlankNode, pred: &str) -> Vec<&'a oxrdf::Term> {
+    p.triples
+        .iter()
+        .filter(|t| &t.subject == s && t.predicate.as_str() == pred)
+        .map(|t| &t.object)
+        .collect()
+}
+
+fn typed(value: &str, datatype: &str) -> oxrdf::Term {
+    oxrdf::Literal::new_typed_literal(value, oxrdf::NamedNode::new_unchecked(datatype)).into()
+}
+
+fn blank_of(t: &oxrdf::Term) -> oxrdf::NamedOrBlankNode {
+    match t {
+        oxrdf::Term::BlankNode(b) => b.clone().into(),
+        other => panic!("blank node expected, got {other}"),
+    }
+}
+
+#[test]
+fn extension_keys_project_under_okfx() {
+    const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
+    let p = project_bundle(&extension_bundle(), &ProjectOptions::at(now())).expect("project");
+    assert!(
+        p.prefixes
+            .iter()
+            .any(|(px, ns)| px == "okfx" && ns == vocab::OKF_EXT)
+    );
+    assert_eq!(
+        project::extension_iri("x-acme-owner"),
+        "https://w3id.org/okf/ext#x-acme-owner"
+    );
+    assert_eq!(
+        project::extension_iri("x-acme:a b/é%"),
+        "https://w3id.org/okf/ext#x-acme%3Aa%20b%2F%C3%A9%25"
+    );
+    let c: oxrdf::NamedOrBlankNode =
+        oxrdf::NamedNode::new_unchecked(p.concept_iri("claims/c")).into();
+    let ext = project::extension_iri;
+    assert_eq!(
+        objects(&p, &c, &ext("x-acme-owner")),
+        [&oxrdf::Literal::new_simple_literal("team:x").into()]
+    );
+    let mut reviewers: Vec<String> = objects(&p, &c, &ext("x-acme-reviewers"))
+        .iter()
+        .map(|t| t.to_string())
+        .collect();
+    reviewers.sort();
+    assert_eq!(reviewers, ["\"alice\"", "\"bob\""]);
+
+    let review = objects(&p, &c, &ext("x-acme-review"));
+    assert_eq!(review.len(), 1);
+    let review = blank_of(review[0]);
+    assert_eq!(
+        objects(&p, &review, &ext("at")),
+        [&oxrdf::Literal::new_simple_literal("2026-01-02T03:04:05Z").into()],
+        "timestamps stay strings"
+    );
+    assert_eq!(
+        objects(&p, &review, &ext("score")),
+        [&typed("0.5", &format!("{XSD}double"))]
+    );
+    assert_eq!(
+        objects(&p, &review, &ext("passed")),
+        [&typed("true", &format!("{XSD}boolean"))]
+    );
+    assert!(objects(&p, &review, &ext("skipped")).is_empty());
+    let nested = blank_of(objects(&p, &review, &ext("nested"))[0]);
+    assert_eq!(
+        objects(&p, &nested, &ext("depth")),
+        [&typed("2", &format!("{XSD}integer"))]
+    );
+
+    // Nested inside a defined mapping: attached to the `sources` entry's blank node.
+    let sources = objects(&p, &c, "https://w3id.org/okf/ns#sources");
+    assert_eq!(sources.len(), 1);
+    let source = blank_of(sources[0]);
+    assert_eq!(
+        objects(&p, &source, &ext("x-acme-weight")),
+        [&typed("3", &format!("{XSD}integer"))]
+    );
+    assert!(
+        !p.triples.iter().any(
+            |t| t.predicate.as_str() == ext("resource") || t.predicate.as_str() == ext("title")
+        ),
+        "defined keys keep their schema predicates"
+    );
+
+    for engine in [Engine::Oxigraph, Engine::Grafeo] {
+        let out = sparql::query(
+            engine,
+            &p,
+            &[],
+            "SELECT ?o WHERE { ?c okfx:x-acme-owner ?o }",
+        )
+        .expect("query");
+        let rows = sorted_bindings(&out);
+        assert_eq!(rows.len(), 1, "{engine:?}: {rows:?}");
+        assert_eq!(
+            rows[0],
+            [("o".to_string(), "literal|team:x|None|None".to_string())],
+            "{engine:?}"
+        );
+        let w = sparql::query(
+            engine,
+            &p,
+            &[],
+            "SELECT ?w WHERE { ?c okf:sources ?s . ?s okf:resource \"r\" ; okfx:x-acme-weight ?w }",
+        )
+        .expect("nested query");
+        assert_eq!(sorted_bindings(&w).len(), 1, "{engine:?}");
+    }
+
+    let ttl = to_turtle(&p).expect("turtle");
+    assert!(
+        ttl.contains("@prefix okfx: <https://w3id.org/okf/ext#>"),
+        "{ttl}"
+    );
+    assert!(ttl.contains("okfx:x-acme-owner"), "{ttl}");
+    let reparsed = parse_turtle(&ttl).expect("turtle re-parses");
+    assert_eq!(reparsed.len(), p.triples.len());
+    assert!(
+        reparsed
+            .iter()
+            .any(|t| t.predicate.as_str() == ext("x-acme-owner")
+                && t.object == oxrdf::Literal::new_simple_literal("team:x").into())
+    );
+
+    shacl::register_rules();
+    let report =
+        shacl::validate(&p, &shacl::default_shapes(p.schema).expect("shapes")).expect("validate");
+    assert_eq!(report.violations, 0, "{:#?}", report.results);
+
+    let mut off = ProjectOptions::at(now());
+    off.include_extensions = false;
+    let p = project_bundle(&extension_bundle(), &off).expect("project");
+    assert!(
+        !p.triples
+            .iter()
+            .any(|t| t.predicate.as_str().starts_with(vocab::OKF_EXT))
+    );
+}
+
+#[test]
+fn extension_keys_inside_aixf_links_attach_to_the_link_node() {
+    let b = Bundle::from_files(
+        "ext",
+        [
+            InputFile::text("index.md", "---\nokf_version: \"0.3\"\n---\n"),
+            InputFile::text(
+                "concepts/a.md",
+                "---\ntype: Concept\ntitle: A\nlinks:\n  - rel: depends-on\n    to: b\n    x-acme-confidence: 0.9\n---\n",
+            ),
+            InputFile::text("concepts/b.md", "---\ntype: Concept\ntitle: B\n---\n"),
+        ],
+    );
+    let mut opts = ProjectOptions::at(now());
+    opts.schema = SchemaChoice::Aixf;
+    let p = project_bundle(&b, &opts).expect("project");
+    let q = "SELECT ?w WHERE { ?c aixf:links ?l . ?l aixf:rel \"depends-on\" ; okfx:x-acme-confidence ?w }";
+    for engine in [Engine::Oxigraph, Engine::Grafeo] {
+        let out = sparql::query(engine, &p, &[], q).expect("select");
+        let rows = sorted_bindings(&out);
+        assert_eq!(rows.len(), 1, "{engine:?}: {rows:?}");
+        assert_eq!(rows[0][0].0, "w");
+        assert!(
+            rows[0][0].1.starts_with("literal|0.9|"),
+            "{engine:?}: {rows:?}"
+        );
+    }
+}
+
+#[test]
+fn acme_extension_key_is_projected() {
+    let (_, p) = project("upstream/acme_retail");
+    let gm: oxrdf::NamedOrBlankNode =
+        oxrdf::NamedNode::new_unchecked(p.concept_iri("metrics/gross-margin")).into();
+    let not = objects(&p, &gm, &project::extension_iri("x-acme-not"));
+    assert_eq!(not.len(), 1, "one list item");
+    let entry = blank_of(not[0]);
+    assert_eq!(
+        objects(&p, &entry, &project::extension_iri("term")),
+        [&oxrdf::Literal::new_simple_literal("revenue minus product cost only").into()]
+    );
+}
+
+/// Every bundle directory the default shapes must accept.
+fn conformance_bundles() -> Vec<PathBuf> {
+    let mut dirs = vec![
+        testdata("aixf-examples"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../knowledge"),
+    ];
+    for parent in ["upstream", "aixf-federation"] {
+        let mut children: Vec<PathBuf> = std::fs::read_dir(testdata(parent))
+            .expect("read testdata dir")
+            .map(|e| e.expect("dir entry").path())
+            .filter(|p| p.is_dir())
+            .collect();
+        children.sort();
+        assert!(!children.is_empty(), "{parent} has bundles");
+        dirs.extend(children);
+    }
+    dirs
+}
+
+#[test]
+fn default_shapes_conform_with_extensions_on_every_bundle() {
+    shacl::register_rules();
+    for dir in conformance_bundles() {
+        let b = akb_okf::fs::load(&dir).expect("load bundle");
+        let mut opts = ProjectOptions::at(now());
+        opts.include_body = true;
+        assert!(opts.include_extensions);
+        let p = project_bundle(&b, &opts).expect("project");
+        let report = shacl::validate(&p, &shacl::default_shapes(p.schema).expect("shapes"))
+            .expect("validate");
+        assert_eq!(
+            report.violations,
+            0,
+            "{}: {:#?}",
+            dir.display(),
+            report.results
+        );
+        let ttl = to_turtle(&p).expect("turtle");
+        assert_eq!(
+            parse_turtle(&ttl).expect("re-parse").len(),
+            p.triples.len(),
+            "{}",
+            dir.display()
+        );
+    }
 }

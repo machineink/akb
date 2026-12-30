@@ -9,6 +9,9 @@ repository.workspace = true
 authors.workspace = true
 keywords.workspace = true
 categories.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/akb-okf"
+include = ["src/**/*.rs", "tests/**", "README.md"]
 
 [features]
 default = ["fs"]

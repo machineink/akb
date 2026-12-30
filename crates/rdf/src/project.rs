@@ -5,7 +5,8 @@
 //! - the frontmatter, projected through the LinkML schema of the chosen
 //!   [`SchemaChoice`] with [`akb_linkml::project_instance`]: `rdf:type` the
 //!   class chosen by `type` (and its `is_a` chain), one triple per schema slot,
-//!   nested values as blank nodes. Extension keys are not projected;
+//!   nested values as blank nodes; with [`ProjectOptions::include_extensions`]
+//!   (the default) also the extension keys, see [below](#extension-keys);
 //! - `okf:conceptId`, `okf:path`, optionally `okf:body`;
 //! - derived facts: `okf:trustTier`, `okf:effectiveStatus`, `okf:stale` (at
 //!   [`ProjectOptions::now`]);
@@ -21,6 +22,40 @@
 //! The bundle node (IRI = base) is an `okf:Bundle` with `dcterms:title`,
 //! `dcterms:description`, `dcterms:license`, `okf:okfVersion` and one
 //! `okf:hasConcept` per concept.
+//!
+//! # Extension keys
+//!
+//! A frontmatter key the schema does not define (OKF §4.1; conventionally
+//! `x-<producer>-<name>`) is projected, unless
+//! [`ProjectOptions::include_extensions`] is off, as a property in the
+//! extension namespace [`vocab::OKF_EXT`] `https://w3id.org/okf/ext#`
+//! (prefix `okfx:`):
+//!
+//! - **IRI**: [`extension_iri`] = `okfx:` + the key, percent-encoded: every
+//!   UTF-8 byte other than ASCII letters, digits, `-`, `.`, `_` and `~` (the
+//!   RFC 3986 unreserved characters) becomes `%XX` (upper-case hex), so the
+//!   mapping is injective. `x-acme-owner` is
+//!   `https://w3id.org/okf/ext#x-acme-owner` (`okfx:x-acme-owner`),
+//!   `x-acme:a b` is `okfx:x-acme%3Aa%20b`.
+//! - **Which keys**: a key of a mapping projected as LinkML class `C` is an
+//!   extension key when no induced slot of `C` has it as its key. This holds
+//!   at every nesting level: top-level frontmatter keys (class chosen by
+//!   `type`) and keys inside defined mappings such as `sources[]` or AI-XF
+//!   `links[]` entries (their range class).
+//! - **Subject**: the node of the containing mapping: the concept IRI for
+//!   top-level keys, the entry's blank node for nested ones (e.g.
+//!   `sources: [{resource: r, x-acme-weight: 3}]` gives
+//!   `_:s okf:resource "r" ; okfx:x-acme-weight 3`).
+//! - **Values**, by YAML/JSON type: strings are `xsd:string` literals (so are
+//!   timestamps, which stay their text), integers `xsd:integer`, other numbers
+//!   `xsd:double`, booleans `xsd:boolean`; null is skipped; a list gives one
+//!   triple per item (nested lists are flattened, null items skipped); a
+//!   mapping is a fresh blank node, the object of the key's triple, whose own
+//!   keys are all extension keys projected the same way (`okfx:<key>`).
+//!
+//! Bundle-level keys (`index.md`) are not projected. The generated SHACL
+//! shapes are open (not `sh:closed`), so extension properties never cause
+//! violations.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
@@ -31,7 +66,7 @@ use akb_okf::graph::{self, EdgeKind};
 use akb_okf::model::{FrontLink, list_items, scalar_str};
 use akb_okf::time::Instant;
 use oxrdf::{BlankNode, Literal, NamedNode, NamedOrBlankNode, Term, Triple};
-use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
+use percent_encoding::{AsciiSet, CONTROLS, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -85,18 +120,23 @@ pub struct ProjectOptions {
     pub include_body: bool,
     /// Add bundle-graph edges and AI-XF typed-link triples.
     pub include_graph: bool,
+    /// Project frontmatter extension keys as `okfx:` properties (see
+    /// [Extension keys](crate::project#extension-keys)).
+    pub include_extensions: bool,
     /// The instant at which `okf:stale` is evaluated.
     pub now: Instant,
 }
 
 impl ProjectOptions {
-    /// Defaults at `now`: automatic base and schema, graph edges, no bodies.
+    /// Defaults at `now`: automatic base and schema, graph edges, extension
+    /// keys, no bodies.
     pub fn at(now: Instant) -> Self {
         Self {
             base: String::new(),
             schema: SchemaChoice::Auto,
             include_body: false,
             include_graph: true,
+            include_extensions: true,
             now,
         }
     }
@@ -158,6 +198,12 @@ const ID_ESCAPE: &AsciiSet = &CONTROLS
     .add(b'}');
 /// Characters escaped in single segments (tags, rels, base names).
 const SEGMENT_ESCAPE: &AsciiSet = &ID_ESCAPE.add(b'/').add(b':');
+/// Characters escaped in extension keys: all but RFC 3986 unreserved.
+const EXTENSION_KEY_ESCAPE: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
 
 /// `base + percent-encoded concept ID`.
 pub fn concept_iri(base: &str, id: &str) -> String {
@@ -172,6 +218,16 @@ pub fn tag_iri(base: &str, tag: &str) -> String {
 /// The predicate IRI of an AI-XF relationship: `aixfrel:<rel>`.
 pub fn rel_iri(rel: &str) -> String {
     format!("{AIXF_REL}{}", utf8_percent_encode(rel, SEGMENT_ESCAPE))
+}
+
+/// The predicate IRI of a frontmatter extension key: `okfx:` + the key with
+/// every byte outside `[A-Za-z0-9._~-]` percent-encoded (see
+/// [Extension keys](crate::project#extension-keys)).
+pub fn extension_iri(key: &str) -> String {
+    format!(
+        "{OKF_EXT}{}",
+        utf8_percent_encode(key, EXTENSION_KEY_ESCAPE)
+    )
 }
 
 /// The AI-XF `namespace` from the bundle's `manifest.ai-xf.yaml`, read from disk
@@ -357,14 +413,27 @@ pub fn project_bundle(bundle: &Bundle, opts: &ProjectOptions) -> Result<Projecti
         if let Some(class) = view.class_for_okf_type(&c.type_name()) {
             let mut lt = Vec::new();
             let value = Value::Object(fm.raw.clone());
-            akb_linkml::project_instance(
-                &view,
-                &class,
-                akb_linkml::Term::Iri(c_iri.clone()),
-                &value,
-                &mut lt,
-                &mut blank_counter,
-            );
+            let subject = akb_linkml::Term::Iri(c_iri.clone());
+            if opts.include_extensions {
+                akb_linkml::rdf::project_instance_with_extensions(
+                    &view,
+                    &class,
+                    subject,
+                    &value,
+                    &mut lt,
+                    &mut blank_counter,
+                    &extension_iri,
+                );
+            } else {
+                akb_linkml::project_instance(
+                    &view,
+                    &class,
+                    subject,
+                    &value,
+                    &mut lt,
+                    &mut blank_counter,
+                );
+            }
             for t in &lt {
                 if let Some(s) = from_linkml_subject(&t.s) {
                     b.push(s, &t.p, from_linkml_term(&t.o));

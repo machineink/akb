@@ -2,12 +2,18 @@
 //!
 //! Frontmatter keys keep the IRIs of the LinkML schemas (`okf:conceptType`,
 //! `dcterms:title`, `okf:tags`, `okf:sources`, …). This module names the
-//! derived facts, graph edges and bundle node that are not frontmatter.
+//! derived facts, graph edges and bundle node that are not frontmatter, and
+//! the [`OKF_EXT`] namespace of frontmatter extension keys (see
+//! [`crate::project`], section *Extension keys*).
 
 use akb_okf::graph::EdgeKind;
 
 /// OKF namespace.
 pub const OKF: &str = "https://w3id.org/okf/ns#";
+/// Namespace of frontmatter extension keys (OKF §4.1), prefix `okfx:`:
+/// key `x-acme-owner` is predicate `okfx:x-acme-owner`. See
+/// [`crate::project::extension_iri`].
+pub const OKF_EXT: &str = "https://w3id.org/okf/ext#";
 /// AI-XF namespace.
 pub const AIXF: &str = "https://w3id.org/ai-xf/ns#";
 /// Namespace of AI-XF typed link relationships: `aixfrel:depends-on` etc.
@@ -29,8 +35,9 @@ pub const OWL: &str = "http://www.w3.org/2002/07/owl#";
 
 /// Well-known prefixes: used in Turtle output and prepended to SPARQL queries
 /// that do not declare them.
-pub const PREFIXES: [(&str, &str); 9] = [
+pub const PREFIXES: [(&str, &str); 10] = [
     ("okf", OKF),
+    ("okfx", OKF_EXT),
     ("aixf", AIXF),
     ("aixfrel", AIXF_REL),
     ("dcterms", DCTERMS),

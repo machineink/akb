@@ -19,6 +19,36 @@
 //! let p = project_bundle(&b, &ProjectOptions::at(Instant::from_secs(0))).unwrap();
 //! assert!(to_turtle(&p).unwrap().contains("Orders"));
 //! ```
+//!
+//! # Extension keys
+//!
+//! Frontmatter keys the schema does not define (OKF §4.1, conventionally
+//! `x-<producer>-<name>`) are projected by default
+//! ([`project::ProjectOptions::include_extensions`]) in the namespace
+//! `https://w3id.org/okf/ext#` ([`vocab::OKF_EXT`], prefix `okfx:`, declared in
+//! Turtle output and in SPARQL queries that do not declare it):
+//!
+//! - predicate: `okfx:` + the key percent-encoded outside `[A-Za-z0-9._~-]`
+//!   ([`project::extension_iri`]): `x-acme-owner` is `okfx:x-acme-owner`;
+//! - subject: the node of the mapping holding the key: the concept for
+//!   top-level keys, the blank node of a defined nested mapping (a `sources[]`
+//!   or `links[]` entry, …) for nested ones;
+//! - object: `xsd:string` for strings (timestamps included), `xsd:integer`,
+//!   `xsd:double`, `xsd:boolean`; null is skipped; lists give repeated
+//!   triples; mappings give blank nodes with their own `okfx:` properties.
+//!
+//! See [`project`](project#extension-keys) for the precise rules.
+//!
+//! ```
+//! use akb_okf::{bundle::{Bundle, InputFile}, time::Instant};
+//! use akb_rdf::project::{extension_iri, project_bundle, ProjectOptions};
+//! let b = Bundle::from_files("demo", [
+//!     InputFile::text("tables/orders.md", "---\ntype: Table\nx-acme-owner: team:x\n---\n"),
+//! ]);
+//! let p = project_bundle(&b, &ProjectOptions::at(Instant::from_secs(0))).unwrap();
+//! assert_eq!(extension_iri("x-acme-owner"), "https://w3id.org/okf/ext#x-acme-owner");
+//! assert!(p.triples.iter().any(|t| t.predicate.as_str() == extension_iri("x-acme-owner")));
+//! ```
 #![warn(missing_docs)]
 
 pub mod project;

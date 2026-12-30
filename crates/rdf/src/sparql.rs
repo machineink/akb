@@ -8,7 +8,8 @@
 //! (sorted lines).
 //!
 //! The prefixes of [`crate::vocab::PREFIXES`] are declared automatically when the
-//! query does not declare them itself.
+//! query does not declare them itself, including `okfx:` for frontmatter
+//! extension keys (`SELECT ?o WHERE { ?c okfx:x-acme-owner ?o }`).
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -451,5 +452,6 @@ mod tests {
         let q = with_default_prefixes("PREFIX okf: <urn:x#>\nSELECT * {}");
         assert!(!q.contains("PREFIX okf: <https"));
         assert!(q.contains("PREFIX skos: <"));
+        assert!(q.contains("PREFIX okfx: <https://w3id.org/okf/ext#>"));
     }
 }

@@ -110,7 +110,8 @@ pub struct Triple {
 ///   values. A scalar that does not fit its range keeps its JSON type, so
 ///   SHACL reports it as the validator does;
 /// - `any_of` slots use the first alternative the value satisfies;
-/// - keys no slot declares (OKF extension keys) are skipped.
+/// - keys no slot declares (OKF extension keys) are skipped; see
+///   [`project_instance_with_extensions`] to project them.
 pub fn project_instance(
     view: &SchemaView,
     class_name: &str,
@@ -118,6 +119,61 @@ pub fn project_instance(
     value: &Value,
     triples: &mut Vec<Triple>,
     blank_counter: &mut usize,
+) {
+    project_object(
+        view,
+        class_name,
+        subject,
+        value,
+        triples,
+        blank_counter,
+        None,
+    );
+}
+
+/// [`project_instance`], with keys no slot declares (OKF §4.1 extension keys)
+/// projected too, at every nesting level.
+///
+/// A key of a mapping projected as class `C` (the instance itself, or a nested
+/// class value such as a `sources` entry) is an extension key when no induced
+/// slot of `C` has it as its key (alias, else name). Each becomes triples
+/// about the node of that mapping, with predicate `extension_predicate(key)`.
+/// Values are mapped by their JSON type: strings (timestamps included) are
+/// `xsd:string` literals, integers `xsd:integer`, other numbers `xsd:double`,
+/// booleans `xsd:boolean`; null is skipped; each list item (recursively)
+/// is one triple; a mapping is a fresh blank node whose keys are all
+/// extension keys, projected the same way.
+pub fn project_instance_with_extensions(
+    view: &SchemaView,
+    class_name: &str,
+    subject: Term,
+    value: &Value,
+    triples: &mut Vec<Triple>,
+    blank_counter: &mut usize,
+    extension_predicate: &dyn Fn(&str) -> String,
+) {
+    project_object(
+        view,
+        class_name,
+        subject,
+        value,
+        triples,
+        blank_counter,
+        Some(extension_predicate),
+    );
+}
+
+/// The predicate IRI of an extension key; `None` skips extension keys.
+type ExtensionPredicate<'a> = Option<&'a dyn Fn(&str) -> String>;
+
+fn project_object(
+    view: &SchemaView,
+    class_name: &str,
+    subject: Term,
+    value: &Value,
+    triples: &mut Vec<Triple>,
+    blank_counter: &mut usize,
+    ext: ExtensionPredicate<'_>,
 ) {
     for class in view.class_is_a_chain(class_name) {
         if let Some(iri) = view.class_uri(&class) {
@@ -129,7 +185,8 @@ pub fn project_instance(
         }
     }
     let Value::Object(map) = value else { return };
-    for slot in view.induced_slots(class_name) {
+    let slots = view.induced_slots(class_name);
+    for slot in &slots {
         let Some(v) = map.get(slot.key()).filter(|v| !is_absent(v)) else {
             continue;
         };
@@ -141,12 +198,66 @@ pub fn project_instance(
             single => vec![single],
         };
         for item in items {
-            let o = project_value(view, class_name, &slot, item, triples, blank_counter);
+            let o = project_value(view, class_name, slot, item, triples, blank_counter, ext);
             triples.push(Triple {
                 s: subject.clone(),
                 p: p.clone(),
                 o,
             });
+        }
+    }
+    let Some(predicate) = ext else { return };
+    for (key, v) in map {
+        if slots.iter().any(|s| s.key() == key) {
+            continue;
+        }
+        project_extension_value(
+            &subject,
+            &predicate(key),
+            v,
+            triples,
+            blank_counter,
+            predicate,
+        );
+    }
+}
+
+/// Triples `subject predicate <value>` for an extension value (see
+/// [`project_instance_with_extensions`]).
+fn project_extension_value(
+    subject: &Term,
+    predicate: &str,
+    value: &Value,
+    triples: &mut Vec<Triple>,
+    counter: &mut usize,
+    ext: &dyn Fn(&str) -> String,
+) {
+    match value {
+        Value::Null => {}
+        Value::Array(items) => {
+            for item in items {
+                project_extension_value(subject, predicate, item, triples, counter, ext);
+            }
+        }
+        Value::Object(map) => {
+            let node = new_blank(counter);
+            triples.push(Triple {
+                s: subject.clone(),
+                p: predicate.to_string(),
+                o: node.clone(),
+            });
+            for (key, v) in map {
+                project_extension_value(&node, &ext(key), v, triples, counter, ext);
+            }
+        }
+        scalar => {
+            if let Some(o) = json_literal(scalar) {
+                triples.push(Triple {
+                    s: subject.clone(),
+                    p: predicate.to_string(),
+                    o,
+                });
+            }
         }
     }
 }
@@ -164,17 +275,26 @@ fn project_value(
     value: &Value,
     triples: &mut Vec<Triple>,
     counter: &mut usize,
+    ext: ExtensionPredicate<'_>,
 ) -> Term {
     if !slot.any_of.is_empty() {
         if let Some((alt, _, _)) = choose_any_of(view, class, slot, value, "") {
-            return project_value(view, class, &alt, value, triples, counter);
+            return project_value(view, class, &alt, value, triples, counter, ext);
         }
         return json_literal(value).unwrap_or_else(|| new_blank(counter));
     }
     match view.slot_range_kind(slot) {
         RangeKind::Class(range_class) if value.is_object() => {
             let node = new_blank(counter);
-            project_instance(view, &range_class, node.clone(), value, triples, counter);
+            project_object(
+                view,
+                &range_class,
+                node.clone(),
+                value,
+                triples,
+                counter,
+                ext,
+            );
             node
         }
         RangeKind::Type { base, .. } => {
@@ -396,6 +516,72 @@ mod tests {
             "\"1\"^^<http://www.w3.org/2001/XMLSchema#integer>"
         );
         assert_eq!(Term::Blank("x.y".into()).to_ntriples(), "_:x_y");
+    }
+
+    #[test]
+    fn extension_keys_project_at_every_level() {
+        let view = crate::aixf_view().expect("aixf");
+        let fm = serde_json::json!({
+            "type": "Claim",
+            "title": "T",
+            "x-acme-owner": "team:x",
+            "x-acme-tags": ["a", null, ["b"]],
+            "x-acme-meta": { "score": 1.5, "ok": true, "none": null },
+            "sources": [{ "resource": "r", "x-acme-weight": 3 }]
+        });
+        let ext = |k: &str| format!("urn:ext#{k}");
+        let mut triples = Vec::new();
+        let mut counter = 0;
+        let subject = Term::Iri("urn:c".into());
+        project_instance_with_extensions(
+            &view,
+            "AixfConcept",
+            subject.clone(),
+            &fm,
+            &mut triples,
+            &mut counter,
+            &ext,
+        );
+        let objects = |s: &Term, p: &str| -> Vec<Term> {
+            triples
+                .iter()
+                .filter(|t| &t.s == s && t.p == p)
+                .map(|t| t.o.clone())
+                .collect()
+        };
+        assert_eq!(
+            objects(&subject, "urn:ext#x-acme-owner"),
+            [Term::string("team:x")]
+        );
+        assert_eq!(
+            objects(&subject, "urn:ext#x-acme-tags"),
+            [Term::string("a"), Term::string("b")]
+        );
+        let meta = objects(&subject, "urn:ext#x-acme-meta");
+        let [meta @ Term::Blank(_)] = meta.as_slice() else {
+            panic!("one blank node expected: {meta:?}")
+        };
+        assert_eq!(
+            objects(meta, "urn:ext#score"),
+            [Term::typed("1.5", XSD_DOUBLE)]
+        );
+        assert_eq!(
+            objects(meta, "urn:ext#ok"),
+            [Term::typed("true", XSD_BOOLEAN)]
+        );
+        assert!(objects(meta, "urn:ext#none").is_empty());
+        let weight: Vec<&Triple> = triples
+            .iter()
+            .filter(|t| t.p == "urn:ext#x-acme-weight")
+            .collect();
+        assert_eq!(weight.len(), 1);
+        assert!(matches!(weight[0].s, Term::Blank(_)));
+        assert_eq!(weight[0].o, Term::typed("3", XSD_INTEGER));
+        // Declared keys keep their schema predicates only.
+        assert!(!triples.iter().any(|t| t.p == "urn:ext#title"
+            || t.p == "urn:ext#type"
+            || t.p == "urn:ext#sources"
+            || t.p == "urn:ext#resource"));
     }
 
     #[test]

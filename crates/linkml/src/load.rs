@@ -6,11 +6,11 @@ use crate::model::{SchemaDefinition, TypeDefinition};
 
 const OKF_SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../schemas/okf.linkml.yaml"
+    "/schemas/okf.linkml.yaml"
 ));
 const AIXF_SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../schemas/aixf.linkml.yaml"
+    "/schemas/aixf.linkml.yaml"
 ));
 
 /// IRI of the LinkML built-in types schema.
