@@ -175,11 +175,11 @@ on Linux, macOS and Windows runners, x64 and arm64. With `args`, the action also
 command:
 
 ```yaml
-- uses: machineink/akb@v0.1.0
+- uses: machineink/akb@main   # or a release tag v<version>, from the release after 0.1.0
   with:
     version: 0.1.0            # akb release to install, or latest (default)
     args: validate knowledge --aixf
-- uses: machineink/akb@v0.1.0
+- uses: machineink/akb@main
   with:
     args: validate kb --format sarif --exit-zero
     output-file: akb.sarif
