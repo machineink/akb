@@ -1,0 +1,27 @@
+[package]
+name = "rusalka-aixf"
+description = "AI-XF (AI eXchange Format) v0.6 extensions over OKF: stable ids, typed relationships, contradictions, federation, canonical form. WASM-safe."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["fs"]
+fs = ["rusalka-okf/fs"]
+
+[dependencies]
+rusalka-okf.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+percent-encoding.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

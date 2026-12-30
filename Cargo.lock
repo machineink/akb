@@ -1150,6 +1150,8 @@ dependencies = [
 name = "rusalka-aixf"
 version = "0.1.0"
 dependencies = [
+ "percent-encoding",
+ "regex",
  "rusalka-okf",
  "serde",
  "serde_json",
@@ -1162,15 +1164,11 @@ dependencies = [
 name = "rusalka-cli"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "clap",
- "rusalka-aixf",
  "rusalka-linkml",
  "rusalka-mcp",
  "rusalka-memory",
  "rusalka-okf",
- "rusalka-ontology",
- "rusalka-rdf",
  "serde",
  "serde_json",
  "tempfile",
@@ -1194,12 +1192,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "rmcp",
- "rusalka-aixf",
  "rusalka-linkml",
  "rusalka-memory",
  "rusalka-okf",
- "rusalka-ontology",
- "rusalka-rdf",
  "serde",
  "serde_json",
  "tempfile",
@@ -1210,7 +1205,6 @@ dependencies = [
 name = "rusalka-memory"
 version = "0.1.0"
 dependencies = [
- "rusalka-aixf",
  "rusalka-okf",
  "serde",
  "serde_json",
@@ -1255,7 +1249,8 @@ dependencies = [
  "oxigraph",
  "oxrdf",
  "oxttl",
- "rusalka-aixf",
+ "percent-encoding",
+ "regex",
  "rusalka-linkml",
  "rusalka-okf",
  "serde",
@@ -1268,7 +1263,6 @@ name = "rusalka-wasm"
 version = "0.1.0"
 dependencies = [
  "js-sys",
- "rusalka-aixf",
  "rusalka-linkml",
  "rusalka-okf",
  "serde",
