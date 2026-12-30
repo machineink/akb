@@ -1,0 +1,18 @@
+[package]
+name = "rusalka-linkml"
+description = "LinkML schemas for OKF and AI-XF: metamodel subset loader, instance validation, JSON Schema / SHACL / OWL generators. WASM-safe."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+rusalka-okf.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+thiserror.workspace = true

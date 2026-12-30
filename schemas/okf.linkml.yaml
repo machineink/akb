@@ -1,0 +1,401 @@
+id: https://w3id.org/okf/schema
+name: okf
+title: Open Knowledge Format (OKF) frontmatter
+description: |-
+  LinkML schema for the YAML frontmatter of Open Knowledge Format (OKF) v0.3
+  concept documents (OKF v0.3 §4, §5, §7, §10) and of the bundle-root
+  index.md (OKF v0.3 §8.1).
+
+  Conventions used by this schema (interpreted by the rusalka-linkml
+  validator and generators):
+
+  - Annotation `okf_type` on a class names the frontmatter `type` value the
+    class validates. The value `"*"` marks a fallback class for any `type`
+    (OKF v0.3 §4.1: consumers MUST accept unknown types). When several
+    classes match, the most specific one wins.
+  - Annotation `open_vocabulary: true` on an enum (or slot) means a value
+    outside the permissible values is kept and reported as a warning, not an
+    error (OKF v0.3 §11.2 rule 4; §5.4 for `status`).
+  - Annotation `closed: true` on a class would report unknown keys as
+    warnings. No OKF class is closed: consumers MUST NOT reject unknown keys
+    at any level (OKF v0.3 §4.1).
+  - A null value, an empty string and an empty list are the same as an
+    absent key, and a single value is accepted for a multivalued slot as a
+    one-item list (OKF v0.3 §11.2 rules 1 and 2).
+version: "0.3"
+license: Apache-2.0
+see_also:
+  - https://github.com/okfcli/rusalka/blob/main/docs/OKF-SPEC-v0.3.md
+prefixes:
+  linkml: https://w3id.org/linkml/
+  okf: https://w3id.org/okf/ns#
+  dcterms: http://purl.org/dc/terms/
+  xsd: http://www.w3.org/2001/XMLSchema#
+  prov: http://www.w3.org/ns/prov#
+  skos: http://www.w3.org/2004/02/skos/core#
+default_prefix: okf
+default_range: string
+imports:
+  - linkml:types
+
+types:
+  OkfTimestamp:
+    typeof: string
+    uri: xsd:string
+    description: >-
+      An OKF timestamp (OKF v0.3 §5 "Timestamps"): an RFC 3339 `date-time`
+      with an explicit offset (`2026-06-30T14:00:00Z`) or an RFC 3339
+      `full-date` (`2026-06-30`, the start of that day in UTC). No other form
+      is valid; a date-time without an offset is invalid. Kept as a string
+      (AI-XF v0.6.2 Appendix D.1).
+    pattern: "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])([Tt]([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\\.[0-9]+)?([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9]))?$"
+  Actor:
+    typeof: string
+    uri: xsd:string
+    description: >-
+      An actor (OKF v0.3 §7): `<producer>/<version>` for agents and tools
+      (`reference_agent/gemini-2.5-pro`) or `<scheme>:<id>` for other actors
+      (`human:ahormati`, `team:finance-fpa`, `process:finance-nightly`).
+      Other schemes are accepted and read as non-human.
+    pattern: "^([^\\s/:]+/\\S+|[a-z][a-z0-9+.-]*:\\S+)$"
+  OkfPath:
+    typeof: string
+    uri: xsd:string
+    description: >-
+      A path field value (OKF v0.3 §6.2): a URI reference (RFC 3986) that is
+      an absolute URL, a bundle-root path starting with `/`, or a path
+      relative to the directory of the containing file (OKF v0.3 §6).
+
+enums:
+  ConceptStatus:
+    description: >-
+      Lifecycle state of a concept (OKF v0.3 §5.4). Absent means `stable`.
+      A value outside this list is kept, is not `stable`, and is reported as
+      a warning (open vocabulary, OKF v0.3 §11.2 rule 4).
+    annotations:
+      open_vocabulary: true
+    permissible_values:
+      draft:
+        description: Not yet reviewed. Possibly incomplete (OKF v0.3 §5.4).
+      stable:
+        description: The default. Ready for consumption (OKF v0.3 §5.4).
+      deprecated:
+        description: Kept for links and history. Not current (OKF v0.3 §5.4).
+
+slots:
+  type:
+    description: >-
+      REQUIRED. A short string that identifies the kind of concept, used for
+      routing, filtering and presentation (OKF v0.3 §4.1). Not centrally
+      registered; unknown types are accepted.
+    range: string
+    required: true
+    slot_uri: okf:conceptType
+  title:
+    description: A display name for humans (OKF v0.3 §4.1, §8.1, §5.1).
+    range: string
+    slot_uri: dcterms:title
+  description:
+    description: One sentence about the concept or bundle (OKF v0.3 §4.1, §8.1).
+    range: string
+    slot_uri: dcterms:description
+  resource:
+    description: >-
+      A URI that identifies the underlying asset (OKF v0.3 §4.1), or a path
+      field (OKF v0.3 §6.2). In a `sources` entry it can also be a scope
+      descriptor that cannot be followed (OKF v0.3 §5.1).
+    range: string
+  tags:
+    description: >-
+      Short strings for cross-cutting categories (OKF v0.3 §4.1). A scalar is
+      one tag; consumers MUST NOT split it at commas (OKF v0.3 §11.2).
+    range: string
+    multivalued: true
+  sources:
+    description: The materials that a concept derives from (OKF v0.3 §5.1).
+    range: Source
+    multivalued: true
+    inlined: true
+    inlined_as_list: true
+  usage_window:
+    description: >-
+      The `{ from, to }` time range for each `usage_count` (OKF v0.3 §5.1).
+      Written once as a sibling of `sources`, or on one entry.
+    range: UsageWindow
+    inlined: true
+  generated:
+    description: How the current content was made (OKF v0.3 §5.2).
+    range: GenerationEvent
+    inlined: true
+  verified:
+    description: >-
+      Verification events (OKF v0.3 §5.2). A bare `{ by, at }` mapping is a
+      list with one item.
+    range: VerificationEvent
+    multivalued: true
+    inlined: true
+    inlined_as_list: true
+  status:
+    description: >-
+      Lifecycle state, `draft` | `stable` | `deprecated` (OKF v0.3 §5.4).
+      Absent means `stable`. Unknown values are kept and warned about.
+    range: ConceptStatus
+    annotations:
+      open_vocabulary: true
+  superseded_by:
+    description: >-
+      One path (OKF v0.3 §6.2) to the concept that replaces this one;
+      meaningful only with `status: deprecated` (OKF v0.3 §5.4).
+    range: OkfPath
+  stale_after:
+    description: >-
+      The absolute instant from which the content is stale, `now >=
+      stale_after` (OKF v0.3 §5.5). A value that does not parse is never fresh.
+    range: OkfTimestamp
+  timestamp:
+    description: >-
+      Legacy OKF v0.1 timestamp, read as a fallback for `generated.at` with
+      an unknown actor (OKF v0.3 §12.1, Appendix B). Do not write it.
+    range: string
+    deprecated: "OKF v0.1 key; use generated.at (OKF v0.3 Appendix B)"
+  id:
+    description: >-
+      A stable key of a `sources` entry, used as a footnote label for
+      per-claim attribution (OKF v0.3 §5.1).
+    range: string
+  author:
+    description: Who or what made the source, as an actor (OKF v0.3 §5.1, §7).
+    range: Actor
+  usage_count:
+    description: >-
+      How frequently something used the source `resource` during
+      `usage_window` (OKF v0.3 §5.1). A coarse liveness signal.
+    range: integer
+    minimum_value: 0
+  last_modified:
+    description: When the source itself last changed (OKF v0.3 §5.1).
+    range: OkfTimestamp
+  by:
+    description: An actor (OKF v0.3 §5.2, §7).
+    range: Actor
+  at:
+    description: A timestamp (OKF v0.3 §5, §5.2).
+    range: OkfTimestamp
+  runtime:
+    description: >-
+      How to run the computation; also tells how the executor and attester
+      read it and what `parameters` mean (OKF v0.3 §10.2). Examples:
+      `bigquery`, `postgres`, `dbt`, `python`, `Looker`.
+    range: string
+  parameters:
+    description: >-
+      The typed, named holes that the agent can fill (OKF v0.3 §10.2). A
+      single mapping is a list with one item.
+    range: Parameter
+    multivalued: true
+    inlined: true
+    inlined_as_list: true
+  computation:
+    description: >-
+      A path (OKF v0.3 §6.2) to a file that contains the computation, in
+      place of a fenced block in the body (OKF v0.3 §10.2, §10.3).
+    range: OkfPath
+  executor:
+    description: How to run the computation (OKF v0.3 §10.2).
+    range: Executor
+    inlined: true
+  attester:
+    description: The deterministic check of a run receipt (OKF v0.3 §10.2).
+    range: Attester
+    inlined: true
+  okf_version:
+    description: >-
+      The OKF version that the bundle uses, as a quoted string (OKF v0.3 §8.1,
+      §12).
+    range: string
+    recommended: true
+  license:
+    description: >-
+      The license of the bundle content, as an SPDX expression or a path
+      (OKF v0.3 §6.2) to a license file in the bundle (OKF v0.3 §8.1).
+    range: string
+    slot_uri: dcterms:license
+
+classes:
+  Concept:
+    description: >-
+      The frontmatter of an OKF concept document (OKF v0.3 §4.1). `type` is
+      the only required key; every other family is optional (OKF v0.3 §5,
+      §11). This class validates any `type` value that no more specific
+      class claims.
+    tree_root: true
+    class_uri: okf:Concept
+    annotations:
+      okf_type: "*"
+    slots:
+      - type
+      - title
+      - description
+      - resource
+      - tags
+      - sources
+      - usage_window
+      - generated
+      - verified
+      - status
+      - superseded_by
+      - stale_after
+      - timestamp
+
+  AttestedComputation:
+    description: >-
+      A concept with `type: Attested Computation`: a sanctioned computation
+      with a contract of `runtime`, `parameters`, `computation`, `executor`
+      and `attester` (OKF v0.3 §10).
+    is_a: Concept
+    class_uri: okf:AttestedComputation
+    annotations:
+      okf_type: Attested Computation
+    slots:
+      - runtime
+      - parameters
+      - computation
+      - executor
+      - attester
+    slot_usage:
+      runtime:
+        required: true
+        description: REQUIRED for this type (OKF v0.3 §10.2).
+
+  Parameter:
+    description: >-
+      One typed, named hole of an attested computation, `{ name, type,
+      required }` (OKF v0.3 §10.2).
+    class_uri: okf:Parameter
+    attributes:
+      name:
+        description: REQUIRED. The parameter name; its binding follows `runtime` (OKF v0.3 §10.2).
+        range: string
+        required: true
+      type:
+        description: >-
+          REQUIRED. The parameter type (OKF v0.3 §10.2). Common types are
+          `string`, `integer`, `number`, `boolean`, `date` and `timestamp`;
+          others are specific to a runtime.
+        range: string
+        required: true
+        slot_uri: okf:parameterType
+      required:
+        description: Whether the agent must supply a value. Defaults to false (OKF v0.3 §10.2).
+        range: boolean
+        ifabsent: "false"
+        slot_uri: okf:parameterRequired
+
+  Executor:
+    description: How to run an attested computation (OKF v0.3 §10.2).
+    class_uri: okf:Executor
+    slots:
+      - resource
+    slot_usage:
+      resource:
+        range: OkfPath
+        description: A path (OKF v0.3 §6.2) to run instructions or code (OKF v0.3 §10.2).
+    attributes:
+      receipt:
+        description: >-
+          The fields that a run must return, the evidence the attester
+          examines, for example `job_id` and `executed_sql` (OKF v0.3 §10.2).
+        range: string
+        multivalued: true
+
+  Attester:
+    description: >-
+      The deterministic (no LLM) check that takes a receipt and returns a
+      verdict (OKF v0.3 §10.2, §10.5).
+    class_uri: okf:Attester
+    slots:
+      - resource
+    slot_usage:
+      resource:
+        range: OkfPath
+        description: A path (OKF v0.3 §6.2) to the attester code (OKF v0.3 §10.2).
+
+  Source:
+    description: >-
+      One `sources` entry: a material the concept derives from, with optional
+      credibility signals (OKF v0.3 §5.1).
+    class_uri: okf:Source
+    slots:
+      - id
+      - resource
+      - title
+      - author
+      - usage_count
+      - last_modified
+      - usage_window
+    slot_usage:
+      resource:
+        required: true
+        description: >-
+          REQUIRED in an entry. A followable artifact (absolute URL or bundle
+          path) or a scope descriptor (OKF v0.3 §5.1).
+
+  UsageWindow:
+    description: The time range that `usage_count` values cover (OKF v0.3 §5.1).
+    class_uri: okf:UsageWindow
+    attributes:
+      from:
+        description: Start of the window, an OKF timestamp (OKF v0.3 §5).
+        range: OkfTimestamp
+        slot_uri: okf:usageFrom
+      to:
+        description: End of the window, an OKF timestamp (OKF v0.3 §5).
+        range: OkfTimestamp
+        slot_uri: okf:usageTo
+
+  GenerationEvent:
+    description: >-
+      `generated`: which actor produced the content and when it last changed
+      in meaning (OKF v0.3 §5.2).
+    class_uri: okf:GenerationEvent
+    slots:
+      - by
+      - at
+    slot_usage:
+      by:
+        required: true
+        description: REQUIRED in `generated`. An actor (OKF v0.3 §5.2, §7).
+      at:
+        description: >-
+          The time of the last meaningful change to the content (OKF v0.3
+          §5.2). Producers SHOULD use the date-time form.
+
+  VerificationEvent:
+    description: >-
+      One `verified` event: who or what confirmed the content, and when
+      (OKF v0.3 §5.2). Both keys are REQUIRED; consumers ignore an event that
+      lacks either.
+    class_uri: okf:VerificationEvent
+    slots:
+      - by
+      - at
+    slot_usage:
+      by:
+        required: true
+        description: REQUIRED. The verifying actor (OKF v0.3 §5.2, §7).
+      at:
+        required: true
+        description: REQUIRED. When the check happened (OKF v0.3 §5.2).
+
+  BundleMetadata:
+    description: >-
+      The optional frontmatter of the bundle-root `index.md` (OKF v0.3 §8.1).
+      Extension keys are permitted and describe the bundle.
+    class_uri: okf:BundleMetadata
+    annotations:
+      okf_file: index.md
+    slots:
+      - okf_version
+      - title
+      - description
+      - license

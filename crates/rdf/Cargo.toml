@@ -1,0 +1,27 @@
+[package]
+name = "rusalka-rdf"
+description = "RDF projection of OKF bundles with SPARQL (Oxigraph, Grafeo) and SHACL (Grafeo) backends."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["oxigraph", "grafeo"]
+oxigraph = ["dep:oxigraph"]
+grafeo = ["dep:grafeo"]
+
+[dependencies]
+rusalka-okf = { workspace = true, features = ["fs"] }
+rusalka-linkml.workspace = true
+oxrdf.workspace = true
+oxttl.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+oxigraph = { workspace = true, optional = true }
+grafeo = { workspace = true, optional = true, features = ["rdf"] }

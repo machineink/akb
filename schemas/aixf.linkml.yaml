@@ -1,0 +1,579 @@
+id: https://w3id.org/ai-xf/schema
+name: aixf
+title: AI eXchange Format (AI-XF) frontmatter and manifests
+description: |-
+  LinkML schema for AI-XF v0.6.2, a superset of OKF v0.3 (AI-XF v0.6.2 §2).
+  It extends the OKF concept frontmatter with identity, aliases, the
+  `provenance` map, typed `links` and `media` (AI-XF v0.6.2 §5, §6, §7.2,
+  §8), and describes the bundle manifest `manifest.ai-xf.yaml` (§10.3) and
+  the federation manifest `federation.ai-xf.yaml` (§9.5).
+
+  The conventions of the imported OKF schema apply (`okf_type`,
+  `open_vocabulary` and `closed` annotations; null, empty and single-item
+  values per OKF v0.3 §11.2). Instance keys that are not valid LinkML slot
+  names (`ai-xf`) are mapped with `alias`. A `sources` or `links` entry may
+  be a withheld marker (`any_of` with `WithheldMarker`, §6.1, §7.5).
+version: "0.6.2"
+license: Apache-2.0
+see_also:
+  - https://github.com/okfcli/rusalka/blob/main/docs/AI-XF-SPEC-v0.6.2.md
+prefixes:
+  linkml: https://w3id.org/linkml/
+  okf: https://w3id.org/okf/ns#
+  aixf: https://w3id.org/ai-xf/ns#
+  dcterms: http://purl.org/dc/terms/
+  xsd: http://www.w3.org/2001/XMLSchema#
+  prov: http://www.w3.org/ns/prov#
+  skos: http://www.w3.org/2004/02/skos/core#
+default_prefix: aixf
+default_range: string
+imports:
+  - linkml:types
+  - okf.linkml
+
+types:
+  KebabIdentifier:
+    typeof: string
+    uri: xsd:string
+    description: >-
+      A lowercase identifier with words separated by `-` and no `/`
+      (AI-XF v0.6.2 §5.2 for `id`, §9.1 for `namespace`). The `/` is
+      reserved for federation-qualified references (§9.2).
+    pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+  ContentHash:
+    typeof: string
+    uri: xsd:string
+    description: >-
+      A content hash in `<algo>:<hex>` form, for example `sha256:…`
+      (AI-XF v0.6.2 §8, §9.5).
+    pattern: "^[a-z0-9]+:[0-9a-fA-F]+$"
+
+enums:
+  Confidence:
+    description: >-
+      How authoritative the content is, independent of who verified it
+      (AI-XF v0.6.2 §7.2). An asserted signal; rank on derived signals first.
+    permissible_values:
+      high:
+        description: Authoritative content (AI-XF v0.6.2 §7.2).
+      medium:
+        description: Moderately authoritative content (AI-XF v0.6.2 §7.2).
+      low:
+        description: Weakly authoritative content (AI-XF v0.6.2 §7.2).
+  EpistemicSource:
+    description: The epistemic class of the content (AI-XF v0.6.2 §7.2).
+    permissible_values:
+      primary:
+        description: First-hand knowledge (AI-XF v0.6.2 §7.2).
+      secondary:
+        description: Documented knowledge (AI-XF v0.6.2 §7.2).
+      synthesis:
+        description: Compiled knowledge (AI-XF v0.6.2 §7.2).
+      external:
+        description: Imported knowledge (AI-XF v0.6.2 §7.2).
+  LinkState:
+    description: >-
+      Lifecycle of a `contradicts` edge (AI-XF v0.6.2 §6.5). A `contradicts`
+      edge with no `state` is `open`; consumers ignore `state` on other rels.
+    permissible_values:
+      open:
+        description: The contradiction is unresolved (AI-XF v0.6.2 §6.5).
+      resolved:
+        description: The contradiction was settled; see `resolved` (AI-XF v0.6.2 §6.5).
+  ResolutionOutcome:
+    description: How a contradiction was settled (AI-XF v0.6.2 §6.5).
+    permissible_values:
+      superseded:
+        description: One side won; the winner carries a `supersedes` edge (AI-XF v0.6.2 §6.5).
+      reconciled:
+        description: Both concepts were edited so they no longer conflict (AI-XF v0.6.2 §6.5).
+      both-stand:
+        description: The conflict is real and accepted (AI-XF v0.6.2 §6.5).
+  BundleSourceKind:
+    description: Where a federated bundle comes from (AI-XF v0.6.2 §9.5, Appendix C).
+    permissible_values:
+      git:
+        description: A git repository at a commit `ref`, optionally under `subdir` (AI-XF v0.6.2 §9.5).
+      path:
+        description: A directory `path` relative to the federation manifest (AI-XF v0.6.2 §9.5).
+      oci:
+        description: An OCI artifact `ref` with manifest `digest` (AI-XF v0.6.2 §9.5, Appendix C).
+  RelationshipType:
+    description: >-
+      The `rel` vocabulary of typed links (AI-XF v0.6.2 §6.2): the core
+      values with their inverses, and the registered extension rels. Custom
+      lowercase kebab-case values are allowed and read as `relates-to`, so
+      this is an open vocabulary (unknown values produce a warning).
+      Annotation `inverse` names the inverse rel (§6.3); `symmetric: true`
+      marks rels that are their own inverse; `registered_extension: true`
+      marks the registered extension rels.
+    annotations:
+      open_vocabulary: true
+    permissible_values:
+      relates-to:
+        description: Generic association (symmetric) (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: relates-to, symmetric: true }
+      part-of:
+        description: Composition / containment (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: has-part }
+      has-part:
+        description: Inverse of `part-of` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: part-of }
+      depends-on:
+        description: Requires the target to function (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: depended-on-by }
+      depended-on-by:
+        description: Inverse of `depends-on` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: depends-on }
+      references:
+        description: Cites or points at the target (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: referenced-by }
+      referenced-by:
+        description: Inverse of `references` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: references }
+      derived-from:
+        description: Was produced from the target (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: source-of }
+      source-of:
+        description: Inverse of `derived-from` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: derived-from }
+      supersedes:
+        description: Replaces the target; the target is deprecated (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: superseded-by }
+      superseded-by:
+        description: Inverse of `supersedes` (AI-XF v0.6.2 §6.2, §6.6).
+        annotations: { inverse: supersedes }
+      contradicts:
+        description: Known conflict (symmetric) with a lifecycle (AI-XF v0.6.2 §6.2, §6.5).
+        annotations: { inverse: contradicts, symmetric: true }
+      supports:
+        description: The containing concept is evidence for the target (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: supported-by }
+      supported-by:
+        description: Inverse of `supports` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: supports }
+      merged-into:
+        description: The containing concept was absorbed by the target and is a tombstone (AI-XF v0.6.2 §6.2, §6.6).
+        annotations: { inverse: merged-from }
+      merged-from:
+        description: Inverse of `merged-into` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: merged-into }
+      split-from:
+        description: The containing concept was carved out of the target (AI-XF v0.6.2 §6.2, §6.6).
+        annotations: { inverse: split-into }
+      split-into:
+        description: Inverse of `split-from` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: split-from }
+      imported:
+        description: The containing concept is a copy of the target in another bundle (AI-XF v0.6.2 §6.2, §9.6).
+        annotations: { inverse: exported-to }
+      exported-to:
+        description: Inverse of `imported` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: imported }
+      authored-by:
+        description: Attribution to a person or agent concept (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: author-of }
+      author-of:
+        description: Inverse of `authored-by` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: authored-by }
+      describes:
+        description: Explains or documents the target (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: described-by }
+      described-by:
+        description: Inverse of `describes` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: describes }
+      depicts:
+        description: Registered extension rel; a visual asset shows the target (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: depicted-in, registered_extension: true }
+      depicted-in:
+        description: Registered extension rel; inverse of `depicts` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: depicts, registered_extension: true }
+      remediates:
+        description: Registered extension rel; a runbook fixes the target (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: remediated-by, registered_extension: true }
+      remediated-by:
+        description: Registered extension rel; inverse of `remediates` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: remediates, registered_extension: true }
+      discusses:
+        description: Registered extension rel; a recording or thread covers the target (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: discussed-in, registered_extension: true }
+      discussed-in:
+        description: Registered extension rel; inverse of `discusses` (AI-XF v0.6.2 §6.2).
+        annotations: { inverse: discusses, registered_extension: true }
+
+slots:
+  aliases:
+    description: >-
+      Alternative names or labels for the concept; old paths, titles and
+      merged ids accumulate here (AI-XF v0.6.2 §5.4, §6.6).
+    range: string
+    multivalued: true
+  provenance:
+    description: Trust metadata OKF does not carry (AI-XF v0.6.2 §7.2).
+    range: Provenance
+    inlined: true
+  links:
+    description: >-
+      Typed relationships (AI-XF v0.6.2 §6.1). An entry is a link object or
+      a withheld marker `{ withheld: n }`.
+    multivalued: true
+    inlined: true
+    inlined_as_list: true
+    any_of:
+      - range: TypedLink
+      - range: WithheldMarker
+  media:
+    description: Identity for binary assets the concept owns or references (AI-XF v0.6.2 §8).
+    range: MediaObject
+    multivalued: true
+    inlined: true
+    inlined_as_list: true
+  rel:
+    description: >-
+      The relationship type (AI-XF v0.6.2 §6.1, §6.2): a core or registered
+      value, or any custom lowercase kebab-case string.
+    range: RelationshipType
+    pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    annotations:
+      open_vocabulary: true
+  to:
+    description: >-
+      The target concept: an `id` (preferred), a bundle-relative path, or a
+      federation-qualified reference `namespace/id` or
+      `ai-xf://namespace/id` (AI-XF v0.6.2 §6.1, §9.2).
+    range: string
+  note:
+    description: One-line human explanation of this specific edge (AI-XF v0.6.2 §6.1).
+    range: string
+  state:
+    description: Lifecycle of a `contradicts` edge (AI-XF v0.6.2 §6.1, §6.5).
+    range: LinkState
+  resolved:
+    description: How a contradiction was settled (AI-XF v0.6.2 §6.1, §6.5).
+    range: Resolution
+    inlined: true
+  outcome:
+    description: The outcome of a contradiction (AI-XF v0.6.2 §6.5).
+    range: ResolutionOutcome
+  withheld:
+    description: >-
+      The number of entries removed for a reader who may not see them
+      (AI-XF v0.6.2 §6.1 withheld links, §7.5 withheld sources).
+    range: integer
+    minimum_value: 1
+  uri:
+    description: >-
+      Where the asset currently lives: a bundle-relative path or an absolute
+      URI (AI-XF v0.6.2 §8).
+    range: string
+  hash:
+    description: >-
+      Content hash in `<algo>:<hex>` form; the asset's identity, stable
+      across moves (AI-XF v0.6.2 §8).
+    range: ContentHash
+    recommended: true
+  describes:
+    description: >-
+      The `id` (or `namespace/id`) of the concept the asset is about, when it
+      is not the containing concept (AI-XF v0.6.2 §8).
+    range: string
+  embedding:
+    description: Pointer (URI) to a stored embedding of the asset's content (AI-XF v0.6.2 §8).
+    range: string
+  ai_xf:
+    description: The AI-XF spec version this file targets, a quoted string (AI-XF v0.6.2 §9.5, §10.3).
+    alias: ai-xf
+    range: string
+    slot_uri: aixf:specVersion
+  name:
+    description: >-
+      Descriptive bundle identifier; MAY change (AI-XF v0.6.2 §10.3).
+      Required at Level 1 (§11).
+    range: string
+  namespace:
+    description: >-
+      Federation namespace: lowercase kebab-case, unique within the
+      federation, stable for the life of the bundle (AI-XF v0.6.2 §9.1).
+    range: KebabIdentifier
+  producer:
+    description: The tool or person that generated the bundle, as an actor (AI-XF v0.6.2 §10.3).
+    range: Actor
+  conformance:
+    description: The highest conformance level the producer claims, 0 to 3 (AI-XF v0.6.2 §10.3, §11).
+    range: integer
+    minimum_value: 0
+    maximum_value: 3
+  vocabularies:
+    description: Shared vocabulary pointers (AI-XF v0.6.2 §9.3).
+    range: Vocabularies
+    inlined: true
+  counts:
+    description: Optional, informational counts (AI-XF v0.6.2 §10.3).
+    range: BundleCounts
+    inlined: true
+  federation:
+    description: The federation name (AI-XF v0.6.2 §9.5).
+    range: string
+  precedence:
+    description: >-
+      Namespaces tried first, in order, for unqualified references not found
+      in their own bundle (AI-XF v0.6.2 §9.2, §9.5).
+    range: KebabIdentifier
+    multivalued: true
+  bundles:
+    description: The bundles a federation holds and where each came from (AI-XF v0.6.2 §9.5).
+    range: FederatedBundle
+    multivalued: true
+    inlined: true
+    inlined_as_list: true
+
+classes:
+  AixfExtensions:
+    description: >-
+      Mixin carrying the frontmatter keys AI-XF adds to every OKF concept
+      (AI-XF v0.6.2 §5.2, §5.4), and the AI-XF widening of `sources` to allow
+      a withheld marker (§7.5).
+    mixin: true
+    class_uri: aixf:AixfExtensions
+    slots:
+      - id
+      - sources
+      - aliases
+      - provenance
+      - links
+      - media
+    slot_usage:
+      id:
+        description: >-
+          A stable identifier that uniquely names the concept within the
+          bundle; lowercase kebab-case, no `/` (AI-XF v0.6.2 §5.2). SHOULD be
+          present; the bundle-relative path is the identity when absent.
+        range: KebabIdentifier
+        recommended: true
+      sources:
+        description: >-
+          The OKF `sources` list (OKF v0.3 §5.1), where one entry MAY instead
+          be a withheld marker `{ withheld: n }` (AI-XF v0.6.2 §7.1, §7.5).
+        any_of:
+          - range: Source
+          - range: WithheldMarker
+
+  AixfConcept:
+    description: >-
+      An AI-XF concept: every AI-XF concept is a valid OKF concept (AI-XF
+      v0.6.2 §2) plus identity, aliases, provenance, typed links and media
+      (§5). Validates any `type` value no more specific class claims.
+    is_a: Concept
+    mixins:
+      - AixfExtensions
+    tree_root: true
+    class_uri: aixf:Concept
+    annotations:
+      okf_type: "*"
+
+  AixfAttestedComputation:
+    description: >-
+      An OKF Attested Computation (OKF v0.3 §10) written in an AI-XF bundle,
+      with the AI-XF additions (AI-XF v0.6.2 §5.5: keys OKF defines keep
+      their meaning).
+    is_a: AttestedComputation
+    mixins:
+      - AixfExtensions
+    class_uri: aixf:AttestedComputation
+    annotations:
+      okf_type: Attested Computation
+
+  Provenance:
+    description: >-
+      The AI-XF `provenance` map: only what OKF lacks (AI-XF v0.6.2 §7.2).
+      Custom provenance keys are allowed and preserved.
+    class_uri: aixf:Provenance
+    attributes:
+      confidence:
+        description: How authoritative the content is (AI-XF v0.6.2 §7.2).
+        range: Confidence
+        slot_uri: aixf:confidence
+      source:
+        description: >-
+          The epistemic class of the content; distinct from `sources`
+          (AI-XF v0.6.2 §7.2).
+        range: EpistemicSource
+        slot_uri: aixf:epistemicSource
+
+  TypedLink:
+    description: >-
+      One `links` entry: a directed, typed edge from the containing concept to
+      `to` (AI-XF v0.6.2 §6.1). Extension keys are allowed.
+    class_uri: aixf:Link
+    slots:
+      - rel
+      - to
+      - note
+      - by
+      - at
+      - state
+      - resolved
+      - verified
+    slot_usage:
+      rel:
+        required: true
+      to:
+        required: true
+      by:
+        description: The actor that asserted this edge (AI-XF v0.6.2 §6.1, §7.1).
+      at:
+        description: When the edge was asserted (AI-XF v0.6.2 §6.1, §5.6).
+      verified:
+        description: >-
+          Verification events for this edge, same shape as the concept-level
+          field (AI-XF v0.6.2 §6.1).
+
+  WithheldMarker:
+    description: >-
+      A marker that replaces removed `links` or `sources` entries, naming
+      only their count (AI-XF v0.6.2 §6.1, §7.5). It has no `resource`, `rel`
+      or `to` and MUST NOT be resolved or cited.
+    class_uri: aixf:WithheldMarker
+    slots:
+      - withheld
+    slot_usage:
+      withheld:
+        required: true
+
+  Resolution:
+    description: How a contradiction was settled (AI-XF v0.6.2 §6.5).
+    class_uri: aixf:Resolution
+    slots:
+      - by
+      - at
+      - outcome
+    slot_usage:
+      by:
+        required: true
+        description: REQUIRED. Who resolved the contradiction (AI-XF v0.6.2 §6.5, Level 2 §11).
+
+  MediaObject:
+    description: >-
+      One `media` entry: identity for a binary asset (AI-XF v0.6.2 §8). It
+      does not make the asset a concept.
+    class_uri: aixf:MediaObject
+    slots:
+      - uri
+      - hash
+      - title
+      - describes
+      - embedding
+    slot_usage:
+      uri:
+        required: true
+
+  BundleManifest:
+    description: >-
+      The bundle manifest `manifest.ai-xf.yaml` at the bundle root (AI-XF
+      v0.6.2 §10.3). Not a concept.
+    class_uri: aixf:BundleManifest
+    annotations:
+      aixf_file: manifest.ai-xf.yaml
+    slots:
+      - ai_xf
+      - name
+      - namespace
+      - description
+      - producer
+      - conformance
+      - vocabularies
+      - counts
+    slot_usage:
+      ai_xf:
+        required: true
+      name:
+        recommended: true
+    attributes:
+      bundle_generated:
+        description: >-
+          When the manifest was generated, an OKF timestamp (AI-XF v0.6.2
+          §10.3). Written `generated`; not the concept-level `generated` map.
+        alias: generated
+        range: OkfTimestamp
+        slot_uri: aixf:manifestGenerated
+
+  Vocabularies:
+    description: >-
+      Pointers to the shared `type` and `rel` vocabularies a bundle or
+      federation targets (AI-XF v0.6.2 §9.3).
+    class_uri: aixf:Vocabularies
+    attributes:
+      types:
+        description: Location of the `type` vocabulary document (AI-XF v0.6.2 §9.3).
+        range: string
+        slot_uri: aixf:typeVocabulary
+      rels:
+        description: Location of the `rel` vocabulary document (AI-XF v0.6.2 §9.3).
+        range: string
+        slot_uri: aixf:relVocabulary
+
+  BundleCounts:
+    description: Informational counts in a bundle manifest (AI-XF v0.6.2 §10.3).
+    class_uri: aixf:BundleCounts
+    attributes:
+      concepts:
+        description: The number of concepts in the bundle (AI-XF v0.6.2 §10.3).
+        range: integer
+        minimum_value: 0
+        slot_uri: aixf:conceptCount
+
+  FederationManifest:
+    description: >-
+      The federation manifest `federation.ai-xf.yaml` describing which
+      bundles a consumer holds and where each came from (AI-XF v0.6.2 §9.5).
+    class_uri: aixf:FederationManifest
+    annotations:
+      aixf_file: federation.ai-xf.yaml
+    slots:
+      - ai_xf
+      - federation
+      - vocabularies
+      - precedence
+      - bundles
+    slot_usage:
+      ai_xf:
+        required: true
+
+  FederatedBundle:
+    description: One bundle of a federation (AI-XF v0.6.2 §9.5).
+    class_uri: aixf:FederatedBundle
+    slots:
+      - namespace
+    slot_usage:
+      namespace:
+        required: true
+        description: >-
+          MUST equal the `namespace` in the bundle's own manifest; two
+          entries MUST NOT share one (AI-XF v0.6.2 §9.5).
+    attributes:
+      source:
+        description: Where the bundle comes from (AI-XF v0.6.2 §9.5).
+        range: BundleSourceKind
+        slot_uri: aixf:bundleSource
+      repo:
+        description: "The git repository URL, for `source: git` (AI-XF v0.6.2 §9.5)."
+        range: string
+        slot_uri: aixf:repo
+      ref:
+        description: >-
+          The exact git commit, or the OCI reference, held; a string (quote an
+          all-digit SHA) (AI-XF v0.6.2 §9.5).
+        range: string
+        slot_uri: aixf:ref
+      subdir:
+        description: The bundle root relative to the repository root, for git sources (AI-XF v0.6.2 §9.5).
+        range: string
+        slot_uri: aixf:subdir
+      path:
+        description: The bundle root relative to the federation manifest, for path sources (AI-XF v0.6.2 §9.5).
+        range: string
+        slot_uri: aixf:path
+      digest:
+        description: "The OCI artifact's manifest digest, for `source: oci` (AI-XF v0.6.2 §9.5)."
+        range: ContentHash
+        slot_uri: aixf:digest
