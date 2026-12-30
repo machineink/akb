@@ -57,7 +57,16 @@ if [ ! -x "$BIN/akb" ] && [ ! -f "$BIN/akb.exe" ]; then
   [ "$have" = "$want" ] || { echo "::error::checksum mismatch for $ASSET: $have != $want" >&2; exit 1; }
   mkdir -p "$DEST"
   case "$EXT" in
-    zip) if command -v unzip >/dev/null; then (cd "$DEST" && unzip -q -o "$work/$ASSET"); else tar -xf "$work/$ASSET" -C "$DEST"; fi ;;
+    zip)
+      if command -v unzip >/dev/null; then (cd "$DEST" && unzip -q -o "$work/$ASSET")
+      elif command -v powershell >/dev/null || command -v pwsh >/dev/null; then
+        # Windows runners have no unzip, and Git Bash's GNU tar reads "D:" as a remote host.
+        ps=$(command -v pwsh || command -v powershell)
+        win() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
+        "$ps" -NoProfile -NonInteractive -Command \
+          "Expand-Archive -LiteralPath '$(win "$work/$ASSET")' -DestinationPath '$(win "$DEST")' -Force"
+      else tar --force-local -xf "$work/$ASSET" -C "$DEST"; fi
+      ;;
     *) tar -xzf "$work/$ASSET" -C "$DEST" ;;
   esac
 fi
