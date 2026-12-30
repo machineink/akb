@@ -36,7 +36,7 @@
   - `--promote` accepts any of them.
   - Every finding uses the same `Finding` shape and SARIF mapping.
 - **Severities depend on the spec version.** Each `RuleDef` carries a v0.2 severity (the okfcli reference) and a v0.3 severity, and the bundle's declared `okf_version` selects which applies.
-- **LinkML is the single source of truth for the frontmatter model.** These all come from `schemas/okf.linkml.yaml` and `schemas/aixf.linkml.yaml`:
+- **LinkML is the single source of truth for the frontmatter model.** These all come from `crates/linkml/schemas/okf.linkml.yaml` and `crates/linkml/schemas/aixf.linkml.yaml`:
   - JSON Schema
   - SHACL shapes
   - OWL

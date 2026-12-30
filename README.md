@@ -23,7 +23,7 @@ Command coverage is based on the Go reference CLI [okfcli/okf](https://github.co
 |---|---|---|
 | `akb-okf` (`crates/okf`) | Core: YAML 1.2 core-schema reader, bundle discovery, link resolution, trust and freshness, validation rules, graph, search, index generation, minimal-diff editing, SARIF | ✅ (`--no-default-features`) |
 | `akb-aixf` (`crates/aixf`) | AI-XF v0.6.2: ids, aliases, typed links and inverses, contradictions, tombstones, federation resolution, canonical form and `sha256:` hash, conformance levels 0–3, curation stats | ✅ |
-| `akb-linkml` (`crates/linkml`) | LinkML metamodel subset, `schemas/okf.linkml.yaml` and `schemas/aixf.linkml.yaml`, instance validation, JSON Schema / SHACL / OWL / Markdown generators, RDF projection | ✅ |
+| `akb-linkml` (`crates/linkml`) | LinkML metamodel subset, `crates/linkml/schemas/okf.linkml.yaml` and `crates/linkml/schemas/aixf.linkml.yaml`, instance validation, JSON Schema / SHACL / OWL / Markdown generators, RDF projection | ✅ |
 | `akb-rdf` (`crates/rdf`) | Bundle → RDF projection, SPARQL (Oxigraph, Grafeo), SHACL Core (Grafeo) | native |
 | `akb-ontology` (`crates/ontology`) | Ontology registry (`.okf/ontology.yaml`), built-in vocabularies (SKOS, DCTERMS, DCAT, PROV, schema.org subset, OKF, AI-XF), type mapping, coverage, SKOS/OWL export, diff | native |
 | `akb-memory` (`crates/memory`) | Agent memory: remember / recall / verify / link / contradict / resolve / forget-as-tombstone, context digests, harness install snippets | native |

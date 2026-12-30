@@ -177,8 +177,11 @@ name = "akb-server"
 version = "0.1.0"
 dependencies = [
  "akb-aixf",
+ "akb-linkml",
  "akb-oci",
  "akb-okf",
+ "akb-ontology",
+ "akb-rdf",
  "anyhow",
  "async-trait",
  "axum",
