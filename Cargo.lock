@@ -1165,6 +1165,7 @@ name = "rusalka-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "rusalka-aixf",
  "rusalka-linkml",
  "rusalka-mcp",
  "rusalka-memory",
@@ -1192,6 +1193,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "rmcp",
+ "rusalka-aixf",
  "rusalka-linkml",
  "rusalka-memory",
  "rusalka-okf",
@@ -1230,8 +1232,10 @@ dependencies = [
 name = "rusalka-ontology"
 version = "0.1.0"
 dependencies = [
+ "oxigraph",
  "oxrdf",
  "oxttl",
+ "percent-encoding",
  "rusalka-linkml",
  "rusalka-okf",
  "rusalka-rdf",
@@ -1263,6 +1267,7 @@ name = "rusalka-wasm"
 version = "0.1.0"
 dependencies = [
  "js-sys",
+ "rusalka-aixf",
  "rusalka-linkml",
  "rusalka-okf",
  "serde",
