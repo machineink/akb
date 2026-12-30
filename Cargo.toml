@@ -8,7 +8,9 @@ members = [
     "crates/ontology",
     "crates/memory",
     "crates/mcp",
-    "crates/cli",
+    "bins/akb",
+    "bins/akb-server",
+    "crates/oci",
     "crates/wasm",
 ]
 default-members = [
@@ -19,7 +21,9 @@ default-members = [
     "crates/ontology",
     "crates/memory",
     "crates/mcp",
-    "crates/cli",
+    "bins/akb",
+    "bins/akb-server",
+    "crates/oci",
 ]
 
 [workspace.package]

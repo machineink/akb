@@ -22,7 +22,7 @@ static RULES: &[RuleDef] = &[
         v02: Sev::Error,
         v03: Sev::Error,
         description: "frontmatter violates the LinkML schema (required slot, range, enum, pattern)",
-        suggestion: Some("See okf linkml schema --format markdown for the slot definitions."),
+        suggestion: Some("See akb linkml schema --format markdown for the slot definitions."),
     },
     RuleDef {
         id: RULE_WARNING,

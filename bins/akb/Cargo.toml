@@ -1,6 +1,6 @@
 [package]
-name = "akb-cli"
-description = "okf: agentic-first command-line toolkit for the Open Knowledge Format, AI-XF, LinkML, SPARQL/SHACL, ontologies and agent memory."
+name = "akb"
+description = "akb: agentic-first command-line toolkit for the Open Knowledge Format, AI-XF, LinkML, SPARQL/SHACL, ontologies and agent memory."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [[bin]]
-name = "okf"
+name = "akb"
 path = "src/main.rs"
 
 [dependencies]

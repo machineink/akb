@@ -98,7 +98,7 @@ rules! {
     FM_TAGS_RECOMMENDED = "okf/frontmatter/tags-recommended", W, W, "frontmatter 'tags' is recommended (OKF §4.1)";
     FM_TIMESTAMP_FUTURE = "okf/frontmatter/timestamp-future", W, W, "frontmatter 'timestamp' is more than a year in the future";
     FM_TITLE_RECOMMENDED = "okf/frontmatter/title-recommended", W, W, "frontmatter 'title' is recommended (OKF §4.1)";
-    FM_TYPE_REQUIRED = "okf/frontmatter/type-required", E, W, "frontmatter 'type' is required; without it the file is not a concept (OKF §3.2, §4.1)", "Reuse a local concept type from okf describe.";
+    FM_TYPE_REQUIRED = "okf/frontmatter/type-required", E, W, "frontmatter 'type' is required; without it the file is not a concept (OKF §3.2, §4.1)", "Reuse a local concept type from akb describe.";
     FM_UNCLOSED = "okf/frontmatter/unclosed", E, E, "frontmatter block is not closed by a --- line (OKF §4)";
 
     LEGACY_CITATIONS = "okf/legacy/citations", W, W, "legacy '# Citations' list is superseded by the 'sources' frontmatter family (OKF Appendix B)", "Move citations into sources[] and cite claims with [^id] footnotes.";
@@ -202,7 +202,7 @@ pub struct RuleInfo {
     pub suggestion: Option<&'static str>,
 }
 
-/// Catalog of rules for `okf schema rules`.
+/// Catalog of rules for `akb schema rules`.
 pub fn catalog(v: SpecVersion) -> Vec<RuleInfo> {
     ids()
         .into_iter()

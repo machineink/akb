@@ -54,8 +54,8 @@ and retire with memory_forget (tombstones, never deletion). Validate after writi
 impl ServerHandler for OkfServer {
     fn get_info(&self) -> ServerConfig {
         let mut info = Implementation::default();
-        info.name = "okf".into();
-        info.title = Some("OKF knowledge bundles".into());
+        info.name = "akb".into();
+        info.title = Some("akb: OKF knowledge bundles".into());
         info.version = env!("CARGO_PKG_VERSION").into();
         info.description = Some(
             "Open Knowledge Format, AI-XF, LinkML, SPARQL/SHACL, ontology and agent-memory tools"

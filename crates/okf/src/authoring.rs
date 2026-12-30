@@ -42,7 +42,7 @@ pub fn template(type_name: &str) -> Result<String, TemplateError> {
     ))
 }
 
-/// Field conventions for authoring OKF v0.3 concepts (`okf schema concept`).
+/// Field conventions for authoring OKF v0.3 concepts (`akb schema concept`).
 pub fn concept_schema() -> Value {
     let event = json!({"by": "actor: <producer>/<version>, human:<id>, team:<id>, process:<id>", "at": "RFC 3339 date-time with an offset, e.g. 2026-06-25T09:00:00Z"});
     json!({
@@ -55,7 +55,7 @@ pub fn concept_schema() -> Value {
         "extensions": "Keep unknown keys when editing. Name your own keys x-<producer>-<name>.",
         "timestamps": {"forms": ["date-time with offset (2026-06-30T14:00:00Z)", "date only (2026-06-30, start of day UTC)"], "invalid": "a date-time without an offset"},
         "fields": {
-            "type": {"type": "string", "description": "Nonempty, open vocabulary. Reuse types from okf describe."},
+            "type": {"type": "string", "description": "Nonempty, open vocabulary. Reuse types from akb describe."},
             "title": "string",
             "description": "one sentence",
             "tags": "list of strings; a scalar is one tag and is never split at commas",
@@ -81,12 +81,12 @@ pub fn concept_schema() -> Value {
         "citation": {
             "join": "Match each claim footnote label to sources[].id",
             "example": "---\ntype: Reference\nsources: [{id: policy, resource: https://example.org/policy}]\n---\nClaim.[^policy]\n\n[^policy]: Policy",
-            "check": "okf validate <bundle> --strict-citations"
+            "check": "akb validate <bundle> --strict-citations"
         }
     })
 }
 
-/// Counts by type, tag, status and trust tier (`okf describe`).
+/// Counts by type, tag, status and trust tier (`akb describe`).
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Description {
     /// Number of concepts.

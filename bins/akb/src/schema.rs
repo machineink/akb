@@ -1,4 +1,4 @@
-//! `okf schema`: machine-readable CLI metadata generated from the clap definition,
+//! `akb schema`: machine-readable CLI metadata generated from the clap definition,
 //! so it can never drift from the real command surface.
 
 use akb_okf::envelope::{EXIT_CODES, exit};
@@ -159,11 +159,11 @@ pub fn commands() -> Vec<Value> {
 /// The whole schema document.
 pub fn root() -> Value {
     json!({
-        "name": "okf",
+        "name": "akb",
         "version": env!("CARGO_PKG_VERSION"),
         "description": "Rust toolkit for the Open Knowledge Format (OKF v0.3) with AI-XF, LinkML, SPARQL/SHACL, ontology and agent-memory extensions",
         "okf_version": akb_okf::bundle::LATEST_VERSION,
-        "global_flags": [{"name": "now", "type": "string", "env": "OKF_NOW", "description": "evaluate staleness at this RFC 3339 instant"}],
+        "global_flags": [{"name": "now", "type": "string", "env": "AKB_NOW", "description": "evaluate staleness at this RFC 3339 instant"}],
         "commands": commands(),
         "exit_codes": EXIT_CODES.iter().map(|(c, d)| json!({"code": c, "description": d})).collect::<Vec<_>>(),
     })

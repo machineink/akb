@@ -202,7 +202,7 @@ impl OntologyManager {
     }
 }
 
-/// Turtle texts of every registered ontology (for `okf sparql --with-ontologies`).
+/// Turtle texts of every registered ontology (for `akb sparql --with-ontologies`).
 /// Fails when a registered ontology cannot be loaded.
 pub fn ontology_triples(mgr: &OntologyManager) -> Result<Vec<String>> {
     let mut out = Vec::new();

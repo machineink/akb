@@ -1,6 +1,6 @@
 # akb — agentic knowledge base
 
-A Rust implementation of the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) (**OKF v0.3**, with v0.2/v0.1 compatibility): a WASM-compliant parser and validator, an agentic-first `okf` command line, and an MCP server. It also covers:
+A Rust implementation of the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) (**OKF v0.3**, with v0.2/v0.1 compatibility): a WASM-compliant parser and validator, an agentic-first `akb` command line, and an MCP server. It also covers:
 
 - **AI-XF v0.6.2** extensions ([AI eXchange Format](https://github.com/DavidROliverBA/ai-xf-format)): stable ids, typed relationships, contradictions, federation and canonical form.
 - **LinkML** schemas for OKF and AI-XF. JSON Schema, SHACL and OWL are generated from them.
@@ -21,27 +21,27 @@ Command coverage is based on the Go reference CLI [okfcli/okf](https://github.co
 | `akb-ontology` (`crates/ontology`) | Ontology registry (`.okf/ontology.yaml`), built-in vocabularies (SKOS, DCTERMS, DCAT, PROV, schema.org subset, OKF, AI-XF), type mapping, coverage, SKOS/OWL export, diff | native |
 | `akb-memory` (`crates/memory`) | Agent memory: remember / recall / verify / link / contradict / resolve / forget-as-tombstone, context digests, harness install snippets | native |
 | `akb-mcp` (`crates/mcp`) | MCP server: a transport-agnostic toolbox and an `rmcp` stdio adapter | native |
-| `akb-cli` (`crates/cli`) | The `okf` binary | native |
+| `akb-cli` (`crates/cli`) | The `akb` binary | native |
 | `akb-wasm` (`crates/wasm`) | `wasm-bindgen` bindings for the parser, validator, graph, search and LinkML | wasm32 |
 
 ## Quick start
 
 ```bash
-cargo install --path crates/cli          # installs `okf`
+cargo install --path crates/cli          # installs `akb`
 
-okf init ./kb --title "Acme analytics" --log
-okf template --type Table                 # draft concept in JSON, writes nothing
-okf validate ./kb                         # JSON report; exit 1 on errors
-okf validate ./kb --format sarif --exit-zero > okf.sarif
-okf index ./kb --dry-run                  # preview index.md regeneration
-okf search ./kb -q "gross margin"         # ranked, trust- and lifecycle-aware
-okf graph ./kb --format mermaid
-okf schema                                # machine-readable CLI surface
+akb init ./kb --title "Acme analytics" --log
+akb template --type Table                 # draft concept in JSON, writes nothing
+akb validate ./kb                         # JSON report; exit 1 on errors
+akb validate ./kb --format sarif --exit-zero > okf.sarif
+akb index ./kb --dry-run                  # preview index.md regeneration
+akb search ./kb -q "gross margin"         # ranked, trust- and lifecycle-aware
+akb graph ./kb --format mermaid
+akb schema                                # machine-readable CLI surface
 ```
 
 ## The `knowledge/` bundle
 
-`knowledge/` is a knowledge bundle about akb itself. It is built entirely with the `okf` CLI by `scripts/build-knowledge.sh`, and the build is reproducible byte for byte.
+`knowledge/` is a knowledge bundle about akb itself. It is built entirely with the `akb` CLI by `scripts/build-knowledge.sh`, and the build is reproducible byte for byte.
 
 - **Contents:** 41 concepts covering:
   - specifications (OKF v0.3/v0.2, AI-XF, LinkML, SHACL, SPARQL, MCP, SARIF);
@@ -58,20 +58,20 @@ okf schema                                # machine-readable CLI surface
   - The bundle's own taxonomy is exported to `knowledge/ontology/` as OWL and SKOS, alongside the AI-XF frontmatter OWL and SHACL.
 - **AI-XF Level 3:** stable ids, typed links with body mirrors, provenance, a namespace (`akb`), and generated vocabularies in `vocab/`.
 - **Version:** `x-akb-version: "0.1.0"` in the root `index.md` and the manifest.
-- **Zero findings:** `okf validate knowledge --aixf --linkml aixf --shacl` reports 0 errors and 0 warnings. CI checks this, and checks that a rebuild is identical.
+- **Zero findings:** `akb validate knowledge --aixf --linkml aixf --shacl` reports 0 errors and 0 warnings. CI checks this, and checks that a rebuild is identical.
 
 ```bash
-okf search knowledge -q "trust tier"
-okf sparql knowledge 'SELECT ?crate ?spec WHERE { ?crate a schema:SoftwareSourceCode ; aixfrel:derived-from ?spec }'
-okf graph knowledge --typed --format mermaid
+akb search knowledge -q "trust tier"
+akb sparql knowledge 'SELECT ?crate ?spec WHERE { ?crate a schema:SoftwareSourceCode ; aixfrel:derived-from ?spec }'
+akb graph knowledge --typed --format mermaid
 ```
 
 Authoring commands used by the build:
 
-- `okf new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set key=<yaml> --body]` writes a concept in AI-XF canonical form, mirrors typed links in the body, logs a `Creation` entry and reports findings.
-- `okf init --bundle-version X.Y.Z` records the bundle's release version.
-- `okf aixf vocab --write` generates the type and rel vocabularies from the bundle and its ontology mappings.
-- `okf aixf level --write-manifest` records the achieved conformance level.
+- `akb new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set key=<yaml> --body]` writes a concept in AI-XF canonical form, mirrors typed links in the body, logs a `Creation` entry and reports findings.
+- `akb init --bundle-version X.Y.Z` records the bundle's release version.
+- `akb aixf vocab --write` generates the type and rel vocabularies from the bundle and its ontology mappings.
+- `akb aixf level --write-manifest` records the achieved conformance level.
 
 ## Agentic-first CLI
 
@@ -84,29 +84,29 @@ These conventions come from okfcli:
   - `2` I/O error
   - `3` internal error
   - `4` usage error
-- **Self-description.** `okf schema` describes every command, flag, argument, output format, file side effect and exit code. It is generated from the clap definition, so it cannot drift. `okf schema concept` gives the authoring conventions and `okf schema rules` the rule catalog.
+- **Self-description.** `akb schema` describes every command, flag, argument, output format, file side effect and exit code. It is generated from the clap definition, so it cannot drift. `akb schema concept` gives the authoring conventions and `akb schema rules` the rule catalog.
 - **Stable rule IDs.** Every finding carries an ID of the form `okf/<family>/<check>`.
   - `--promote <rule-id>` makes a warning fail CI without changing the report.
   - `--exit-zero` and `--format sarif` support code-scanning uploads.
-- **Deterministic time.** `--now` (or `OKF_NOW`) evaluates staleness at a fixed instant.
+- **Deterministic time.** `--now` (or `AKB_NOW`) evaluates staleness at a fixed instant.
 
 | Command | Description |
 |---|---|
-| `okf schema [command\|concept\|rules]` | Machine-readable CLI metadata, authoring fields, rule catalog |
-| `okf describe <bundle>` | Counts by type, tag, status and trust tier, plus bundle metadata |
-| `okf template [--type T]` | Draft concept returned in JSON; writes nothing |
-| `okf init <bundle> [--title --description --license --dir --log --aixf NS --bundle-version X.Y.Z]` | New bundle with `okf_version: "0.3"` |
-| `okf new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set k=v --body]` | New concept in AI-XF canonical form, validated |
-| `okf validate <bundle> [--strict-citations] [--promote ID]… [--format json\|sarif] [--exit-zero] [--okf-version 0.2\|0.3] [--aixf] [--linkml SCHEMA] [--shacl [SHAPES]]` | Spec validation |
-| `okf lint <bundle> …` | Warnings only |
-| `okf index <bundle> [--dry-run]` | Generate index.md files (§8); root frontmatter is kept byte for byte |
-| `okf list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph |
-| `okf aixf level\|validate\|canon\|hash\|resolve\|federation\|contradictions\|vocab\|stats` | AI-XF |
-| `okf linkml schema\|classes\|validate` | LinkML schemas, generators, validation |
-| `okf rdf export`, `okf sparql`, `okf shacl` | RDF, SPARQL (`--engine oxigraph\|grafeo`), SHACL |
-| `okf ontology list\|import\|remove\|show\|terms\|map\|unmap\|suggest\|check\|export\|diff` | Ontology management |
-| `okf memory init\|remember\|recall\|get\|update\|verify\|link\|contradict\|resolve\|forget\|context\|stats\|install` | Agent memory |
-| `okf mcp [--bundle B] [--memory M] [--read-only]` | MCP server on stdio |
+| `akb schema [command\|concept\|rules]` | Machine-readable CLI metadata, authoring fields, rule catalog |
+| `akb describe <bundle>` | Counts by type, tag, status and trust tier, plus bundle metadata |
+| `akb template [--type T]` | Draft concept returned in JSON; writes nothing |
+| `akb init <bundle> [--title --description --license --dir --log --aixf NS --bundle-version X.Y.Z]` | New bundle with `okf_version: "0.3"` |
+| `akb new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set k=v --body]` | New concept in AI-XF canonical form, validated |
+| `akb validate <bundle> [--strict-citations] [--promote ID]… [--format json\|sarif] [--exit-zero] [--okf-version 0.2\|0.3] [--aixf] [--linkml SCHEMA] [--shacl [SHAPES]]` | Spec validation |
+| `akb lint <bundle> …` | Warnings only |
+| `akb index <bundle> [--dry-run]` | Generate index.md files (§8); root frontmatter is kept byte for byte |
+| `akb list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph |
+| `akb aixf level\|validate\|canon\|hash\|resolve\|federation\|contradictions\|vocab\|stats` | AI-XF |
+| `akb linkml schema\|classes\|validate` | LinkML schemas, generators, validation |
+| `akb rdf export`, `akb sparql`, `akb shacl` | RDF, SPARQL (`--engine oxigraph\|grafeo`), SHACL |
+| `akb ontology list\|import\|remove\|show\|terms\|map\|unmap\|suggest\|check\|export\|diff` | Ontology management |
+| `akb memory init\|remember\|recall\|get\|update\|verify\|link\|contradict\|resolve\|forget\|context\|stats\|install` | Agent memory |
+| `akb mcp [--bundle B] [--memory M] [--read-only]` | MCP server on stdio |
 
 ## OKF v0.3 behaviour (and where it differs from okfcli)
 
@@ -129,8 +129,8 @@ All four upstream reference bundles (acme_retail, crypto_bitcoin, ga4, stackover
 ## MCP server
 
 ```bash
-okf mcp --bundle ./kb --memory ./memory
-okf mcp --list-tools        # tool catalog as JSON
+akb mcp --bundle ./kb --memory ./memory
+akb mcp --list-tools        # tool catalog as JSON
 ```
 
 The server exposes these tools:
@@ -145,7 +145,7 @@ As AI-XF §9.8 recommends, every item carries `namespace`, `id` and `ref` (`name
 Safety defaults:
 
 - **Confined to the configured bundles.** When `--bundle` or `--memory` is set, tool arguments that name other paths are rejected. `--unrestricted` lifts this.
-- **No self-certification.** Tool calls cannot record `human:` actors, so an agent cannot mark its own work human-reviewed. A person runs `okf memory verify --by human:<id>`, or you can start the server with `--allow-human-actor`.
+- **No self-certification.** Tool calls cannot record `human:` actors, so an agent cannot mark its own work human-reviewed. A person runs `akb memory verify --by human:<id>`, or you can start the server with `--allow-human-actor`.
 - **No back-dating.** Write tools always use the server clock.
 - **Safe writes.** Every write goes through `okf::fs::safe_path`: no symlinks, nothing outside the root, and temp file plus rename.
 - **Read-only mode.** `--read-only` hides the tools that write.
@@ -153,15 +153,15 @@ Safety defaults:
 ## Agent memory
 
 ```bash
-okf memory init ./memory --namespace team
-okf memory remember ./memory --title "Deploys on Fridays fail more often" \
+akb memory init ./memory --namespace team
+akb memory remember ./memory --title "Deploys on Fridays fail more often" \
     --content "Observed in the Q2 incident review." --source https://wiki/q2 --tag ops
-okf memory recall ./memory "friday deploys"
-okf memory verify ./memory deploys-on-fridays-fail-more-often --by human:jane
-okf memory contradict ./memory friday-deploys-are-safe deploys-on-fridays-fail-more-often
-okf memory forget ./memory deploys-on-fridays-fail-more-often --successor friday-deploys-are-safe
-okf memory context ./memory --raw          # digest for a SessionStart hook
-okf memory install ./memory --harness claude-code
+akb memory recall ./memory "friday deploys"
+akb memory verify ./memory deploys-on-fridays-fail-more-often --by human:jane
+akb memory contradict ./memory friday-deploys-are-safe deploys-on-fridays-fail-more-often
+akb memory forget ./memory deploys-on-fridays-fail-more-often --successor friday-deploys-are-safe
+akb memory context ./memory --raw          # digest for a SessionStart hook
+akb memory install ./memory --harness claude-code
 ```
 
 The memory bundle is an ordinary OKF v0.3 bundle with an AI-XF manifest:
@@ -172,7 +172,7 @@ The memory bundle is an ordinary OKF v0.3 bundle with an AI-XF manifest:
 - **Every change** is logged in `log.md` with the AI-XF vocabulary.
 - **Edits reset trust.** Editing a memory moves `generated.at`, so an earlier human review stops counting.
 
-`okf memory install --harness …` prints the MCP server entry, a session-start hook and agent instructions for each harness. It writes nothing.
+`akb memory install --harness …` prints the MCP server entry, a session-start hook and agent instructions for each harness. It writes nothing.
 
 ## WASM
 

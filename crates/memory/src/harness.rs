@@ -2,7 +2,7 @@
 //!
 //! Each harness gets two things: an MCP server entry (tools `memory_*` and
 //! `okf_*`) and, where the harness supports it, a session-start hook that
-//! injects `okf memory context` into the conversation. Nothing is written;
+//! injects `akb memory context` into the conversation. Nothing is written;
 //! the caller decides where the snippets go.
 
 use serde_json::{Value, json};
@@ -32,43 +32,43 @@ You have a persistent memory stored as an OKF knowledge bundle (tools memory_* a
 pub fn install(harness: &str, bundle: &str) -> Option<Value> {
     let args = json!(["mcp", "--memory", bundle, "--bundle", bundle]);
     let server =
-        json!({"command": "okf", "args": args, "env": {"OKF_ACTOR": format!("{harness}/agent")}});
-    let context_cmd = format!("okf memory context {} --raw", shell_quote(bundle));
+        json!({"command": "akb", "args": args, "env": {"AKB_ACTOR": format!("{harness}/agent")}});
+    let context_cmd = format!("akb memory context {} --raw", shell_quote(bundle));
     let v = match harness {
         "claude-code" => json!({
             "harness": harness,
             "files": [
-                {"path": ".mcp.json", "merge": {"mcpServers": {"okf-memory": server}}},
+                {"path": ".mcp.json", "merge": {"mcpServers": {"akb-memory": server}}},
                 {"path": ".claude/settings.json", "merge": {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": context_cmd}]}]}}},
                 {"path": "CLAUDE.md", "append": AGENT_INSTRUCTIONS}
             ],
-            "cli": format!("claude mcp add okf-memory -- okf mcp --memory {} --bundle {}", shell_quote(bundle), shell_quote(bundle)),
+            "cli": format!("claude mcp add akb-memory -- akb mcp --memory {} --bundle {}", shell_quote(bundle), shell_quote(bundle)),
         }),
         "codex" => json!({
             "harness": harness,
             "files": [
-                {"path": "~/.codex/config.toml", "append": format!("[mcp_servers.okf-memory]\ncommand = \"okf\"\nargs = [\"mcp\", \"--memory\", {b}, \"--bundle\", {b}]\nenv = {{ OKF_ACTOR = \"codex/agent\" }}\n", b = toml_str(bundle))},
+                {"path": "~/.codex/config.toml", "append": format!("[mcp_servers.akb-memory]\ncommand = \"akb\"\nargs = [\"mcp\", \"--memory\", {b}, \"--bundle\", {b}]\nenv = {{ AKB_ACTOR = \"codex/agent\" }}\n", b = toml_str(bundle))},
                 {"path": "AGENTS.md", "append": AGENT_INSTRUCTIONS}
             ],
         }),
         "cursor" => json!({
             "harness": harness,
             "files": [
-                {"path": ".cursor/mcp.json", "merge": {"mcpServers": {"okf-memory": server}}},
+                {"path": ".cursor/mcp.json", "merge": {"mcpServers": {"akb-memory": server}}},
                 {"path": ".cursor/rules/memory.mdc", "write": format!("---\ndescription: Persistent OKF memory\nalwaysApply: true\n---\n{AGENT_INSTRUCTIONS}\n")}
             ],
         }),
         "gemini-cli" => json!({
             "harness": harness,
             "files": [
-                {"path": "~/.gemini/settings.json", "merge": {"mcpServers": {"okf-memory": server}}},
+                {"path": "~/.gemini/settings.json", "merge": {"mcpServers": {"akb-memory": server}}},
                 {"path": "GEMINI.md", "append": AGENT_INSTRUCTIONS}
             ],
         }),
         "pi" => json!({
             "harness": harness,
             "files": [
-                {"path": ".pi/mcp.json", "merge": {"mcpServers": {"okf-memory": server}}},
+                {"path": ".pi/mcp.json", "merge": {"mcpServers": {"akb-memory": server}}},
                 {"path": "AGENTS.md", "append": AGENT_INSTRUCTIONS}
             ],
             "note": "Install the MCP server with pi's mcp tool ({action: \"install\"}) or add it to the project MCP configuration.",
@@ -113,7 +113,7 @@ mod tests {
                 v["session_start_command"]
                     .as_str()
                     .unwrap()
-                    .contains("okf memory context")
+                    .contains("akb memory context")
             );
         }
         assert!(install("nope", "x").is_none());

@@ -1,0 +1,13 @@
+[package]
+name = "akb-oci"
+description = "OCI artifacts for OKF/AI-XF bundles: deterministic packing, manifests, references, registry client."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]

@@ -73,7 +73,7 @@ fn find_concept<'a>(
         .ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))
 }
 
-/// Load a LinkML view from `okf`, `aixf` or a file path.
+/// Load a LinkML view from `akb`, `aixf` or a file path.
 pub fn linkml_view(spec: &str) -> Result<akb_linkml::SchemaView, OkfError> {
     let text = match spec {
         "okf" | "aixf" | "ai-xf" => spec.to_string(),
@@ -564,13 +564,13 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             tag,
             all,
         } => {
-            let hits = open(&bundle, "okf")?.recall(&query, limit, tag, all, now)?;
+            let hits = open(&bundle, "akb/0.1.0")?.recall(&query, limit, tag, all, now)?;
             out(
                 &json!({"command": "memory recall", "query": query, "results": hits, "count": hits.len()}),
             )
         }
         MemoryCmd::Get { bundle, id } => {
-            out(&json!({"command": "memory get", "memory": open(&bundle, "okf")?.get(&id)?}))
+            out(&json!({"command": "memory get", "memory": open(&bundle, "akb/0.1.0")?.get(&id)?}))
         }
         MemoryCmd::Update {
             bundle,
@@ -639,14 +639,14 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             budget,
             raw,
         } => {
-            let md = open(&bundle, "okf")?.context(query.as_deref(), budget, now)?;
+            let md = open(&bundle, "akb/0.1.0")?.context(query.as_deref(), budget, now)?;
             if raw {
                 crate::out::text(&md)
             } else {
                 out(&json!({"command": "memory context", "markdown": md}))
             }
         }
-        MemoryCmd::Stats { bundle } => out(&open(&bundle, "okf")?.stats(now)?),
+        MemoryCmd::Stats { bundle } => out(&open(&bundle, "akb/0.1.0")?.stats(now)?),
         MemoryCmd::Install { bundle, harness: h } => {
             let abs = std::fs::canonicalize(&bundle)
                 .map(|p| p.display().to_string())
@@ -681,7 +681,7 @@ pub fn mcp(a: McpArgs) -> CmdResult {
     Ok(0)
 }
 
-/// Arguments of `okf new`.
+/// Arguments of `akb new`.
 pub struct NewArgs {
     pub bundle: String,
     pub path: String,
@@ -700,7 +700,7 @@ pub struct NewArgs {
     pub force: bool,
 }
 
-/// Body of a type's template (`okf template`), without the frontmatter.
+/// Body of a type's template (`akb template`), without the frontmatter.
 fn template_body(type_name: &str) -> Result<String, OkfError> {
     let md = akb_okf::authoring::template(type_name).map_err(|e| OkfError::usage(e.to_string()))?;
     Ok(match akb_okf::bundle::split_frontmatter(&md) {
@@ -709,7 +709,7 @@ fn template_body(type_name: &str) -> Result<String, OkfError> {
     })
 }
 
-/// `okf new`: create a concept in canonical AI-XF form and report findings for it.
+/// `akb new`: create a concept in canonical AI-XF form and report findings for it.
 pub fn new_concept(a: NewArgs, now: Instant) -> CmdResult {
     use serde_json::{Map, json};
     let path = a
@@ -939,7 +939,7 @@ fn rel_definition(rel: &str) -> &'static str {
     }
 }
 
-/// `okf aixf vocab`.
+/// `akb aixf vocab`.
 pub fn aixf_vocab(bundle: &str, write: bool) -> CmdResult {
     use serde_json::json;
     use std::collections::BTreeMap;
@@ -1010,7 +1010,7 @@ pub fn aixf_vocab(bundle: &str, write: bool) -> CmdResult {
         akb_okf::fs::write_file(&b.root, "vocab/rels.json", &pretty(&rels_doc)).map_err(io)?;
         let m = akb_okf::fs::read_file(&b.root, akb_aixf::MANIFEST_FILE).map_err(|e| {
             OkfError::io(format!(
-                "{}: {e} (create it with okf init --aixf)",
+                "{}: {e} (create it with akb init --aixf)",
                 akb_aixf::MANIFEST_FILE
             ))
         })?;

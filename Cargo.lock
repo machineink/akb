@@ -12,21 +12,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "akb-aixf"
-version = "0.1.0"
-dependencies = [
- "akb-okf",
- "percent-encoding",
- "regex",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
-name = "akb-cli"
+name = "akb"
 version = "0.1.0"
 dependencies = [
  "akb-aixf",
@@ -41,6 +27,20 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "akb-aixf"
+version = "0.1.0"
+dependencies = [
+ "akb-okf",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]
@@ -82,6 +82,10 @@ dependencies = [
  "tempfile",
  "thiserror",
 ]
+
+[[package]]
+name = "akb-oci"
+version = "0.1.0"
 
 [[package]]
 name = "akb-okf"
@@ -130,6 +134,10 @@ dependencies = [
  "serde_json",
  "thiserror",
 ]
+
+[[package]]
+name = "akb-server"
+version = "0.1.0"
 
 [[package]]
 name = "akb-wasm"

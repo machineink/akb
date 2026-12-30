@@ -36,7 +36,7 @@ pub fn describe(bundle: &str) -> CmdResult {
 pub fn template(type_name: &str) -> CmdResult {
     let md = authoring::template(type_name).map_err(|_| {
         OkfError::usage(
-            "usage: okf template [--type <name>] (type must be a non-empty single line)",
+            "usage: akb template [--type <name>] (type must be a non-empty single line)",
         )
     })?;
     out::json(&json!({"command": "template", "type": type_name.trim(), "markdown": md}))
@@ -123,7 +123,7 @@ pub fn akb_aixf_manifest(
         m.push_str(&format!("description: {}\n", q(d)));
     }
     m.push_str(&format!(
-        "producer: okf/{}\ngenerated: \"{}\"\nconformance: 1\n",
+        "producer: akb/{}\ngenerated: \"{}\"\nconformance: 1\n",
         env!("CARGO_PKG_VERSION"),
         now.to_rfc3339()
     ));
@@ -136,7 +136,7 @@ pub fn check_promote(ids: &[String], cmd: &str) -> Result<HashSet<String>, OkfEr
     for id in ids {
         if !rules::known(id) {
             return Err(OkfError::usage(format!(
-                "unknown rule ID {id:?} for --promote (see okf schema {cmd})"
+                "unknown rule ID {id:?} for --promote (see akb schema {cmd})"
             )));
         }
         set.insert(id.clone());
@@ -193,7 +193,7 @@ pub fn report_out(
         ReportFormat::Sarif => {
             out::json(&sarif::to_sarif(
                 &kept,
-                "okf",
+                "akb",
                 env!("CARGO_PKG_VERSION"),
                 "https://github.com/machineink/akb",
             ))?;
@@ -346,7 +346,7 @@ pub fn show(bundle: &str, id: &str, now: Instant) -> CmdResult {
     let b = load(bundle)?;
     let c = b.get(id).ok_or_else(|| {
         OkfError::validation(format!("concept not found: {id}"))
-            .with_hint("list concept IDs with okf list <bundle>")
+            .with_hint("list concept IDs with akb list <bundle>")
     })?;
     out::json(&json!({"command": "show", "bundle": b.root, "concept": concept_json(&b, c, now)}))
 }

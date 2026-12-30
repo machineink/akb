@@ -1,4 +1,4 @@
-//! `okf`: agentic-first CLI for the Open Knowledge Format.
+//! `akb`: agentic-first CLI for the Open Knowledge Format.
 
 mod cli;
 mod core;
@@ -36,7 +36,7 @@ fn main() {
                         .trim_start_matches("error: ")
                         .to_string();
                     let err = OkfError::usage(first).with_hint(
-                        "run okf schema for the machine-readable command surface, or okf --help",
+                        "run akb schema for the machine-readable command surface, or okf --help",
                     );
                     std::process::exit(out::fail(&err));
                 }
@@ -68,7 +68,7 @@ fn run(cli: Cli) -> CmdResult {
     };
     match cmd {
         Command::Version => out::json(
-            &json!({"name": "okf", "version": env!("CARGO_PKG_VERSION"), "okf_version": akb_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"}),
+            &json!({"name": "akb", "version": env!("CARGO_PKG_VERSION"), "okf_version": akb_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"}),
         ),
         Command::Schema { topic, okf_version } => {
             extcmd::register_extension_rules();

@@ -2,7 +2,7 @@
 
 ```
                  ┌──────────────────────── okf (crates/cli) ────────────────────────┐
-                 │  clap commands · JSON envelopes · `okf schema` from clap          │
+                 │  clap commands · JSON envelopes · `akb schema` from clap          │
                  └───────┬───────────┬────────────┬────────────┬───────────┬────────┘
                          │           │            │            │           │
                  ┌───────▼──┐ ┌──────▼─────┐ ┌────▼─────┐ ┌────▼─────┐ ┌───▼────────┐
@@ -32,7 +32,7 @@
 - **`akb-okf` is the only crate that knows OKF.** Everything else consumes its `Bundle`, `Concept`, `Frontmatter`, `Report` and `Finding` types.
 - **WASM-safe crates do no I/O.** These are `akb-okf`, `akb-aixf` and `akb-linkml`. Filesystem access sits behind the `fs` feature, and the clock is always passed in as `Instant`. CI builds them for `wasm32-unknown-unknown`.
 - **Extensions register rules into the core catalog.** They do this with `rules::register_extension_rules`, under rule-ID families such as `aixf/…`, `okf/linkml/…`, `okf/shacl/…` and `okf/ontology/…`. The result:
-  - `okf schema rules` lists every rule.
+  - `akb schema rules` lists every rule.
   - `--promote` accepts any of them.
   - Every finding uses the same `Finding` shape and SARIF mapping.
 - **Severities depend on the spec version.** Each `RuleDef` carries a v0.2 severity (the okfcli reference) and a v0.3 severity, and the bundle's declared `okf_version` selects which applies.
@@ -46,7 +46,7 @@
   The SHACL shapes therefore always match the projected data.
 - **The MCP toolbox is transport-agnostic.** Each tool is JSON in, JSON out, and errors are `OkfError` envelopes. `rmcp` is just one adapter; the CLI tests drive it over real stdio.
 
-## Data flow: `okf validate --aixf --linkml okf --shacl`
+## Data flow: `akb validate --aixf --linkml okf --shacl`
 
 1. `fs::load` walks the bundle. It skips dot-paths and stops at symlinks that leave the root; with AI-XF it also stops at nested bundles.
 2. `validate::validate` runs the OKF rules under the bundle's spec version.

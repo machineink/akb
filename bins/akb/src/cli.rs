@@ -9,7 +9,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 /// envelopes {"error": {kind, code, reason, message}} with stable exit codes.
 #[derive(Debug, Parser)]
 #[command(
-    name = "okf",
+    name = "akb",
     version,
     disable_version_flag = true,
     propagate_version = true,
@@ -17,7 +17,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 )]
 pub struct Cli {
     /// Evaluate staleness at this instant instead of the system clock (RFC 3339).
-    #[arg(long, global = true, env = "OKF_NOW", value_name = "INSTANT")]
+    #[arg(long, global = true, env = "AKB_NOW", value_name = "INSTANT")]
     pub now: Option<String>,
     /// Command.
     #[command(subcommand)]
@@ -75,7 +75,7 @@ pub struct CheckArgs {
     /// Also run AI-XF checks (typed links, ids, manifest, conformance level).
     #[arg(long)]
     pub aixf: bool,
-    /// Also validate frontmatter against a LinkML schema (`okf`, `aixf`, or a schema file path).
+    /// Also validate frontmatter against a LinkML schema (`akb`, `aixf`, or a schema file path).
     #[arg(long, value_name = "SCHEMA")]
     pub linkml: Option<String>,
     /// Also run SHACL shapes (generated from the LinkML schema, or a Turtle file) via Grafeo.
@@ -175,7 +175,7 @@ pub enum Command {
         #[arg(long)]
         body: Option<String>,
         /// Actor recorded in generated.by (OKF §7).
-        #[arg(long, env = "OKF_ACTOR", default_value = "okf/0.1.0")]
+        #[arg(long, env = "AKB_ACTOR", default_value = "akb/0.1.0")]
         by: String,
         /// Replace an existing file.
         #[arg(long)]

@@ -101,9 +101,9 @@ pub enum SchemaFormat {
 /// LinkML commands.
 #[derive(Debug, Subcommand)]
 pub enum LinkmlCmd {
-    /// Print a schema (`okf`, `aixf`, or a LinkML file) or a generated artifact.
+    /// Print a schema (`akb`, `aixf`, or a LinkML file) or a generated artifact.
     Schema {
-        /// `okf`, `aixf` or a path to a LinkML YAML file.
+        /// `akb`, `aixf` or a path to a LinkML YAML file.
         #[arg(default_value = "okf")]
         schema: String,
         /// Output format.
@@ -115,7 +115,7 @@ pub enum LinkmlCmd {
     },
     /// List classes, slots and enums of a schema.
     Classes {
-        /// `okf`, `aixf` or a path.
+        /// `akb`, `aixf` or a path.
         #[arg(default_value = "okf")]
         schema: String,
     },
@@ -123,7 +123,7 @@ pub enum LinkmlCmd {
     Validate {
         /// Bundle directory.
         bundle: String,
-        /// `okf`, `aixf` or a path (default: `aixf` when the bundle has a manifest, else `okf`).
+        /// `akb`, `aixf` or a path (default: `aixf` when the bundle has a manifest, else `akb`).
         #[arg(long)]
         schema: Option<String>,
     },
@@ -163,7 +163,7 @@ pub enum Engine {
     Grafeo,
 }
 
-/// `okf sparql`.
+/// `akb sparql`.
 #[derive(Debug, Args)]
 pub struct SparqlArgs {
     /// Bundle directory.
@@ -181,7 +181,7 @@ pub struct SparqlArgs {
     pub with_ontologies: bool,
 }
 
-/// `okf shacl`.
+/// `akb shacl`.
 #[derive(Debug, Args)]
 pub struct ShaclArgs {
     /// Bundle directory.
@@ -353,7 +353,7 @@ pub enum MemoryCmd {
         #[arg(long)]
         stale_after: Option<String>,
         /// Actor writing the memory.
-        #[arg(long, env = "OKF_ACTOR", default_value = "okf-memory/0.1")]
+        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
     },
     /// Ranked recall of current memories.
@@ -398,7 +398,7 @@ pub enum MemoryCmd {
         #[arg(long = "tag")]
         tags: Vec<String>,
         /// Actor.
-        #[arg(long, env = "OKF_ACTOR", default_value = "okf-memory/0.1")]
+        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
     },
     /// Record a verification event (use a human:<id> actor for human review).
@@ -408,7 +408,7 @@ pub enum MemoryCmd {
         /// Memory id.
         id: String,
         /// Verifying actor.
-        #[arg(long, env = "OKF_ACTOR")]
+        #[arg(long, env = "AKB_ACTOR")]
         by: String,
     },
     /// Add a typed relationship (with its body mirror link).
@@ -425,7 +425,7 @@ pub enum MemoryCmd {
         #[arg(long)]
         note: Option<String>,
         /// Actor.
-        #[arg(long, env = "OKF_ACTOR", default_value = "okf-memory/0.1")]
+        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
     },
     /// Record an open contradiction between two memories.
@@ -440,7 +440,7 @@ pub enum MemoryCmd {
         #[arg(long)]
         note: Option<String>,
         /// Actor.
-        #[arg(long, env = "OKF_ACTOR", default_value = "okf-memory/0.1")]
+        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
     },
     /// Resolve a contradiction.
@@ -455,7 +455,7 @@ pub enum MemoryCmd {
         #[arg(long, value_parser = ["superseded", "reconciled", "both-stand"])]
         outcome: String,
         /// Resolving actor.
-        #[arg(long, env = "OKF_ACTOR")]
+        #[arg(long, env = "AKB_ACTOR")]
         by: String,
     },
     /// Retire a memory as a tombstone (never deletes the file).
@@ -474,7 +474,7 @@ pub enum MemoryCmd {
         #[arg(long)]
         merged: bool,
         /// Actor.
-        #[arg(long, env = "OKF_ACTOR", default_value = "okf-memory/0.1")]
+        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
     },
     /// Markdown digest to inject into an agent's context (session start hooks).
@@ -506,20 +506,20 @@ pub enum MemoryCmd {
     },
 }
 
-/// `okf mcp`.
+/// `akb mcp`.
 #[derive(Debug, Args)]
 pub struct McpArgs {
     /// Default bundle for tools that take no bundle argument.
-    #[arg(long, env = "OKF_BUNDLE")]
+    #[arg(long, env = "AKB_BUNDLE")]
     pub bundle: Option<String>,
     /// Memory bundle for memory_* tools (default: --bundle).
-    #[arg(long, env = "OKF_MEMORY")]
+    #[arg(long, env = "AKB_MEMORY")]
     pub memory: Option<String>,
     /// Disable tools that write files.
     #[arg(long)]
     pub read_only: bool,
     /// Actor recorded by memory writes.
-    #[arg(long, env = "OKF_ACTOR", default_value = "okf-mcp/0.1")]
+    #[arg(long, env = "AKB_ACTOR", default_value = "akb-mcp/0.1.0")]
     pub actor: String,
     /// Let tool calls record `human:` actors (verifications, resolutions). Off by default so an
     /// agent cannot mark its own work human-reviewed.

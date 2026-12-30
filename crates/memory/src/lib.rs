@@ -256,7 +256,7 @@ impl MemoryStore {
         let root = root.into();
         if !root.is_dir() {
             return Err(OkfError::io(format!(
-                "memory bundle {} does not exist; run okf memory init",
+                "memory bundle {} does not exist; run akb memory init",
                 root.display()
             )));
         }

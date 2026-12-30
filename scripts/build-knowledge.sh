@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the akb knowledge bundle (knowledge/) with the okf CLI only.
+# Build the akb knowledge bundle (knowledge/) with the akb CLI only.
 #
 # The bundle describes this project: the specifications it implements, its
 # crates and applications, test data, glossary terms, design decisions,
@@ -7,23 +7,23 @@
 # class in a registered ontology, so ontology coverage is 100%, and the
 # bundle targets AI-XF conformance Level 3.
 #
-# OKF_NOW pins generated.at, so rebuilding gives byte-identical files.
+# AKB_NOW pins generated.at, so rebuilding gives byte-identical files.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-OKF=${OKF:-target/release/okf}
+AKB=${AKB:-target/release/akb}
 K=${K:-knowledge}
-export OKF_NOW=${OKF_NOW:-2026-12-30T00:00:00Z}
-export OKF_ACTOR=${OKF_ACTOR:-pi-agent/claude-opus-5-5}
+export AKB_NOW=${AKB_NOW:-2026-12-30T00:00:00Z}
+export AKB_ACTOR=${AKB_ACTOR:-pi-agent/claude-opus-5-5}
 REPO=https://github.com/machineink/akb
 
-[ -x "$OKF" ] || cargo build --release -q -p akb-cli
+[ -x "$AKB" ] || cargo build --release -q -p akb
 if [ -e "$K" ]; then
   echo "$K exists; remove it to rebuild" >&2
   exit 1
 fi
 
-q() { "$OKF" "$@" > /dev/null; }
+q() { "$AKB" "$@" > /dev/null; }
 new() { q new "$K" "$@"; }
 
 # --- bundle -----------------------------------------------------------------
@@ -107,19 +107,19 @@ new specs/shacl.md --type Specification --title "SHACL" \
   --tag rdf --tag spec --resource https://www.w3.org/TR/shacl/ \
   --body "# Use in akb
 
-\`okf shacl\` and \`okf validate --shacl\` load the projection and the shapes generated from LinkML
+\`akb shacl\` and \`akb validate --shacl\` load the projection and the shapes generated from LinkML
 into Grafeo, which implements SHACL Core. Results map back to concept IDs."
 
 new specs/sparql-1-1.md --type Specification --title "SPARQL 1.1" \
-  --description "The W3C query language for RDF, used by okf sparql over Oxigraph or Grafeo." \
+  --description "The W3C query language for RDF, used by akb sparql over Oxigraph or Grafeo." \
   --tag rdf --tag spec --resource https://www.w3.org/TR/sparql11-query/ \
   --body "# Use in akb
 
-\`okf sparql <bundle> <query> [--engine oxigraph|grafeo]\` runs SELECT, ASK, CONSTRUCT and DESCRIBE
+\`akb sparql <bundle> <query> [--engine oxigraph|grafeo]\` runs SELECT, ASK, CONSTRUCT and DESCRIBE
 queries. Common prefixes and the prefixes of registered ontologies are declared automatically."
 
 new specs/mcp.md --type Specification --title "Model Context Protocol" \
-  --description "The protocol agents use to call tools; okf mcp serves OKF, memory, RDF and ontology tools over stdio." \
+  --description "The protocol agents use to call tools; akb mcp serves OKF, memory, RDF and ontology tools over stdio." \
   --tag mcp --tag spec --resource https://modelcontextprotocol.io/specification \
   --body "# Use in akb
 
@@ -127,7 +127,7 @@ The server is built on the official Rust SDK (\`rmcp\`). Every item carries \`na
 and \`ref\` as AI-XF §9.8 recommends."
 
 new specs/sarif-2-1-0.md --type Specification --title "SARIF 2.1.0" \
-  --description "The OASIS Static Analysis Results Interchange Format, emitted by okf validate --format sarif." \
+  --description "The OASIS Static Analysis Results Interchange Format, emitted by akb validate --format sarif." \
   --tag ci --tag spec --resource https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html \
   --body "# Use in akb
 
@@ -220,7 +220,7 @@ new components/akb-cli.md --type "Software Component" --title "akb-cli" \
   --link depends-on:akb-rdf --link depends-on:akb-ontology --link depends-on:akb-memory --link depends-on:akb-mcp \
   --body "# Responsibilities
 
-Command definitions (clap), JSON envelopes and exit codes, and \`okf schema\`, which is generated
+Command definitions (clap), JSON envelopes and exit codes, and \`akb schema\`, which is generated
 from the command definitions."
 
 # --- applications -----------------------------------------------------------
@@ -240,11 +240,11 @@ new applications/okf-cli.md --type Application --title "okf command line" \
 
 # Discovery
 
-\`okf schema\` lists every command, flag, argument, output format and file side effect;
-\`okf schema rules\` lists every rule ID with its severities."
+\`akb schema\` lists every command, flag, argument, output format and file side effect;
+\`akb schema rules\` lists every rule ID with its severities."
 
 new applications/okf-mcp-server.md --type Application --title "okf MCP server" \
-  --description "okf mcp: serves OKF, memory, LinkML, AI-XF, SPARQL/SHACL and ontology tools to agents over stdio." \
+  --description "akb mcp: serves OKF, memory, LinkML, AI-XF, SPARQL/SHACL and ontology tools to agents over stdio." \
   --tag mcp \
   --link part-of:akb-mcp --link derived-from:mcp \
   --body "# Safety defaults
@@ -384,7 +384,7 @@ new decisions/no-agent-human-verification.md --type "Design Decision" \
   --body "# Decision
 
 Only a person should produce a \`human:\` verification. People verify with
-\`okf memory verify --by human:<id>\`; servers that need otherwise start with \`--allow-human-actor\`."
+\`akb memory verify --by human:<id>\`; servers that need otherwise start with \`--allow-human-actor\`."
 
 new decisions/wasm-core-no-io.md --type "Design Decision" \
   --title "Core crates do no I/O so they compile to WASM" \
@@ -407,9 +407,9 @@ A pull request changes files under a bundle.
 
 # Steps
 
-1. Run `okf validate <bundle>`; exit code 1 fails the job.
+1. Run `akb validate <bundle>`; exit code 1 fails the job.
 2. Add `--promote <rule-id>` for warnings that should also fail.
-3. For annotations: `okf validate <bundle> --format sarif --exit-zero > okf.sarif` and upload it
+3. For annotations: `akb validate <bundle> --format sarif --exit-zero > okf.sarif` and upload it
    with `github/codeql-action/upload-sarif`.'
 
 new playbooks/connect-agent-memory.md --type Playbook --title "Connect agent memory to a harness" \
@@ -418,11 +418,11 @@ new playbooks/connect-agent-memory.md --type Playbook --title "Connect agent mem
   --link references:akb-memory --link references:okf-mcp-server \
   --body '# Steps
 
-1. `okf memory init ./memory --namespace team`
-2. `okf memory install ./memory --harness claude-code` prints the MCP entry, a session-start
-   hook (`okf memory context ./memory --raw`) and agent instructions.
+1. `akb memory init ./memory --namespace team`
+2. `akb memory install ./memory --harness claude-code` prints the MCP entry, a session-start
+   hook (`akb memory context ./memory --raw`) and agent instructions.
 3. Add the snippets to the files it names; nothing is written for you.
-4. People review memories with `okf memory verify ./memory <id> --by human:<id>`.'
+4. People review memories with `akb memory verify ./memory <id> --by human:<id>`.'
 
 new playbooks/map-types-to-ontology.md --type Playbook --title "Map concept types to an ontology" \
   --description "Register vocabularies, map every concept type to a class and check coverage." \
@@ -430,11 +430,11 @@ new playbooks/map-types-to-ontology.md --type Playbook --title "Map concept type
   --link references:akb-ontology \
   --body '# Steps
 
-1. `okf ontology import <bundle> schema` (also: skos, dcterms, dcat, prov, okf, aixf, or a file).
-2. `okf ontology suggest <bundle>` proposes classes for unmapped types.
-3. `okf ontology map <bundle> "<Type>" <prefix:Class>`
-4. `okf ontology check <bundle>` reports coverage; mapped classes appear as `rdf:type` in SPARQL.
-5. `okf ontology export <bundle> --format owl` writes the bundle taxonomy as OWL.'
+1. `akb ontology import <bundle> schema` (also: skos, dcterms, dcat, prov, okf, aixf, or a file).
+2. `akb ontology suggest <bundle>` proposes classes for unmapped types.
+3. `akb ontology map <bundle> "<Type>" <prefix:Class>`
+4. `akb ontology check <bundle>` reports coverage; mapped classes appear as `rdf:type` in SPARQL.
+5. `akb ontology export <bundle> --format owl` writes the bundle taxonomy as OWL.'
 
 new playbooks/rebuild-this-bundle.md --type Playbook --title "Rebuild this knowledge bundle" \
   --description "Regenerate knowledge/ from scripts/build-knowledge.sh and confirm it reaches AI-XF Level 3 with full ontology coverage." \
@@ -443,9 +443,9 @@ new playbooks/rebuild-this-bundle.md --type Playbook --title "Rebuild this knowl
   --body '# Steps
 
 1. `rm -rf knowledge && scripts/build-knowledge.sh`
-2. `okf validate knowledge --aixf --linkml aixf --shacl`
-3. `okf aixf level knowledge` reports level 3.
-4. `okf ontology check knowledge` reports 100% coverage.'
+2. `akb validate knowledge --aixf --linkml aixf --shacl`
+3. `akb aixf level knowledge` reports level 3.
+4. `akb ontology check knowledge` reports 100% coverage.'
 
 # --- attested computation ---------------------------------------------------
 # The attester is an asset (OKF §3.2): deterministic code, no LLM (§10.2).
@@ -456,7 +456,7 @@ cat > "$K/computations/attest-count.sh" <<'SH'
 set -eu
 bundle=$1 type=$2 claimed=$3
 q="SELECT (COUNT(?c) AS ?n) WHERE { ?c okf:conceptType ?t . FILTER(?t = \"$type\") }"
-n=$(okf sparql "$bundle" "$q" | sed -n 's/.*"value": "\([0-9]*\)".*/\1/p' | head -n1)
+n=$(akb sparql "$bundle" "$q" | sed -n 's/.*"value": "\([0-9]*\)".*/\1/p' | head -n1)
 if [ "$n" = "$claimed" ]; then echo '{"ok": true}'; else echo "{\"ok\": false, \"reason\": \"expected $n, receipt says $claimed\"}"; fi
 SH
 chmod +x "$K/computations/attest-count.sh"
@@ -467,9 +467,9 @@ new playbooks/run-attested-computation.md --type Playbook --title "Run an attest
   --link references:okf-cli --link references:attested-computation \
   --body '# Steps
 
-1. Read the contract with `okf show knowledge <computation-id>`; note `runtime` and `parameters`.
+1. Read the contract with `akb show knowledge <computation-id>`; note `runtime` and `parameters`.
 2. Bind only the declared parameters into the computation; never edit the query.
-3. Run it with `okf sparql knowledge "<bound query>"`.
+3. Run it with `akb sparql knowledge "<bound query>"`.
 4. Return the receipt fields named by `executor.receipt`: the bound `query` and the `result`.
 5. Run the attester on the receipt and show the verdict next to the value.'
 
@@ -489,11 +489,11 @@ SELECT (COUNT(?c) AS ?n) WHERE { ?c okf:conceptType ?type . FILTER(?type = $type
 
 # Use
 
-Bind `$type` to a declared parameter value only, run it with `okf sparql`, and check the receipt
+Bind `$type` to a declared parameter value only, run it with `akb sparql`, and check the receipt
 with the attester, which re-runs the bound query and compares counts.'
 
 # --- full ontology ----------------------------------------------------------
-for o in skos dcterms dcat prov schema okf aixf; do q ontology import "$K" "$o"; done
+for o in skos dcterms dcat prov schema akb aixf; do q ontology import "$K" "$o"; done
 q ontology map "$K" "Organization" schema:Organization
 q ontology map "$K" "Specification" dcterms:Standard
 q ontology map "$K" "Software Component" schema:SoftwareSourceCode
@@ -505,12 +505,12 @@ q ontology map "$K" "Playbook" schema:HowTo
 q ontology map "$K" "Attested Computation" okf:AttestedComputation
 
 mkdir -p "$K/ontology"
-"$OKF" ontology export "$K" --format owl > "$K/ontology/akb-types.owl.ttl"
-"$OKF" ontology export "$K" --format skos > "$K/ontology/akb-taxonomy.skos.ttl"
-"$OKF" linkml schema aixf --format owl > "$K/ontology/aixf-frontmatter.owl.ttl"
-"$OKF" linkml schema aixf --format shacl > "$K/ontology/aixf-frontmatter.shacl.ttl"
+"$AKB" ontology export "$K" --format owl > "$K/ontology/akb-types.owl.ttl"
+"$AKB" ontology export "$K" --format skos > "$K/ontology/akb-taxonomy.skos.ttl"
+"$AKB" linkml schema aixf --format owl > "$K/ontology/aixf-frontmatter.owl.ttl"
+"$AKB" linkml schema aixf --format shacl > "$K/ontology/aixf-frontmatter.shacl.ttl"
 
 # --- vocabularies, navigation, conformance claim ------------------------------
 q aixf vocab "$K" --write
 q index "$K"
-"$OKF" aixf level "$K" --write-manifest
+"$AKB" aixf level "$K" --write-manifest

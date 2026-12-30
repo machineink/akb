@@ -23,7 +23,7 @@ pub static RULES: [RuleDef; 3] = [
         v02: Severity::Info,
         v03: Severity::Info,
         description: "concept type is not mapped to an ontology class in .okf/ontology.yaml",
-        suggestion: Some("Run `okf ontology suggest` and `okf ontology map <type> <class>`."),
+        suggestion: Some("Run `akb ontology suggest` and `akb ontology map <type> <class>`."),
     },
     RuleDef {
         id: RULE_UNKNOWN_CLASS,
