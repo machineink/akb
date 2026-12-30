@@ -55,13 +55,16 @@ pub fn native_session_var(harness: &str) -> Option<&'static str> {
 /// session end.
 pub const PI_PACKAGE: &str = "extensions/pi-akb-memory";
 
-/// Where the pi package is: `AKB_PI_EXTENSION` (a local path or a pi package source), else
-/// the path inside an akb checkout.
+/// The pi package on npm (and the pi.dev gallery).
+pub const PI_NPM_PACKAGE: &str = "@machineink/pi-akb-memory";
+
+/// Where the pi package comes from: `AKB_PI_EXTENSION` (a local path or a pi package source),
+/// else `npm:@machineink/pi-akb-memory`.
 pub fn pi_package_source() -> String {
     std::env::var("AKB_PI_EXTENSION")
         .ok()
         .filter(|v| !v.trim().is_empty())
-        .unwrap_or_else(|| format!("<akb checkout>/{PI_PACKAGE}"))
+        .unwrap_or_else(|| format!("npm:{PI_NPM_PACKAGE}"))
 }
 
 fn instructions(scoped: bool) -> String {
@@ -193,14 +196,18 @@ pub fn install_with(harness: &str, bundle: &str, pi_source: Option<String>) -> O
             ];
             if scoped {
                 let src = pi_source.clone();
-                files.push(json!({"path": ".pi/settings.json", "merge": {"packages": [src]}}));
-                files.push(json!({"path": ".pi/akb-memory.json", "write": "{\n  \"transport\": \"auto\",\n  \"inject\": true,\n  \"budget\": 4000,\n  \"bundles\": []\n}\n"}));
+                // Knowledge bundles in the project are discovered; set akbMemory.bundles to
+                // choose them instead.
+                files.push(json!({"path": ".pi/settings.json", "merge": {
+                    "packages": [src],
+                    "akbMemory": {"transport": "auto", "inject": true, "budget": 4000}
+                }}));
             }
             json!({
                 "harness": harness,
                 "files": files,
                 "note": if scoped {
-                    format!("The pi-akb-memory package ({PI_PACKAGE} in the akb repository; `pi install {pi_source}`) adds akb_memory_* and akb_knowledge_* tools over the daemon socket or the CLI, injects memory and knowledge relevant to each prompt, and ends the session layer when pi exits. The MCP server entry is optional with it. pi exports PI_SESSION_ID to MCP servers, so session-scope writes land in this session's layer.")
+                    format!("The pi-akb-memory package (`pi install {pi_source}`; {PI_PACKAGE} in the akb repository) adds akb_memory_* and akb_knowledge_* tools over the daemon socket or the CLI, injects memory and knowledge relevant to each prompt (knowledge bundles in the project are found automatically; configure them under akbMemory in .pi/settings.json), and ends the session layer when pi exits. The MCP server entry is optional with it. pi exports PI_SESSION_ID to MCP servers, so session-scope writes land in this session's layer.")
                 } else {
                     "Install the MCP server with pi's mcp tool ({action: \"install\"}) or add it to the project MCP configuration.".to_string()
                 },
@@ -284,9 +291,10 @@ mod tests {
             pkg["merge"]["packages"][0]
                 .as_str()
                 .unwrap()
-                .ends_with(PI_PACKAGE)
+                .contains("pi-akb-memory")
         );
-        assert!(files.iter().any(|f| f["path"] == ".pi/akb-memory.json"));
+        assert_eq!(pkg["merge"]["akbMemory"]["transport"], "auto");
+        assert!(pkg["merge"]["akbMemory"].get("bundles").is_none());
         assert!(pi["note"].as_str().unwrap().contains("pi-akb-memory"));
 
         let cc = install("claude-code", "@").unwrap();

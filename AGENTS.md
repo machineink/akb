@@ -304,10 +304,19 @@ These are CLI commands for build and deploy pipelines. Agents do not normally ca
   runs `akb mcp --call` when the daemon is unavailable.
 - **Session end:** when pi exits, the session layer is archived.
 
-Install it with `pi install <akb checkout>/extensions/pi-akb-memory`, or let
-`akb memory install @ --harness pi` print the settings to add. Configure it in
-`.pi/akb-memory.json` or with `PI_AKB_*` variables (see its README): `bundles`, `budget`,
-`inject`, `transport` and `bin`.
+Install it with `pi install npm:@machineink/pi-akb-memory` (listed on pi.dev/packages), or from a
+checkout with `pi install <akb checkout>/extensions/pi-akb-memory`. `akb memory install @ --harness
+pi` prints the settings to add.
+
+**Knowledge bundles are found automatically.** The package looks in the working directory, its
+subdirectories, the repository root and the root's subdirectories. A directory counts if it has a
+`manifest.ai-xf.yaml` (other than a memory bundle's) or an `index.md` with `okf_version`; in this
+repository that is `knowledge/`.
+
+Configure it under `akbMemory` in `.pi/settings.json` (project) or `~/.pi/agent/settings.json`
+(user), in `akb-memory.json` next to either, or with `PI_AKB_*` variables: `bundles` (replaces
+discovery; `[]` for none), `discover`, `exclude`, `budget`, `minScore`, `inject` and `transport`.
+A project's `.pi` cannot set `bin`.
 
 ## 9. Quick reference
 

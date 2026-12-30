@@ -3,7 +3,7 @@
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -255,3 +255,25 @@ describe("knowledge tools", () => {
     assert.ok(commands.has("akb-memory"));
   });
 });
+
+describe("discovery end to end", () => {
+  test("with no bundles configured, the repository's knowledge/ is searched and injected", async () => {
+    process.env.AKB_MEMORY_CONFIG = await isolateAsync("discover");
+    const { mkdirSync } = await import("node:fs");
+    const { loadSettings } = await import("../src/index.ts");
+    const home = join(root, "discover-home");
+    mkdirSync(join(home, ".pi", "agent"), { recursive: true });
+    const repo = resolve(join(import.meta.dirname, "../../.."));
+    const { pi, tools, emit } = fakePi();
+    createExtension({
+      exec,
+      settings: (cwd) => ({ ...loadSettings(cwd, { PI_AKB_TRANSPORT: "cli" } as NodeJS.ProcessEnv, home), bin: BIN }),
+    })(pi);
+    const c = ctx(repo, "d1");
+    const s = await call(tools, c, "akb_knowledge_search", { query: "tombstone never deleted", limit: 1 });
+    assert.equal(s.results[0].bundle, realpathSync(KNOWLEDGE));
+    const r = await emit("before_agent_start", { messageType: "user", prompt: "Why are memories never deleted but tombstoned?" }, c);
+    assert.match(r.message.content, /## Knowledge\n.*akb\/memory-never-deletes/s);
+  });
+});
+

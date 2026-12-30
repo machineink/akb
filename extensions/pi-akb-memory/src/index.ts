@@ -16,6 +16,7 @@ import { render, retrieve } from "./context.ts";
 import { type Exec, type Identity, openTransport, type Transport } from "./transport.ts";
 
 export { DEFAULTS, loadSettings, type Settings } from "./config.ts";
+export { discoverBundles, isKnowledgeBundle } from "./discover.ts";
 export { render, retrieve } from "./context.ts";
 export * from "./transport.ts";
 
@@ -131,7 +132,7 @@ export function createExtension(deps: Deps = {}) {
       async execute(_id, params, _signal, _update, ctx) {
         const s = conf(ctx.cwd);
         const bundles = params.bundle ? [params.bundle] : s.bundles;
-        if (bundles.length === 0) throw new Error("no knowledge bundles configured (bundles in .pi/akb-memory.json or PI_AKB_BUNDLES)");
+        if (bundles.length === 0) throw new Error("no knowledge bundles: none found in the project, and none configured (akbMemory.bundles in .pi/settings.json, .pi/akb-memory.json or PI_AKB_BUNDLES)");
         const results = [];
         for (const b of bundles) {
           const r = await exec(s.bin, ["mcp", "--bundle", b, "--read-only", "--call", "okf_search", "--args", JSON.stringify({ query: params.query, limit: params.limit ?? s.limit })], { timeout: 20000 });
