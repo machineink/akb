@@ -50,6 +50,9 @@
     "AKB_SERVER_NAMESPACE_POLICY": "match",
     // AI-XF bundles must be addressed by sha512 digests (akb push uses sha512 by default).
     "AKB_SERVER_BUNDLE_DIGEST": "sha512",
+    // Attach an akb validation report (OKF, AI-XF, LinkML, SHACL) to every pushed bundle as an
+    // OCI referrer; consumers can require it with `akb federation pull --require-report`.
+    "AKB_SERVER_ATTACH_REPORTS": "true",
     // The Worker sets X-Forwarded-Proto/Host, so token realms and Location headers use https://
     // and the public hostname even when AKB_SERVER_PUBLIC_URL is empty.
     "AKB_SERVER_TRUST_FORWARDED_HEADERS": "true",

@@ -217,6 +217,7 @@ A running container keeps the environment it started with. After you change a va
 | `AKB_SERVER_READ_ONLY` | var | unset | `true` refuses all writes. Use it for read replicas or a backup window. |
 | `AKB_SERVER_NAMESPACE_POLICY` | var | `match` | `match`: `kb/<ns>` must declare namespace `<ns>` (AI-XF §9.1). `any`: any repository is accepted. |
 | `AKB_SERVER_BUNDLE_DIGEST` | var | `sha512` | `sha512`: AI-XF bundle manifests and all their descriptors must use `sha512:` digests (what `akb push` produces by default); other OCI artifacts may use sha256. `any`: accept sha256 bundles too (for `akb push --digest-algorithm sha256` or third-party tools). Federation manifests pin bundles by `sha512:` digests. |
+| `AKB_SERVER_ATTACH_REPORTS` | var | `true` | Generate a validation report (OKF, AI-XF level, LinkML, SHACL findings) for each pushed AI-XF bundle and store it as an OCI referrer (`application/vnd.akb.validation-report.v1+json`). Consumers check it with `akb discover` or `akb federation pull --require-report`. |
 | `AKB_SERVER_TRUST_FORWARDED_HEADERS` | var | `true` | Derive the public scheme and host from the Worker's `X-Forwarded-Proto`/`X-Forwarded-Host` when `AKB_SERVER_PUBLIC_URL` is empty, so token realms and `Location` headers use `https://`. |
 | `AKB_SERVER_METRICS_TOKEN` | secret | (unset) | When set, `/metrics` requires `Authorization: Bearer <token>`; otherwise it is public. |
 | `AKB_SERVER_REQUIRE_LEVEL` | var | unset | Reject AI-XF bundles below conformance level 0–3. |
@@ -244,7 +245,7 @@ A running container keeps the environment it started with. After you change a va
 - **Worker and container logs.** With `observability.enabled`, the dashboard shows Worker logs and the container's stdout/stderr (akb-server's JSON lines) under Workers → Observability and under Containers. Logs are kept for 7 days and can be exported with Logpush ([Containers FAQ](https://developers.cloudflare.com/containers/faq/), dateModified 2026-12-03). From December 1, 2026, Container logs are billed at Cloudflare Observability pricing. Use `npx wrangler tail` for a live tail. The Durable Object logs readiness failures and image upgrades.
 - **Traces.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` (var) and, if needed, `OTEL_EXPORTER_OTLP_HEADERS` (secret). akb-server exports OTLP/HTTP spans (`service.name=akb-server`) to any collector: an OpenTelemetry Collector, Grafana Cloud, Honeycomb and so on.
 - **Prometheus.** `/metrics` is served through the Worker URL. Two things to plan for:
-  - **Access.** akb-server does not authenticate `/metrics`. Protect the path with a WAF custom rule, or with Cloudflare Access and a service token for the scraper.
+  - **Access.** akb-server authenticates `/metrics` only when `AKB_SERVER_METRICS_TOKEN` is set. Protect the path with a WAF custom rule, or with Cloudflare Access and a service token for the scraper.
   - **Cost.** Every scrape is a request, so it keeps the container awake. A scrape interval shorter than `AKB_CONTAINER_SLEEP_AFTER_MINUTES` means the container never sleeps (see cost below). Prefer a long interval, an on-demand scrape, or OTLP traces plus Workers analytics.
 
   Each cold start resets the counters.
@@ -338,7 +339,7 @@ R2 does **not** support S3 object versioning (`PutBucketVersioning` is unsupport
   - Prefer scoped `AKB_SERVER_TOKENS_JSON` (push limited to the namespaces a team owns) over unscoped `AKB_SERVER_TOKENS`.
   - Without any token, the Worker refuses to start the container, unless `AKB_ALLOW_ANONYMOUS_PUSH=true` or the registry is read-only.
   - Rotate a token by adding the new one, deploying, moving clients over, and then removing the old one. The container picks up secret changes on its next start.
-- **Private mode.** `AKB_SERVER_PRIVATE=true` also requires a token for pulls and `/akb/v1/`. `/healthz`, `/readyz` and `/metrics` stay open, so protect `/metrics` at the edge (see Observability). For organisation-only access, put Cloudflare Access in front of the custom domain and give CI clients service tokens.
+- **Private mode.** `AKB_SERVER_PRIVATE=true` also requires a token for pulls and `/akb/v1/`. `/healthz` and `/readyz` stay open; `/metrics` stays open unless `AKB_SERVER_METRICS_TOKEN` is set (see Observability). For organisation-only access, put Cloudflare Access in front of the custom domain and give CI clients service tokens.
 - **R2.** Scope the token to Object Read & Write on the single bucket. Keep the bucket private, with no public `r2.dev` URL. Rotate the token without downtime: create a second token, update the secrets, redeploy, then revoke the first.
 - **Container.** The image is distroless (no shell or package manager) and runs as `nonroot`. Under the `durable_object` policy, Cloudflare documents that every process has root-equivalent capabilities whatever the user, so the non-root user is defence in depth only.
   - **Internet access.** The container starts with `enableInternet: true`, because it must reach R2 and an optional OTLP collector.
