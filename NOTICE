@@ -1,0 +1,11 @@
+rusalka
+Copyright 2026 Rusalka contributors. Licensed under the Apache License, Version 2.0.
+
+This repository includes third-party material:
+
+- testdata/upstream/ and docs/OKF-SPEC-v0.3.md: from open-knowledge-format/open-knowledge-format
+  (originally GoogleCloudPlatform/knowledge-catalog), Apache License 2.0.
+- testdata/okfcli-valid/: from okfcli/okf, Apache License 2.0. The okf CLI surface (commands, flags,
+  rule IDs, exit codes, JSON envelopes) follows okfcli/okf.
+- testdata/aixf-examples/, testdata/aixf-federation/ and docs/AI-XF-SPEC-v0.6.2.md: from
+  DavidROliverBA/ai-xf-format, MIT License, Copyright (c) 2026 David R Oliver.
