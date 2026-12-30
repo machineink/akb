@@ -133,3 +133,12 @@ jobs:
         run: npm run check
       - name: Wrangler config validates (dry run, no container rollout, no credentials)
         run: npx wrangler deploy --dry-run --outdir dist --containers-rollout=none
+
+  publish-dry-run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Every crate packages and verifies (no upload)
+        run: cargo publish --workspace --dry-run
