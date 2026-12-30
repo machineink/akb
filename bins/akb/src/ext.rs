@@ -97,6 +97,8 @@ pub enum SchemaFormat {
     Owl,
     /// Markdown documentation.
     Markdown,
+    /// JSON-LD context (`{"@context": …}`) for the schema's classes and slots.
+    JsonldContext,
 }
 
 /// LinkML commands.
@@ -137,6 +139,8 @@ pub enum RdfFormat {
     Turtle,
     /// N-Triples.
     Ntriples,
+    /// JSON-LD (`{"@context": …, "@graph": […]}`).
+    Jsonld,
 }
 
 /// RDF commands.

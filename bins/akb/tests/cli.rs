@@ -605,3 +605,74 @@ fn knowledge_bundle_is_valid_level_3_with_full_ontology() {
     let (_, v, _) = akb(&["show", &k, "computations/concepts-by-type"]);
     assert_eq!(v["concept"]["attestable"], true);
 }
+
+#[test]
+fn jsonld_show_rdf_export_and_linkml_context() {
+    let k = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../knowledge")
+        .display()
+        .to_string();
+    // `show` defaults to the JSON view.
+    let (code, v, _) = akb(&["show", &k, "components/akb-rdf"]);
+    assert_eq!((code, &v["command"]), (0, &Value::from("show")), "{v}");
+    assert_eq!(v["concept"]["id"], "components/akb-rdf");
+
+    // `show --format jsonld`: the concept node with the ontology-mapped class
+    // (knowledge/ maps Software Component to schema:SoftwareSourceCode).
+    let (code, v, _) = akb(&["show", &k, "components/akb-rdf", "--format", "jsonld"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["@context"]["@vocab"], "https://w3id.org/okf/ext#");
+    assert_eq!(v["@context"]["bundle"], "urn:okf:akb/");
+    assert_eq!(v["@id"], "bundle:components/akb-rdf");
+    let types: Vec<&str> = v["@type"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap())
+        .collect();
+    assert!(types.contains(&"okf:Concept"), "{types:?}");
+    assert!(
+        types.contains(&"https://schema.org/SoftwareSourceCode"),
+        "{types:?}"
+    );
+    assert_eq!(v["title"], "akb-rdf");
+    assert_eq!(v["okf:conceptId"], "components/akb-rdf");
+
+    // Unknown concept: validation envelope, exit 1.
+    let (code, v, _) = akb(&["show", &k, "nope", "--format", "jsonld"]);
+    assert_eq!((code, &v["error"]["kind"]), (1, &Value::from("validation")));
+
+    // `rdf export --format jsonld`: the whole projection, ontology types included.
+    let (code, v, _) = akb(&["rdf", "export", &k, "--format", "jsonld"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["@context"]["schema"], "https://schema.org/");
+    let graph = v["@graph"].as_array().unwrap();
+    let node = graph
+        .iter()
+        .find(|n| n["@id"] == "bundle:components/akb-rdf")
+        .expect("concept node");
+    assert!(
+        node["@type"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t == "schema:SoftwareSourceCode"),
+        "{node}"
+    );
+    assert!(graph.iter().any(|n| n["@type"] == "okf:Bundle"));
+
+    // `linkml schema --format jsonld-context`.
+    let (code, v, _) = akb(&["linkml", "schema", "okf", "--format", "jsonld-context"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["@context"]["okf"], "https://w3id.org/okf/ns#");
+    assert_eq!(v["@context"]["Concept"]["@id"], "okf:Concept");
+    let (code, v, _) = akb(&["linkml", "schema", "aixf", "--format", "jsonld-context"]);
+    assert_eq!(code, 0, "{v}");
+    assert!(v["@context"].as_object().unwrap().contains_key("aixf"));
+
+    // `akb schema` names the formats.
+    let (_, v, _) = akb(&["schema", "show"]);
+    assert_eq!(v["stdout"], "json|jsonld");
+    let (_, v, _) = akb(&["schema", "rdf export"]);
+    assert_eq!(v["stdout"], "turtle|ntriples|jsonld");
+}

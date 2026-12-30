@@ -147,7 +147,11 @@ fn run(cli: Cli) -> CmdResult {
         Command::Lint { check } => core::check(&check, false, false, now),
         Command::Index { bundle, dry_run } => core::index_cmd(&bundle, dry_run),
         Command::List { bundle } => core::list(&bundle, now),
-        Command::Show { bundle, concept_id } => core::show(&bundle, &concept_id, now),
+        Command::Show {
+            bundle,
+            concept_id,
+            format,
+        } => core::show(&bundle, &concept_id, format, now),
         Command::Search {
             bundle,
             tag,

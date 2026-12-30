@@ -36,6 +36,21 @@ pub fn projection(
     Ok(p)
 }
 
+/// The JSON-LD document of concept `c` (with its body), typed with the class its
+/// `x-okf-class` override or type maps to in the bundle's ontology registry.
+pub fn concept_jsonld(b: &Bundle, c: &akb_okf::Concept, now: Instant) -> Result<Value, OkfError> {
+    let mut opts = akb_rdf::project::ProjectOptions::at(now);
+    opts.include_body = true;
+    let ontology_types: Vec<String> = akb_ontology::OntologyManager::open(&b.root)
+        .ok()
+        .and_then(|mgr| mgr.class_iri_for_concept(c))
+        .into_iter()
+        .collect();
+    akb_rdf::jsonld::concept_jsonld(b, &c.id, &opts, &ontology_types)
+        .map_err(rdf_err)?
+        .ok_or_else(|| OkfError::validation(format!("concept not found: {}", c.id)))
+}
+
 fn shacl_report(
     b: &Bundle,
     shapes: Option<&str>,
@@ -301,6 +316,9 @@ pub fn linkml(c: LinkmlCmd) -> CmdResult {
                 SchemaFormat::Shacl => crate::out::text(&akb_linkml::to_shacl_turtle(&view)),
                 SchemaFormat::Owl => crate::out::text(&akb_linkml::to_owl_turtle(&view)),
                 SchemaFormat::Markdown => crate::out::text(&akb_linkml::to_markdown(&view)),
+                SchemaFormat::JsonldContext => {
+                    crate::out::json(&akb_linkml::to_jsonld_context(&view))
+                }
             }
         }
         LinkmlCmd::Classes { schema } => {
@@ -355,6 +373,7 @@ pub fn rdf(c: RdfCmd, now: Instant) -> CmdResult {
                     crate::out::text(&akb_rdf::project::to_turtle(&p).map_err(rdf_err)?)
                 }
                 RdfFormat::Ntriples => crate::out::text(&akb_rdf::project::to_ntriples(&p)),
+                RdfFormat::Jsonld => crate::out::json(&akb_rdf::jsonld::to_jsonld(&p)),
             }
         }
     }

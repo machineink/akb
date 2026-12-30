@@ -2,8 +2,8 @@
 //! federation API (§9.5 manifest, §9.2 resolution, §9.7 search, §9.8 concepts), push policy,
 //! auth (scoped tokens and the token flow), referrers (`attach`/`discover` with the referrers
 //! API and the referrers tag schema, `--attach-reports`), forwarded headers, the metrics token,
-//! chunked uploads, upload expiry, garbage collection, manifest content negotiation and tag
-//! pagination, on in-memory, filesystem and
+//! chunked uploads, upload expiry, garbage collection, manifest content negotiation, tag
+//! pagination, JSON-LD concepts and bundles, and the schema routes, on in-memory, filesystem and
 //! S3 storage (the S3 variants run when `AKB_TEST_S3_ENDPOINT` is set, e.g. by
 //! `eval "$(scripts/s3-emulator.sh start)"`, and are skipped otherwise).
 
@@ -572,6 +572,162 @@ async fn concepts_and_search_carry_identity_and_provenance() {
         metrics.contains("akb_federation_resolutions_total")
             || metrics.contains("akb_manifest_pushes_total")
     );
+    s.shutdown().await.unwrap();
+}
+
+/// `GET <url>` with this `Accept` (none when empty): status, `Content-Type`, JSON body.
+async fn get_accept(url: &str, accept: &str) -> (u16, String, Value) {
+    let mut req = reqwest::Client::new().get(url);
+    if !accept.is_empty() {
+        req = req.header("accept", accept);
+    }
+    let r = req.send().await.unwrap();
+    let status = r.status().as_u16();
+    let content_type = r.headers()["content-type"].to_str().unwrap().to_string();
+    (status, content_type, r.json().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn concepts_and_bundles_negotiate_jsonld() {
+    let s = start(&["--memory"]).await;
+    // knowledge/ carries its ontology registry (.okf/), which maps Software Component to
+    // schema:SoftwareSourceCode.
+    push(&s, &workspace("knowledge"), "kb/akb:v1")
+        .await
+        .unwrap();
+    let concept = format!("{}/akb/v1/concepts/akb/akb-rdf", s.url());
+    let (status, content_type, v) = get_accept(&concept, "application/ld+json").await;
+    assert_eq!(
+        (status, content_type.as_str()),
+        (200, "application/ld+json")
+    );
+    assert_eq!(v["@context"]["@vocab"], "https://w3id.org/okf/ext#");
+    assert_eq!(v["@context"]["bundle"], "urn:okf:akb/");
+    assert_eq!(v["@id"], "bundle:components/akb-rdf");
+    let types = v["@type"].as_array().unwrap();
+    assert!(types.iter().any(|t| t == "okf:Concept"), "{types:?}");
+    assert!(
+        types
+            .iter()
+            .any(|t| t == "https://schema.org/SoftwareSourceCode"),
+        "{types:?}"
+    );
+    assert_eq!(v["title"], "akb-rdf");
+    assert_eq!(v["okf:conceptId"], "components/akb-rdf");
+    // JSON-LD preferred over JSON by q, or listed first at equal q.
+    for accept in [
+        "application/json;q=0.5, application/ld+json",
+        "application/ld+json, application/json",
+    ] {
+        let (_, content_type, v) = get_accept(&concept, accept).await;
+        assert_eq!(content_type, "application/ld+json", "{accept}");
+        assert!(v["@context"].is_object(), "{accept}");
+    }
+    // Otherwise the plain JSON view, unchanged.
+    for accept in [
+        "",
+        "*/*",
+        "application/json",
+        "application/json, application/ld+json;q=0.9",
+        "application/ld+json;q=0",
+    ] {
+        let (status, content_type, v) = get_accept(&concept, accept).await;
+        assert_eq!(status, 200, "{accept}");
+        assert!(content_type.starts_with("application/json"), "{accept}");
+        assert_eq!(v["ref"], "akb/akb-rdf", "{accept}");
+        assert!(v.get("@context").is_none(), "{accept}");
+    }
+    // Unknown concepts and namespaces stay JSON error envelopes.
+    for path in ["akb/nope", "nope/akb-rdf"] {
+        let (status, content_type, v) = get_accept(
+            &format!("{}/akb/v1/concepts/{path}", s.url()),
+            "application/ld+json",
+        )
+        .await;
+        assert_eq!(status, 404, "{path}");
+        assert!(content_type.starts_with("application/json"), "{path}");
+        assert_eq!(v["error"]["kind"], "validation");
+    }
+    // The bundle node: okf:Bundle with an embedded summary of every concept.
+    let bundle = format!("{}/akb/v1/bundles/akb", s.url());
+    let (status, content_type, v) = get_accept(&bundle, "application/ld+json").await;
+    assert_eq!(
+        (status, content_type.as_str()),
+        (200, "application/ld+json")
+    );
+    assert!(v["@context"].is_object());
+    assert_eq!(v["@id"], "urn:okf:akb/");
+    assert_eq!(v["@type"], "okf:Bundle");
+    let concepts = v["okf:hasConcept"].as_array().unwrap();
+    let local = AixfBundle::load(workspace("knowledge")).unwrap();
+    assert_eq!(concepts.len(), local.okf.concepts.len());
+    assert!(
+        concepts
+            .iter()
+            .any(|c| c["@id"] == "bundle:components/akb-rdf")
+    );
+    let (_, content_type, v) = get_accept(&bundle, "application/json").await;
+    assert!(content_type.starts_with("application/json"));
+    assert_eq!(v["namespace"], "akb");
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn schemas_serve_linkml_and_generated_artifacts() {
+    let s = start(&["--memory"]).await;
+    let http = reqwest::Client::new();
+    let get = |file: &str| {
+        let req = http.get(format!("{}/akb/v1/schemas/{file}", s.url()));
+        async move {
+            let r = req.send().await.unwrap();
+            let status = r.status().as_u16();
+            let content_type = r.headers()["content-type"].to_str().unwrap().to_string();
+            (status, content_type, r.text().await.unwrap())
+        }
+    };
+    for (name, source) in [
+        ("okf", akb_linkml::okf_schema_source()),
+        ("aixf", akb_linkml::aixf_schema_source()),
+    ] {
+        let view = akb_linkml::view_for(name).unwrap();
+        let (status, content_type, body) = get(name).await;
+        assert_eq!(status, 200, "{name}");
+        assert!(
+            content_type.starts_with("application/yaml"),
+            "{content_type}"
+        );
+        assert_eq!(body, source);
+        let (status, content_type, body) = get(&format!("{name}.jsonld")).await;
+        assert_eq!(
+            (status, content_type.as_str()),
+            (200, "application/ld+json")
+        );
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert!(v["@context"].is_object());
+        assert_eq!(v, akb_linkml::to_jsonld_context(&view));
+        let (status, content_type, body) = get(&format!("{name}.json")).await;
+        assert_eq!(
+            (status, content_type.as_str()),
+            (200, "application/schema+json")
+        );
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v, akb_linkml::to_json_schema(&view, None));
+        let (status, content_type, body) = get(&format!("{name}.shacl.ttl")).await;
+        assert_eq!(status, 200);
+        assert!(content_type.starts_with("text/turtle"), "{content_type}");
+        assert_eq!(body, akb_linkml::to_shacl_turtle(&view));
+        assert!(body.contains("sh:NodeShape"));
+    }
+    for file in ["nope", "nope.jsonld", "okf.xml", "okf.shacl", "aixf.ttl"] {
+        let (status, content_type, body) = get(file).await;
+        assert_eq!(status, 404, "{file}");
+        assert!(content_type.starts_with("application/json"), "{file}");
+        let v: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            (v["error"]["kind"].as_str(), v["error"]["code"].as_u64()),
+            (Some("validation"), Some(404))
+        );
+    }
     s.shutdown().await.unwrap();
 }
 

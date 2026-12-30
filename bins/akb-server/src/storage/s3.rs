@@ -869,11 +869,17 @@ pub(crate) mod tests {
 
     #[test]
     fn options_from_flags() {
-        use clap::Parser;
+        use clap::{CommandFactory, FromArgMatches};
+        // Flags only: `AKB_SERVER_*` variables exported in the test environment (e.g. by
+        // scripts/s3-emulator.sh) must not leak into the parsed options.
         let opts = |args: &[&str]| {
             let mut argv = vec!["akb-server"];
             argv.extend(args);
-            let c = crate::Config::try_parse_from(argv).unwrap();
+            let matches = crate::Config::command()
+                .mut_args(|a| a.env(None::<&str>))
+                .try_get_matches_from(argv)
+                .unwrap();
+            let c = crate::Config::from_arg_matches(&matches).unwrap();
             let crate::config::StorageSpec::S3(loc) = c.store.spec().unwrap() else {
                 panic!("not S3");
             };
@@ -887,9 +893,7 @@ pub(crate) mod tests {
         assert_eq!((r2.bucket.as_str(), r2.prefix.as_str()), ("kb", "prod"));
         assert!(r2.path_style);
         assert_eq!(r2.region, "auto");
-        assert!(
-            opts(&["--storage", "r2://kb"]).is_err() || env("AKB_SERVER_R2_ACCOUNT_ID").is_some()
-        );
+        assert!(opts(&["--storage", "r2://kb"]).is_err());
         let custom = opts(&[
             "--storage",
             "s3://b",

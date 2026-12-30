@@ -70,8 +70,9 @@ fn stdout_format(path: &str) -> &'static str {
     match path {
         "validate" | "lint" => "json|sarif",
         "graph" => "json|dot|mermaid",
-        "linkml schema" => "yaml|json|turtle|markdown",
-        "rdf export" => "turtle|ntriples",
+        "show" => "json|jsonld",
+        "linkml schema" => "yaml|json|jsonld|turtle|markdown",
+        "rdf export" => "turtle|ntriples|jsonld",
         "ontology export" => "turtle",
         "memory context" => "json|markdown",
         "mcp" => "mcp-jsonrpc",

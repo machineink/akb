@@ -8,7 +8,7 @@
 //!   the `--bundle-digest` policy (AI-XF bundle manifests are sha512 by default).
 //! - [`federation`]: the index of held bundles and the push policy.
 //! - [`reports`]: `--attach-reports`, validation reports attached to pushed bundles.
-//! - [`api`]: `/akb/v1/` federation, bundles, resolve, concepts, search, token.
+//! - [`api`]: `/akb/v1/` federation, bundles, resolve, concepts, search, schemas, token.
 //! - [`storage`]: filesystem, S3-compatible (R2) and in-memory backends.
 //! - [`gc`]: garbage collection of unreferenced blobs.
 //! - [`auth`]: tokens with per-repository scopes and the Docker token flow.
@@ -106,6 +106,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/akb/v1/resolve", get(api::resolve))
         .route("/akb/v1/concepts/{namespace}/{*id}", get(api::concept))
         .route("/akb/v1/search", get(api::search_all))
+        .route("/akb/v1/schemas/{file}", get(api::schema))
         .route("/akb/v1/token", get(api::token))
         .layer(
             ServiceBuilder::new()

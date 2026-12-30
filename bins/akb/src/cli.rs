@@ -44,6 +44,15 @@ pub enum GraphFormat {
     Mermaid,
 }
 
+/// Output format of `show`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ShowFormat {
+    /// JSON view: frontmatter, trust, lifecycle, provenance, contract and body.
+    Json,
+    /// JSON-LD node of the concept's RDF projection, typed with its ontology-mapped class.
+    Jsonld,
+}
+
 /// Spec generation override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum SpecArg {
@@ -215,6 +224,9 @@ pub enum Command {
         bundle: String,
         /// Concept ID (path without .md).
         concept_id: String,
+        /// Output format.
+        #[arg(long, value_enum, default_value = "json")]
+        format: ShowFormat,
     },
     /// Filter concepts (AND-combined) or rank them with --query.
     Search {

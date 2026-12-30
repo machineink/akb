@@ -16,7 +16,9 @@
 #      digest when the federation lists this tag) and every `digest:` is sha512;
 #   5. runs `akb federation pull` into a scratch cache, then `akb aixf resolve` offline;
 #   6. runs `akb get ai-xf://akb/trust-tier --registry <base-url>`;
-#   7. checks GET /metrics counts the push.
+#   7. checks GET /akb/v1/concepts/akb/trust-tier with `Accept: application/ld+json` is JSON-LD
+#      (`@context`, `@id`) and GET /akb/v1/schemas/okf.jsonld is a JSON-LD context;
+#   8. checks GET /metrics counts the push.
 # Exits non-zero if any check fails.
 #
 # Plain-HTTP URLs get --insecure (loopback registries always use HTTP). The token, if any, is
@@ -164,6 +166,19 @@ get_concept() {
   [ "$(json 'v["concept"]["ref"]' <"$WORK/get.json")" = "$NAMESPACE/$CONCEPT" ]
 }
 
+concept_jsonld() {
+  "${CURL[@]}" -H 'Accept: application/ld+json' -D "$WORK/concept.headers" \
+    "$BASE/akb/v1/concepts/$NAMESPACE/$CONCEPT" >"$WORK/concept.jsonld"
+  grep -i '^content-type: application/ld+json' "$WORK/concept.headers"
+  json '[isinstance(v["@context"], dict), v["@id"], v["@type"]]' <"$WORK/concept.jsonld"
+  [ "$(json 'isinstance(v["@context"], dict) and bool(v["@id"])' <"$WORK/concept.jsonld")" = true ]
+}
+
+schema_context() {
+  "${CURL[@]}" "$BASE/akb/v1/schemas/okf.jsonld" >"$WORK/okf.jsonld"
+  [ "$(json 'isinstance(v["@context"], dict) and "okf" in v["@context"]' <"$WORK/okf.jsonld")" = true ]
+}
+
 metrics() {
   # AKB_SMOKE_METRICS_TOKEN: bearer token for a server started with --metrics-token.
   local auth=()
@@ -183,6 +198,8 @@ check "GET /akb/v1/federation lists $NAMESPACE with sha512 digests" federation
 check "akb federation pull" federation_pull
 check "akb aixf resolve (offline) $CONCEPT from $NAMESPACE" resolve_offline
 check "akb get ai-xf://$NAMESPACE/$CONCEPT" get_concept
+check "GET /akb/v1/concepts/$NAMESPACE/$CONCEPT as JSON-LD (@context, @id)" concept_jsonld
+check "GET /akb/v1/schemas/okf.jsonld has @context" schema_context
 check "GET /metrics counts manifest pushes" metrics
 
 echo "== $PASS passed, $FAIL failed" >&2

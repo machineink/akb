@@ -60,6 +60,9 @@ pub struct Held {
     pub level: LevelReport,
     /// OKF + AI-XF findings.
     pub report: Report,
+    /// Ontology class IRI per concept ID: the `x-okf-class` override or the type mapping of
+    /// the bundle's `.okf/ontology.yaml`, when the layer has one.
+    pub ontology_classes: BTreeMap<String, String>,
 }
 
 impl Held {
@@ -153,13 +156,42 @@ fn unpacked_entry(root: &Path, manifest_digest: &Digest) -> PathBuf {
         .join(manifest_digest.hex())
 }
 
-/// Unpack (once) and load the bundle of a manifest; compute its level and findings.
+/// A bundle loaded from its unpacked layer.
+struct LoadedBundle {
+    bundle: AixfBundle,
+    level: LevelReport,
+    report: Report,
+    ontology_classes: BTreeMap<String, String>,
+}
+
+/// The ontology class IRI of every concept of the bundle unpacked at `dir` whose
+/// `x-okf-class` override or type is mapped by its `.okf/ontology.yaml` (empty without one).
+fn ontology_classes(dir: &Path, bundle: &AixfBundle) -> BTreeMap<String, String> {
+    if !dir.join(".okf/ontology.yaml").is_file() {
+        return BTreeMap::new();
+    }
+    match akb_ontology::OntologyManager::open(dir) {
+        Ok(mgr) => bundle
+            .okf
+            .concepts
+            .iter()
+            .filter_map(|c| Some((c.id.clone(), mgr.class_iri_for_concept(c)?)))
+            .collect(),
+        Err(e) => {
+            tracing::warn!(error = %e, "unreadable ontology registry; serving JSON-LD without ontology types");
+            BTreeMap::new()
+        }
+    }
+}
+
+/// Unpack (once) and load the bundle of a manifest; compute its level, findings and
+/// ontology classes.
 fn load_bundle(
     root: &Path,
     manifest_digest: &Digest,
     manifest: &ImageManifest,
     layer: &[u8],
-) -> Result<(AixfBundle, LevelReport, Report), String> {
+) -> Result<LoadedBundle, String> {
     let layer_desc = manifest
         .bundle_layer()
         .ok_or("the manifest has no AI-XF bundle layer")?;
@@ -190,7 +222,13 @@ fn load_bundle(
     let mut report = validate::validate(&bundle.okf, opts);
     report.extend(akb_aixf::validate::validate(&bundle, opts));
     report.sort();
-    Ok((bundle, level, report))
+    let ontology_classes = ontology_classes(&dir, &bundle);
+    Ok(LoadedBundle {
+        bundle,
+        level,
+        report,
+        ontology_classes,
+    })
 }
 
 fn rebuild(held: BTreeMap<String, Held>, precedence: &[String]) -> FedView {
@@ -277,11 +315,15 @@ impl FederationIndex {
         let root = self.root.clone();
         let (md, m) = (manifest_digest.clone(), manifest.clone());
         let layer_for_load = layer.clone();
-        let (bundle, level, report) =
-            tokio::task::spawn_blocking(move || load_bundle(&root, &md, &m, &layer_for_load))
-                .await
-                .map_err(|e| reject(format!("index task: {e}"), Value::Null))?
-                .map_err(|e| reject(e, Value::Null))?;
+        let LoadedBundle {
+            bundle,
+            level,
+            report,
+            ontology_classes,
+        } = tokio::task::spawn_blocking(move || load_bundle(&root, &md, &m, &layer_for_load))
+            .await
+            .map_err(|e| reject(format!("index task: {e}"), Value::Null))?
+            .map_err(|e| reject(e, Value::Null))?;
 
         let declared = bundle.manifest.as_ref().and_then(|m| m.namespace.clone());
         let mut reasons: Vec<String> = vec![];
@@ -354,6 +396,7 @@ impl FederationIndex {
             bundle,
             level,
             report,
+            ontology_classes,
         });
         Ok(Candidate { held })
     }
@@ -487,14 +530,15 @@ impl FederationIndex {
             let loaded =
                 tokio::task::spawn_blocking(move || load_bundle(&root, &d, &m, &layer)).await;
             match loaded {
-                Ok(Ok((bundle, level, report))) => {
+                Ok(Ok(loaded)) => {
                     map.insert(
                         r.namespace.clone(),
                         Held {
                             record: r,
-                            bundle,
-                            level,
-                            report,
+                            bundle: loaded.bundle,
+                            level: loaded.level,
+                            report: loaded.report,
+                            ontology_classes: loaded.ontology_classes,
                         },
                     );
                 }

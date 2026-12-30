@@ -133,6 +133,36 @@ On `/akb/v1/bundles/<namespace>`, the server's own OKF + AI-XF findings, which w
 previously returned as `report`, are now returned as `validation`:
 `{findings, errors, warnings, infos, spec_version}`.
 
+## JSON-LD and schemas
+
+`GET /akb/v1/concepts/<namespace>/<id>` and `GET /akb/v1/bundles/<namespace>` answer with
+JSON-LD (`Content-Type: application/ld+json`) when the request's `Accept` prefers
+`application/ld+json`: it is listed with `q > 0` and a higher `q` than `application/json`, or
+the same `q` and listed first (`*/*` counts for neither). Otherwise, as without `Accept`, they
+answer with the JSON documents described above, unchanged. Both send `Vary: accept`; errors
+stay JSON envelopes.
+
+- A concept is one node with an embedded `@context` (the LinkML JSON-LD context's terms for
+  the classes it uses): `@id` (`bundle:<concept id>`, `bundle:` = `urn:okf:<namespace>/`),
+  `@type` (its LinkML class, the rest of the `is_a` chain, and the ontology class its
+  `x-okf-class` override or type maps to when the pushed layer carries `.okf/ontology.yaml`),
+  its frontmatter properties, body, derived facts (`okf:trustTier`, `okf:effectiveStatus`,
+  `okf:stale`) and outgoing links as `{"@id": …}` references.
+- A bundle is its `okf:Bundle` node: title, description, license, OKF version and
+  `okf:hasConcept` listing every concept with its `@type`, `okf:conceptId`, `title` and `type`.
+
+The embedded LinkML schemas and their generated artifacts are served under
+`/akb/v1/schemas/` (public, also under `--private`: they are the same for every server):
+
+| Route | Content | `Content-Type` |
+|---|---|---|
+| `/akb/v1/schemas/okf`, `/akb/v1/schemas/aixf` | LinkML YAML | `application/yaml` |
+| `/akb/v1/schemas/{okf,aixf}.jsonld` | JSON-LD context | `application/ld+json` |
+| `/akb/v1/schemas/{okf,aixf}.json` | JSON Schema (2020-12) | `application/schema+json` |
+| `/akb/v1/schemas/{okf,aixf}.shacl.ttl` | SHACL shapes | `text/turtle` |
+
+Any other name answers `404` with a JSON error envelope.
+
 ## Manifest content negotiation
 
 Manifests are served as pushed. When the request's `Accept` excludes the stored media type

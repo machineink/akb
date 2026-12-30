@@ -9,7 +9,7 @@ use akb_okf::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::cli::{CheckArgs, GraphFormat, ReportFormat, SpecArg};
+use crate::cli::{CheckArgs, GraphFormat, ReportFormat, ShowFormat, SpecArg};
 use crate::out::{self, CmdResult};
 
 /// Load a bundle, mapping failures to I/O errors (exit 2).
@@ -342,13 +342,18 @@ pub fn concept_json(b: &Bundle, c: &akb_okf::Concept, now: Instant) -> Value {
     Value::Object(o)
 }
 
-pub fn show(bundle: &str, id: &str, now: Instant) -> CmdResult {
+pub fn show(bundle: &str, id: &str, format: ShowFormat, now: Instant) -> CmdResult {
     let b = load(bundle)?;
     let c = b.get(id).ok_or_else(|| {
         OkfError::validation(format!("concept not found: {id}"))
             .with_hint("list concept IDs with akb list <bundle>")
     })?;
-    out::json(&json!({"command": "show", "bundle": b.root, "concept": concept_json(&b, c, now)}))
+    match format {
+        ShowFormat::Json => out::json(
+            &json!({"command": "show", "bundle": b.root, "concept": concept_json(&b, c, now)}),
+        ),
+        ShowFormat::Jsonld => out::json(&crate::extcmd::concept_jsonld(&b, c, now)?),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

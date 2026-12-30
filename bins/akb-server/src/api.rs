@@ -3,10 +3,11 @@
 //! | Route | |
 //! |---|---|
 //! | `GET /akb/v1/federation` | federation manifest (§9.5), YAML or JSON |
-//! | `GET /akb/v1/bundles`, `/akb/v1/bundles/<namespace>` | held bundles, their referrers and validation report summary |
+//! | `GET /akb/v1/bundles`, `/akb/v1/bundles/<namespace>` | held bundles, their referrers and validation report summary (one bundle: JSON-LD when `Accept` prefers it) |
 //! | `GET /akb/v1/resolve?from=&ref=[&path=]` | §9.2 resolution over held bundles |
-//! | `GET /akb/v1/concepts/<namespace>/<id>` | one concept with bundle provenance (§9.8) |
+//! | `GET /akb/v1/concepts/<namespace>/<id>` | one concept with bundle provenance (§9.8), or JSON-LD when `Accept` prefers it |
 //! | `GET /akb/v1/search?q=[&namespace=][&limit=]` | BM25 across held bundles (§9.7) |
+//! | `GET /akb/v1/schemas/{okf,aixf}[.jsonld\|.json\|.shacl.ttl]` | LinkML schemas and generated artifacts |
 //! | `GET /akb/v1/token` | token exchange for registry clients |
 
 use std::collections::HashMap;
@@ -20,6 +21,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
 use akb_oci::types::{ARTIFACT_TYPE_VALIDATION_REPORT, annotations as ann};
+use akb_rdf::project::ProjectOptions;
 
 use crate::auth;
 use crate::errors::ApiError;
@@ -39,6 +41,61 @@ fn wants_json(headers: &HeaderMap) -> bool {
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|a| a.contains("application/json"))
+}
+
+/// The JSON-LD media type.
+const MEDIA_TYPE_JSONLD: &str = "application/ld+json";
+
+/// `true` when the request's `Accept` prefers JSON-LD: an `application/ld+json` range with
+/// `q > 0` whose `q` is above that of `application/json` (or equal, and listed first).
+/// Wildcard ranges count for neither, so they keep the plain JSON default.
+fn prefers_jsonld(headers: &HeaderMap) -> bool {
+    let mut jsonld: Option<(f32, usize)> = None;
+    let mut json: Option<(f32, usize)> = None;
+    let mut position = 0;
+    for value in headers.get_all(header::ACCEPT) {
+        let Ok(value) = value.to_str() else { continue };
+        for item in value.split(',') {
+            position += 1;
+            let mut params = item.split(';');
+            let range = params.next().unwrap_or("").trim().to_ascii_lowercase();
+            let q = params
+                .filter_map(|p| p.trim().strip_prefix("q="))
+                .find_map(|q| q.trim().parse::<f32>().ok())
+                .unwrap_or(1.0);
+            let best = match range.as_str() {
+                MEDIA_TYPE_JSONLD => &mut jsonld,
+                "application/json" => &mut json,
+                _ => continue,
+            };
+            if best.is_none_or(|(b, _)| q > b) {
+                *best = Some((q, position));
+            }
+        }
+    }
+    match (jsonld, json) {
+        (Some((lq, _)), _) if lq <= 0.0 => false,
+        (Some(_), None) => true,
+        (Some((lq, lp)), Some((jq, jp))) => lq > jq || (lq == jq && lp < jp),
+        (None, _) => false,
+    }
+}
+
+/// A JSON-LD document response (`Content-Type: application/ld+json`).
+fn jsonld_response(doc: Value) -> Response {
+    let mut resp = axum::Json(doc).into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(MEDIA_TYPE_JSONLD),
+    );
+    resp
+}
+
+/// Responses whose representation depends on `Accept` say so to caches.
+fn vary_accept(mut resp: Response) -> Response {
+    resp.headers_mut()
+        .append(header::VARY, HeaderValue::from_static("accept"));
+    resp
 }
 
 /// Under `--private`, the federation API serves every held bundle, so it needs pull access to
@@ -133,6 +190,12 @@ pub async fn bundle(
     let host = public_host(&state, &headers);
     let view = state.federation.view();
     let h = held(&view, &ns)?;
+    if prefers_jsonld(&headers) {
+        let doc =
+            akb_rdf::jsonld::bundle_jsonld(&h.bundle.okf, &ProjectOptions::at(Instant::now()))
+                .map_err(|e| ApiError::internal(format!("JSON-LD of `{ns}`: {e}")))?;
+        return Ok(vary_accept(jsonld_response(doc)));
+    }
     let mut v = h.summary(&host);
     v["unmet"] = json!(h.level.unmet);
     v["validation"] = json!(h.report);
@@ -145,7 +208,7 @@ pub async fn bundle(
             .map(|c| item(&ns, c))
             .collect::<Vec<_>>()
     );
-    Ok(axum::Json(v).into_response())
+    Ok(vary_accept(axum::Json(v).into_response()))
 }
 
 /// `referrers`: every referrer of the held bundle manifest (`{digest, artifactType,
@@ -223,6 +286,17 @@ fn concept_json(host: &str, h: &Held, c: &Concept, now: Instant) -> Value {
     v
 }
 
+/// The JSON-LD document of a held concept (with its body), typed with its ontology class.
+fn concept_jsonld(h: &Held, c: &Concept) -> Result<Value, ApiError> {
+    let mut opts = ProjectOptions::at(Instant::now());
+    opts.include_body = true;
+    let ontology_types: Vec<String> = h.ontology_classes.get(&c.id).cloned().into_iter().collect();
+    let ns = &h.record.namespace;
+    akb_rdf::jsonld::concept_jsonld(&h.bundle.okf, &c.id, &opts, &ontology_types)
+        .map_err(|e| ApiError::internal(format!("JSON-LD of `{ns}/{}`: {e}", c.id)))?
+        .ok_or_else(|| ApiError::internal(format!("`{ns}/{}` is not in the projection", c.id)))
+}
+
 /// `GET /akb/v1/concepts/<namespace>/<id>`: the `ai-xf://<namespace>/<id>` form.
 pub async fn concept(
     State(state): State<Arc<AppState>>,
@@ -238,6 +312,12 @@ pub async fn concept(
             "ai-xf://{ns}/{id}: no concept with that id or alias"
         ))
     })?;
+    if prefers_jsonld(&headers) {
+        return Ok(vary_accept(jsonld_response(concept_jsonld(
+            h,
+            hit.concept,
+        )?)));
+    }
     let mut v = concept_json(&host, h, hit.concept, Instant::now());
     let warnings: Vec<String> = if hit.alias_hit {
         let t = identity::identity(hit.concept);
@@ -248,7 +328,7 @@ pub async fn concept(
         vec![]
     };
     v["warnings"] = json!(warnings);
-    Ok(axum::Json(v).into_response())
+    Ok(vary_accept(axum::Json(v).into_response()))
 }
 
 /// `GET /akb/v1/resolve?from=<ns>&ref=<reference>[&path=<concept path>]`.
@@ -359,6 +439,45 @@ pub async fn search_all(
         "count": results.len(),
     }))
     .into_response())
+}
+
+/// `GET /akb/v1/schemas/<file>`: the embedded LinkML schemas `okf` and `aixf` as LinkML
+/// YAML, and `<schema>.jsonld` (JSON-LD context), `<schema>.json` (JSON Schema) and
+/// `<schema>.shacl.ttl` (SHACL shapes) generated from them.
+pub async fn schema(Path(file): Path<String>) -> ApiResult {
+    let unknown = || {
+        ApiError::not_found(format!("no schema `{file}`")).hint(
+            "schemas: okf, aixf, each also as .jsonld (JSON-LD context), .json (JSON Schema) and .shacl.ttl (SHACL)",
+        )
+    };
+    let (name, artifact) = file.split_once('.').unwrap_or((file.as_str(), ""));
+    let source = match name {
+        "okf" => akb_linkml::okf_schema_source(),
+        "aixf" => akb_linkml::aixf_schema_source(),
+        _ => return Err(unknown()),
+    };
+    let view = || {
+        akb_linkml::view_for(name)
+            .map_err(|e| ApiError::internal(format!("LinkML schema `{name}`: {e}")))
+    };
+    let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default();
+    let (content_type, body) = match artifact {
+        "" => ("application/yaml; charset=utf-8", source.to_string()),
+        "jsonld" => (
+            MEDIA_TYPE_JSONLD,
+            pretty(&akb_linkml::to_jsonld_context(&view()?)),
+        ),
+        "json" => (
+            "application/schema+json",
+            pretty(&akb_linkml::to_json_schema(&view()?, None)),
+        ),
+        "shacl.ttl" => (
+            "text/turtle; charset=utf-8",
+            akb_linkml::to_shacl_turtle(&view()?),
+        ),
+        _ => return Err(unknown()),
+    };
+    Ok(([(header::CONTENT_TYPE, content_type)], body).into_response())
 }
 
 /// `GET /akb/v1/token?service=…&scope=…` (`scope` may repeat).
