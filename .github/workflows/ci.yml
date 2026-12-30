@@ -81,6 +81,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: stable
+          cache: false
       - name: OCI Distribution Spec conformance, v1.1.1 suite (pull, push, discovery, management)
         run: DSPEC_REF=v1.1.1 scripts/oci-conformance.sh
       - name: OCI conformance program (distribution-spec main, pinned) with optional 1.1 APIs
