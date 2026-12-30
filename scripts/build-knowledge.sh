@@ -567,6 +567,52 @@ fully conformant registry. \`akb push --digest-algorithm sha256\` covers registr
 
 The AI-XF canonical content hash stays \`sha256:\`, because it is normative in the AI-XF spec."
 
+new decisions/scoped-memory-and-concurrent-writers.md --type "Design Decision" \
+  --title "Memory is layered by scope and safe for concurrent writers" \
+  --description "Agent memory is split into global, user, agent and session bundles; every writer follows a per-bundle lock protocol, and an optional per-user daemon serves MCP over a local socket." \
+  --status draft \
+  --tag decision --tag memory --tag concurrency \
+  --resource "$REPO/blob/main/docs/adr/0001-scoped-memory-and-concurrent-writers.md" \
+  --link relates-to:akb-memory --link relates-to:akb-mcp --link relates-to:akb-okf \
+  --link relates-to:memory-never-deletes --link relates-to:no-agent-human-verification \
+  --link supports:federation \
+  --body "# Decision
+
+Agent memory is split into four holder scopes, each its own bundle with a unique namespace:
+\`global\` (organization policy; humans write through the CLI only), \`user\` (a person's
+preferences), \`agent\` (lessons of a stable agent identity) and \`session\` (scratch notes of one
+session). Project is not a scope: it is \`applies-to\` metadata that filters recall.
+
+- Recall searches every layer, most specific first: session > agent > user > global. A narrower
+  memory can supersede a broader one without editing it.
+- Every write targets one bundle and defaults to \`session\`. Promotion is the only path upward;
+  it copies with a \`derived-from\` link and tombstones the original.
+- An ended session is archived, never deleted, and nothing is auto-promoted.
+
+# Concurrent writers
+
+Long-lived layers are written by every session of every harness, so concurrency has two levels:
+
+1. **A lock protocol every writer follows** (CLI, MCP, daemon). A per-bundle \`.akb/lock\`
+   (flock or LockFileEx) is held for each whole operation, and \`.akb/generation\` is bumped on
+   every commit. Temp files are named per process and fsync'd. New memories are created with
+   \`create_new\`. Records carry an \`etag\` (AI-XF content hash), and edits accept \`if_match\`.
+2. **An optional per-user daemon** (\`akb memory serve\`) on a same-user Unix socket or named
+   pipe. \`akb mcp\` stays the stdio entry point: it forwards calls to the daemon, or uses the
+   files directly when no daemon is running. The daemon adds a per-layer cache, file watching,
+   change notifications and a session registry, and still takes the file lock.
+
+# Why
+
+Scopes differ in owner, lifetime and write permission, which is what a bundle boundary
+controls. Locks keep writes correct without a running service. The daemon makes recall across
+layers fast and lets sessions see shared changes.
+
+# Consequences
+
+- Advisory locks are unreliable on network filesystems, and older akb binaries do not lock.
+- Writable layers synced across machines need a later decision."
+
 # --- playbooks --------------------------------------------------------------
 new playbooks/validate-in-ci.md --type Playbook --title "Validate a bundle in CI" \
   --description "Fail pull requests on OKF errors and upload findings to GitHub code scanning." \

@@ -1,0 +1,328 @@
+# ADR 0001: Scoped memory layers and concurrent writers
+
+- **Status:** Proposed
+- **Date:** 2026-12-30
+- **Deciders:** akb maintainers
+- **Related:** [memory-never-deletes](../../knowledge/decisions/memory-never-deletes.md),
+  [no-agent-human-verification](../../knowledge/decisions/no-agent-human-verification.md),
+  [wasm-core-no-io](../../knowledge/decisions/wasm-core-no-io.md),
+  [ARCHITECTURE.md § Memory model](../ARCHITECTURE.md#memory-model)
+
+## Context
+
+`akb-memory` today is one OKF/AI-XF bundle on disk. An `akb mcp` process is spawned over stdio
+by each harness (pi, Orca, Claude Code, Codex, …). `MemoryStore` reloads the bundle from disk
+on every call and writes with temp-file + rename (`okf::fs::write_file`).
+
+Two needs push past that model:
+
+1. **Several memory scopes.** An agent has memories that differ in owner, lifetime and who may
+   write them: organization-wide facts, a person's preferences, what a particular agent has
+   learned, and the working notes of one session.
+2. **Many concurrent writers.** Once a scope outlives a session (user, agent), every session of
+   every harness on the machine writes to the same files. The current store has no
+   coordination:
+   - `log.md` is read-modify-write; concurrent writers lose entries.
+   - Edits (`update`, `verify`, `link`, `contradict`, `resolve`, `forget`) are
+     read-modify-write on a memory file; the last writer silently wins.
+   - `remember` checks `exists()` then writes; two sessions can allocate the same id.
+   - The temp name `.<name>.okf-tmp` is shared by every writer of the same file.
+   - `open_or_init` races on first use.
+   - There is no cache, so querying N layers means N full bundle loads per call.
+
+## Decision
+
+### 1. Four holder scopes, each its own bundle
+
+A *holder scope* is a separate bundle, because scopes differ in exactly the properties a bundle
+boundary controls: ownership, retention, write permission and sharing.
+
+| Scope | Holds | Default location | Namespace | Lifetime | Written by (MCP) | Read by |
+|---|---|---|---|---|---|---|
+| `global` | Org/system facts and policy | `/etc/akb/memory` or configured; may be an OCI-pulled bundle | `global` (or configured) | Permanent | **No one.** Humans via CLI only | Everyone |
+| `user` | A person's preferences, conventions, context | `$XDG_DATA_HOME/akb/memory/user` | `user-<name>` | Long | Any of the user's agents, low trust until a human verifies | All of the user's agents |
+| `agent` | What a stable agent identity has learned | `$XDG_DATA_HOME/akb/memory/agents/<agent>` | `agent-<agent>` | Long | That agent only | That agent; other agents only for memories marked `shared: true` |
+| `session` | Working notes, scratch facts, in-progress decisions | `$XDG_STATE_HOME/akb/sessions/<session>` | `session-<session>` | One session, then archived | That session (and its child sessions via promote) | That session and its child sessions |
+
+Rules:
+
+- **Namespaces are unique and explicit.** `init` must set a namespace; it is no longer derived
+  from the directory name (every layer would otherwise be called `memory`). A federation with
+  duplicate namespaces fails to load.
+- **Agent identity is stable and separate from provenance.** The agent scope is keyed on a
+  stable name (`pi`, `reviewer`, `orca-worker`). `actor` (`<producer>/<version>`) remains the
+  provenance on each write and may change with every release.
+- **Session identity comes from the harness.** `--session <id>` / `AKB_SESSION`. Harness snippets
+  map native ids (e.g. `PI_SESSION_ID`, Orca pane/worktree ids). `--parent-session` /
+  `AKB_PARENT_SESSION` links a subagent's session to its parent. With no session id, the session
+  layer is disabled and the default write scope falls back to `agent`.
+
+### 2. Project is applicability, not a holder
+
+"This repo uses X" is about *where a memory applies*, not *who holds it*. It is recorded as
+frontmatter on a memory in any scope:
+
+```yaml
+applies-to:
+  - project:github.com/machineink/akb   # normalized git remote, else repo root path
+  - lang:rust
+```
+
+`recall` and `context` filter by the caller's current applicability (derived from the cwd's git
+remote or passed as `--project`). Memories without `applies-to` apply everywhere. This avoids a
+bundle per (holder × project) combination.
+
+A repository may still *ship* a committed bundle (`<repo>/.akb/memory`). It is mounted as an
+additional read-only layer with `global` semantics for that project; it is not a writable scope.
+
+### 3. Resolution and visibility
+
+- **Precedence, most specific first:** `session` > `agent` > `user` > `global` (> repo-shipped).
+- `recall` queries every visible layer, merges by score, breaks ties by precedence and returns
+  qualified refs (`<namespace>/<id>`) with the layer's scope.
+- A memory superseded by a memory in a more specific layer (cross-bundle `supersedes` /
+  `superseded_by` with a qualified ref) is hidden from default recall. This is how a user
+  overrides a global default without editing it.
+- `context` (the session-start digest) emits a section per scope with a per-layer budget, so a
+  large global layer cannot crowd out session or agent memories.
+- Resolution of references reuses `akb_aixf::federation::Federation` and its §9.2 order, with
+  the precedence above as the federation order.
+
+### 4. Write routing
+
+- Every write targets **exactly one bundle**.
+- `memory_remember` takes `scope` (`session` | `agent` | `user`); default `session`. `global` is
+  rejected over MCP for the same reason `human:` actors are (agents must not author
+  organization policy).
+- Edits route by the ref's namespace. An unqualified ref resolves in precedence order; if it
+  matches in more than one layer the call fails with the candidates.
+- Cross-layer `link`/`contradict` edges are stored in the *source* memory's bundle with a
+  qualified `to`.
+- **Promotion is the only path upward.** `memory_promote <ref> --to agent|user` (and
+  `akb memory promote … --to global` for humans) copies the memory into the target layer with a
+  `derived-from` link and tombstones the original with `superseded_by` pointing at the new
+  qualified ref. Trust resets in the target (agent-written), so promotion to `user` still needs a
+  human `verify` to reach the human-reviewed tier.
+
+### 5. Session end: archive, never delete
+
+Consistent with *memory-never-deletes*:
+
+- When a session ends (`akb memory session end <id>`, the harness's end hook, or the daemon
+  observing the last connection for that session close plus an idle grace period), the session
+  bundle is moved to `$XDG_STATE_HOME/akb/sessions/archive/<yyyy-mm>/<id>` and removed from the
+  federation.
+- Nothing is auto-promoted. At session end, the daemon may emit *promotion candidates* (session
+  memories that were recalled or linked repeatedly) for the harness to surface to the user or
+  agent.
+- Archived sessions are searchable explicitly (`recall --archived`) and may be pruned only by a
+  human-run retention command, which itself writes a log entry.
+
+### 6. Concurrent writers: lock protocol as the correctness floor
+
+Correctness must not depend on a daemon being present: the CLI, old harness configs and humans
+editing files all write directly. So every writer, daemon or not, follows one on-disk protocol.
+
+**6.1 Per-bundle write lock.** Each bundle gets `<bundle>/.akb/` (dot-prefixed, so the OKF loader
+already skips it; added to the bundle's `.gitignore`):
+
+```
+.akb/
+  lock          # advisory exclusive lock (flock / LockFileEx), held for one whole operation
+  generation    # u64, incremented under the lock after every committed write
+  lock.json     # optional diagnostics: {pid, host, op, since, akb_version}
+```
+
+- A write operation holds the lock across *load → check → write memory file(s) → append
+  log.md → bump generation*. Readers never take the lock (atomic renames keep files whole).
+- Lock acquisition has a bounded wait (default 5 s) and then fails with a retryable
+  `OkfError` (`busy`), never blocks a harness indefinitely.
+- The lock lives in `akb-okf` behind the `fs` feature (`okf::fs::BundleLock`), so the WASM-safe
+  core is unaffected. Implementation: `fs4`/`fd-lock` (flock on Unix, `LockFileEx` on Windows).
+- Advisory locks are unreliable on NFS/SMB and do not span machines. Layers on network
+  filesystems must use the daemon (§7) as their single writer; `akb memory doctor` warns when a
+  writable layer is on a network filesystem.
+
+**6.2 Unique, durable temp files.** `write_file` uses `.<name>.<pid>.<random>.okf-tmp`, `fsync`s
+the file before `rename` and the directory after. `*.okf-tmp` is already git-ignored.
+
+**6.3 Exclusive creation.** `remember` creates `memories/<id>.md` with `create_new` (O_EXCL)
+under the lock; on `AlreadyExists` it advances the `-n` suffix. No `exists()`-then-write.
+
+**6.4 Optimistic concurrency for logical lost updates.** The lock prevents torn
+read-modify-write *within* one call, but an agent typically reads at t0, reasons, and writes at
+t1. Every `Record` therefore carries an `etag`: the AI-XF canonical content hash
+(`akb_aixf::canonical::content_hash`) of the memory. Mutating tools accept `if_match`; under the
+lock the store recomputes the hash and returns a `conflict` error with the current record when
+it differs. `if_match` is optional for compatibility, but harness instructions tell agents to
+pass it on `update`.
+
+**6.5 Idempotent init.** `init` runs under the lock and writes reserved files with
+`create_new`, so concurrent first use converges on one bundle.
+
+**6.6 Version safety.** The manifest gains `akb-memory: {protocol: 1}`. Binaries that implement
+this ADR refuse to write a bundle declaring a higher protocol and upgrade older bundles in
+place. Binaries older than this ADR do not lock; the release notes and `doctor` call out the
+minimum safe version for shared layers.
+
+### 7. Optional per-user memory daemon over a local socket
+
+Locks make concurrent writes *correct*. They do not make N-layer recall *fast*, notice external
+edits, track session lifetimes, or tell other sessions that shared memory changed. A per-user
+daemon does, and becomes the preferred path for MCP traffic.
+
+```
+ pi ──stdio──► akb mcp ─┐                         ┌─► session-<a>/   (bundle)
+ orca ─stdio─► akb mcp ─┼─ unix socket / pipe ──► │   agent-pi/      (bundle)
+ claude ─────► akb mcp ─┘   (JSON-RPC 2.0)        │   user-jb/       (bundle)
+                                akb memoryd ──────┤   global/        (read-only)
+ akb memory … (CLI) ── direct, takes the same .akb/lock ──────────────┘
+```
+
+- **Process.** `akb memory serve` (daemon `akb memoryd`), one per user. It listens on
+  `$XDG_RUNTIME_DIR/akb/memory.sock` (directory mode 0700; fallback
+  `$TMPDIR/akb-<uid>/memory.sock`) or `\\.\pipe\akb-memory-<user>` on Windows.
+- **Proxy mode for MCP.** `akb mcp` stays the stdio entry point the harnesses spawn. On start it
+  connects to the daemon (auto-spawning it if absent, guarded by a spawn lock to avoid
+  double-starts) and forwards `memory_*` calls. If the daemon cannot be reached or is
+  incompatible, `akb mcp` falls back to **direct mode** (in-process `MemoryStore` + §6 locks).
+  Behavior is identical in both modes; only latency and notifications differ.
+- **Protocol.** Newline-delimited JSON-RPC 2.0 carrying the existing transport-agnostic
+  `Toolbox` calls (tool name + JSON args → JSON result / `OkfError` envelope). No new tool
+  semantics live in the daemon. The connection opens with:
+
+  ```json
+  {"method": "hello", "params": {"protocol": 1, "akb_version": "x.y.z",
+    "session": "…", "parent_session": "…", "agent": "pi", "actor": "pi/agent",
+    "applies_to": ["project:github.com/machineink/akb"]}}
+  ```
+
+  The daemon answers with its protocol and akb version. On a protocol mismatch the client either
+  asks an idle daemon to drain and exit and respawns it (client newer) or uses direct mode
+  (client older).
+- **Authentication.** Only the socket owner's uid may connect (`SO_PEERCRED` / `getpeereid`;
+  pipe ACL on Windows). The daemon applies the same policy as today's MCP server: no `human:`
+  actors unless the user started it with `--allow-human-actor`, no MCP writes to `global`.
+- **Single writer per layer.** The daemon serializes writes per bundle with an in-process queue
+  *and* still takes `.akb/lock`, so CLI and direct-mode writers stay safe alongside it.
+- **Cache.** The daemon keeps each layer's parsed `AixfBundle` and search index in memory, keyed
+  by `.akb/generation`, and watches the bundle directories (`notify` crate) for edits that
+  bypass the protocol (git pull, a human editor). Without a watcher event it still revalidates
+  `generation` before serving a read.
+- **Notifications.** When a shared layer (`user`, `agent`) changes, the daemon pushes
+  `memory/changed {namespace, refs, generation}` to other connections; the proxy surfaces it as
+  MCP `notifications/resources/updated` for harnesses that subscribe.
+- **Session registry.** The daemon tracks live sessions (from `hello`) and parent/child links,
+  and runs the §5 archive step and promotion-candidate report.
+- **Lifecycle.** Idle exit after 15 minutes with no connections; pidfile next to the socket;
+  stale sockets are detected (connect refused) and replaced. `akb memory serve --foreground`
+  and a systemd user unit / launchd agent are provided for people who prefer a managed service.
+
+### 8. Remote and team layers
+
+Out of scope for writes in this ADR. `global` and repo-shipped layers may come from OCI
+(`akb federation pull`) or `akb-server` and are read-only. Writable layers synced between
+machines (e.g. a `user` layer in git) are single-host-consistent only; cross-host merge (likely
+surfacing conflicts as `contradicts` edges) is a future ADR.
+
+## Configuration
+
+`$XDG_CONFIG_HOME/akb/memory.yaml` (overridable per project by `<repo>/.akb/memory.yaml`, and per
+process by flags):
+
+```yaml
+agent: pi
+default_scope: session
+layers:
+  - scope: global
+    path: /etc/akb/memory
+    writable: false
+  - scope: user
+    path: ~/.local/share/akb/memory/user
+    namespace: user-jb
+  - scope: agent
+    path: ~/.local/share/akb/memory/agents/{agent}
+  - scope: session
+    path: ~/.local/state/akb/sessions/{session}
+context_budget: {session: 40, agent: 25, user: 25, global: 10}   # percent of digest
+daemon: auto        # auto | required | off
+```
+
+Configured layer paths are allowed roots for `check_path`, so `--unrestricted` is not needed.
+`--memory` with a single path keeps today's single-bundle behavior (one writable layer, no
+scopes).
+
+## Changes by component
+
+| Component | Change |
+|---|---|
+| `akb-okf` (`fs` feature) | `BundleLock` (acquire with timeout, generation bump); unique durable temp names in `write_file`; `create_new` helper. Core stays I/O-free. |
+| `akb-aixf` | Federation accepts an explicit precedence for memory scopes; qualified refs in `superseded_by` and `links.to` across bundles (already modeled; verify resolution and validation). |
+| `akb-memory` | `MemoryStore` becomes one layer; new `MemoryFederation` (load layers, merged `recall`/`context`, routing, `promote`, session archive). Every mutation runs inside `BundleLock` with `if_match` checks and `create_new`. `Record` gains `etag`, `scope`, qualified `ref`. `applies-to` field and filter. Namespace required on `init`. |
+| `akb-linkml` schemas | `applies-to`, `shared`, and the manifest `akb-memory.protocol` slot, so JSON Schema/SHACL stay generated from one source. |
+| `akb-mcp` | `memory_*` tools gain `scope`, `if_match`, `applies_to`, `archived`; new `memory_promote`. `Config` gains layers, agent, session. New proxy client for the daemon with direct-mode fallback. |
+| `akb` binary | `akb memory serve`, `akb memory promote`, `akb memory session end`, `akb memory doctor`; `--session`, `--parent-session`, `--agent` and `memory.yaml` loading; `akb mcp` proxy/direct selection. |
+| Harness snippets (`harness.rs`) | Pass `AKB_SESSION`/`AKB_AGENT` from native env (`PI_SESSION_ID`, Orca ids, …); add a session-end hook where the harness has one; instructions mention `scope`, `if_match` and promotion. |
+| Docs | ARCHITECTURE.md memory model and a new "Memory daemon" section; playbook *connect-agent-memory* updated; knowledge bundle decision entry. |
+
+## Rollout
+
+1. **Correctness floor (no behavior change):** §6 locks, temp names, `create_new`, `etag`/`if_match`,
+   idempotent init, protocol marker. Ships first and fixes today's single-bundle races.
+2. **Scopes:** `MemoryFederation`, `memory.yaml`, `scope`/`applies-to`, `promote`, namespace
+   checks, session archive via CLI.
+3. **Daemon:** socket server, `akb mcp` proxy with fallback, cache + watcher, notifications,
+   session registry.
+4. **Harness integration:** session/agent ids and end hooks in every supported harness.
+
+Each step is independently releasable; steps 2–4 depend on step 1.
+
+## Alternatives considered
+
+- **Locks only, no daemon.** Correct, and kept as the floor. Rejected as the *only* mechanism:
+  every call reloads every layer, external edits are not noticed, there is nowhere to track
+  session lifetimes, and sessions are never told about shared changes.
+- **Daemon only.** Rejected: direct CLI use and human edits would be unprotected, and a crashed
+  or missing daemon would make memory unavailable.
+- **SQLite (or another embedded DB) as the store.** Solves concurrency trivially but abandons
+  OKF files as the source of truth, git diffs/review, and interoperability with other OKF tools.
+  A daemon-side index may still use one as a *cache*.
+- **Git as the concurrency mechanism** (commit per write, merge on conflict). Too slow per call,
+  needs a repo per layer, and merge conflicts land on agents.
+- **Per-writer append-only logs / CRDT.** Best for multi-host sync; unnecessary for one host and
+  much more complex. Revisit with §8.
+- **Network server (`akb-server`) for local memory.** Requires a running, configured service and
+  network auth for what is a per-user, local concern. Remains the route for remote/team layers.
+- **Project as a holder scope.** Rejected in favor of `applies-to` metadata; it multiplies
+  bundles per (holder × project) and makes "my preference, but only in this repo" awkward.
+- **Auto-promoting session memories at session end.** Rejected: it turns every session's
+  scratch notes into long-lived shared memory and widens the prompt-injection path. Promotion
+  stays explicit; the daemon only suggests candidates.
+
+## Consequences
+
+**Positive**
+
+- Memory has clear ownership and lifetimes; scratch work stays out of long-lived layers unless
+  deliberately promoted.
+- Concurrent writes are correct with or without a daemon; today's lost-log and duplicate-id
+  races are fixed in step 1.
+- Recall across layers stays fast with the daemon, and sessions learn about shared changes.
+- Files remain plain OKF/AI-XF bundles; every layer validates, diffs and ships as before.
+
+**Negative / costs**
+
+- A long-running per-user process with its own lifecycle, versioning and socket security.
+- More configuration surface (`memory.yaml`, session/agent ids from every harness).
+- Advisory locks do not protect network filesystems or older akb binaries; both need
+  documentation and `doctor` checks.
+- Cross-layer links live only in the source bundle; validating one layer alone reports
+  unresolved qualified refs unless run with the federation.
+
+## Open questions
+
+- Should `agent`-scope memories be readable by other agents of the same user by default
+  (currently opt-in per memory via `shared: true`)?
+- Retention for archived sessions: keep forever, or a human-run prune after N days?
+- Should the daemon also front the non-memory `okf_*` tools (shared bundle cache), or stay
+  memory-only?

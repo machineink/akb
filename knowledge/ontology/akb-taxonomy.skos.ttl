@@ -33,7 +33,7 @@ bundle:type\/Design\%20Decision a skos:Concept ;
 	skos:prefLabel "Design Decision" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 7" ;
+	skos:note "concept count: 8" ;
 	skos:exactMatch schema:Claim .
 bundle:type\/Organization a skos:Concept ;
 	skos:prefLabel "Organization" ;
@@ -95,6 +95,10 @@ bundle:tag\/computation a skos:Concept ;
 	skos:prefLabel "computation" ;
 	skos:inScheme bundle:scheme ;
 	skos:note "concept count: 2" .
+bundle:tag\/concurrency a skos:Concept ;
+	skos:prefLabel "concurrency" ;
+	skos:inScheme bundle:scheme ;
+	skos:note "concept count: 1" .
 bundle:tag\/crate a skos:Concept ;
 	skos:prefLabel "crate" ;
 	skos:inScheme bundle:scheme ;
@@ -102,7 +106,7 @@ bundle:tag\/crate a skos:Concept ;
 bundle:tag\/decision a skos:Concept ;
 	skos:prefLabel "decision" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 7" .
+	skos:note "concept count: 8" .
 bundle:tag\/deployment a skos:Concept ;
 	skos:prefLabel "deployment" ;
 	skos:inScheme bundle:scheme ;
@@ -134,7 +138,7 @@ bundle:tag\/mcp a skos:Concept ;
 bundle:tag\/memory a skos:Concept ;
 	skos:prefLabel "memory" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 3" .
+	skos:note "concept count: 4" .
 bundle:tag\/oci a skos:Concept ;
 	skos:prefLabel "oci" ;
 	skos:inScheme bundle:scheme ;

@@ -51,6 +51,7 @@
 * **Creation**: [Core crates do no I/O so they compile to WASM](decisions/wasm-core-no-io.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Bundles ship as OCI artifacts referenced by digest](decisions/bundles-ship-as-oci-artifacts.md) by pi-agent/claude-opus-5-5
 * **Creation**: [akb bundle artifacts are addressed by sha512](decisions/sha512-for-akb-bundles.md) by pi-agent/claude-opus-5-5
+* **Creation**: [Memory is layered by scope and safe for concurrent writers](decisions/scoped-memory-and-concurrent-writers.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Validate a bundle in CI](playbooks/validate-in-ci.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Connect agent memory to a harness](playbooks/connect-agent-memory.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Map concept types to an ontology](playbooks/map-types-to-ontology.md) by pi-agent/claude-opus-5-5
