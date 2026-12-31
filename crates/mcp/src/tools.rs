@@ -14,7 +14,7 @@ use akb_okf::{
 use serde_json::{Map, Value, json};
 
 /// Server configuration.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Config {
     /// Default bundle for tools whose `bundle` argument is omitted.
     pub bundle: Option<PathBuf>,
@@ -29,6 +29,11 @@ pub struct Config {
     pub allow_human_actor: bool,
     /// Allow `bundle`/`schema`/`federation` arguments outside the configured roots.
     pub unrestricted: bool,
+    /// Scoped memory (ADR 0001): when set, `memory_*` calls without a `bundle` argument use
+    /// the session/agent/user/global layers instead of one bundle.
+    pub scopes: Option<akb_memory::federation::MemoryConfig>,
+    /// Working directory for project detection (default: the process's).
+    pub cwd: Option<PathBuf>,
 }
 
 /// A tool description.
@@ -58,6 +63,8 @@ pub struct Toolbox {
     /// Configuration.
     pub config: Config,
     entries: Vec<Entry>,
+    /// When set, `memory_*` calls go to the memory daemon (proxy mode).
+    pub remote: Option<std::sync::Arc<crate::remote::RemoteClient>>,
 }
 
 /// Schema helper: an object with properties and required keys.
@@ -76,6 +83,7 @@ impl Toolbox {
         let mut tb = Toolbox {
             config,
             entries: vec![],
+            remote: None,
         };
         tb.entries.extend(core_tools());
         tb.entries.extend(crate::ext_tools::tools());
@@ -91,8 +99,21 @@ impl Toolbox {
             .collect()
     }
 
-    /// Call a tool.
+    /// Call a tool: `memory_*` through the daemon in proxy mode, everything else here.
     pub fn call(&self, name: &str, args: &Map<String, Value>) -> Result<Value, OkfError> {
+        if let Some(r) = &self.remote
+            && name.starts_with("memory_")
+        {
+            if !self.list().iter().any(|t| t.name == name) {
+                return self.call_local(name, args);
+            }
+            return r.call(name, args);
+        }
+        self.call_local(name, args)
+    }
+
+    /// Call a tool in this process.
+    pub fn call_local(&self, name: &str, args: &Map<String, Value>) -> Result<Value, OkfError> {
         let e = self
             .entries
             .iter()
@@ -109,11 +130,19 @@ impl Toolbox {
     /// Confine a caller-supplied path to the configured roots (`--bundle`, `--memory`) unless
     /// the server is unrestricted or no root is configured.
     pub fn check_path(&self, p: &std::path::Path) -> Result<PathBuf, OkfError> {
-        let roots: Vec<PathBuf> = [&self.config.bundle, &self.config.memory]
+        let mut roots: Vec<PathBuf> = [&self.config.bundle, &self.config.memory]
             .into_iter()
             .flatten()
             .filter_map(|r| std::fs::canonicalize(r).ok())
             .collect();
+        // Configured memory layers are roots too (ADR 0001 "Configuration").
+        if let Some(f) = self.federation("mcp").ok().flatten() {
+            roots.extend(
+                f.layers
+                    .iter()
+                    .filter_map(|l| std::fs::canonicalize(&l.path).ok()),
+            );
+        }
         if self.config.unrestricted || roots.is_empty() {
             return Ok(p.to_path_buf());
         }
@@ -156,6 +185,26 @@ impl Toolbox {
                 p.display()
             )))
         }
+    }
+
+    /// The scoped memory federation, when the server runs with scopes. MCP callers never write
+    /// the global layer.
+    pub fn federation(
+        &self,
+        actor: &str,
+    ) -> Result<Option<akb_memory::federation::MemoryFederation>, OkfError> {
+        let Some(cfg) = &self.config.scopes else {
+            return Ok(None);
+        };
+        let cwd = self
+            .config
+            .cwd
+            .clone()
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("."));
+        let mut f = akb_memory::federation::MemoryFederation::open(cfg.clone(), actor, &cwd)?;
+        f.allow_global_writes = false;
+        Ok(Some(f))
     }
 
     /// Reject `human:` actors supplied by a tool call unless the server allows them: an agent

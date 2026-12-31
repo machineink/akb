@@ -15,6 +15,7 @@ include = ["src/**/*.rs", "tests/**", "README.md"]
 
 [dependencies]
 akb-okf = { workspace = true, features = ["fs"] }
+akb-aixf = { workspace = true, features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

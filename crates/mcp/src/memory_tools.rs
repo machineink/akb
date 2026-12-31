@@ -1,24 +1,80 @@
 //! `memory_*` tools.
+//!
+//! Two modes: one memory bundle (`--memory`/`--bundle`, or a `bundle` argument), or scoped
+//! layers (ADR 0001: session, agent, user, global) when the server runs with scopes. In
+//! scoped mode records and hits carry `scope` and qualified refs, `memory_remember` takes a
+//! `scope`, and the global layer is read-only to agents.
 
+use akb_memory::federation::{MemoryFederation, Scope};
 use akb_memory::{LinkSpec, MemoryStore, Remember, Update};
 use akb_okf::envelope::OkfError;
 use serde_json::{Map, Value, json};
 
 use crate::tools::{Entry, ToolSpec, Toolbox, flag, list, now, num, obj, req, s, write_now};
 
-fn store(tb: &Toolbox, a: &Map<String, Value>, create: bool) -> Result<MemoryStore, OkfError> {
-    let root = tb.memory_path(a)?;
+fn actor(tb: &Toolbox, a: &Map<String, Value>) -> Result<String, OkfError> {
     let actor = s(a, "actor").unwrap_or_else(|| tb.config.actor.clone());
     tb.check_actor(&actor)?;
-    if create {
+    Ok(actor)
+}
+
+fn store(tb: &Toolbox, a: &Map<String, Value>, create: bool) -> Result<MemoryStore, OkfError> {
+    let root = tb.memory_path(a)?;
+    let actor = actor(tb, a)?;
+    let st = if create {
         MemoryStore::open_or_init(root, actor, None, write_now())
     } else {
         MemoryStore::open(root, actor)
+    }?;
+    Ok(st.with_if_match(s(a, "if_match")))
+}
+
+/// Scoped mode for this call: the server has scopes and the call names no `bundle`.
+fn fed(tb: &Toolbox, a: &Map<String, Value>) -> Result<Option<MemoryFederation>, OkfError> {
+    if s(a, "bundle").is_some() {
+        return Ok(None);
     }
+    let actor = actor(tb, a)?;
+    Ok(tb
+        .federation(&actor)?
+        .map(|f| f.with_if_match(s(a, "if_match"))))
+}
+
+fn scopes(a: &Map<String, Value>) -> Result<Option<Vec<Scope>>, OkfError> {
+    let v = list(a, "scopes");
+    if v.is_empty() {
+        return Ok(None);
+    }
+    v.iter()
+        .map(|x| Scope::parse(x).ok_or_else(|| OkfError::usage(format!("unknown scope {x:?}"))))
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
+fn scope(a: &Map<String, Value>) -> Result<Option<Scope>, OkfError> {
+    s(a, "scope")
+        .map(|x| Scope::parse(&x).ok_or_else(|| OkfError::usage(format!("unknown scope {x:?}"))))
+        .transpose()
 }
 
 fn mb() -> Value {
-    json!({"type": "string", "description": "Memory bundle directory. Defaults to the server's memory bundle."})
+    json!({"type": "string", "description": "Memory bundle directory. Defaults to the server's memory bundle, or its scoped layers."})
+}
+
+fn im() -> Value {
+    json!({"type": "string", "description": "etag from memory_get or a previous write; the call fails with a conflict if the memory changed since"})
+}
+
+fn scope_prop() -> Value {
+    json!({"type": "string", "enum": ["session", "agent", "user", "global"], "description": "Scoped servers: the layer to write (default: session). Agents cannot write global."})
+}
+
+fn scopes_prop() -> Value {
+    json!({"type": "array", "items": {"type": "string", "enum": ["session", "agent", "user", "global", "repo"]}, "description": "Scoped servers: only these layers (default: all)."})
+}
+
+fn applies_prop() -> Value {
+    json!({"type": "array", "items": {"type": "string"}, "description": "Applicability, e.g. project:github.com/o/r, lang:rust. On reads: the caller's (default: the detected project; [\"*\"] for all). On writes: where the memory applies (x-akb-applies-to)."})
 }
 
 pub(crate) fn tools() -> Vec<Entry> {
@@ -27,21 +83,32 @@ pub(crate) fn tools() -> Vec<Entry> {
             spec: ToolSpec {
                 name: "memory_recall",
                 title: "Recall memories",
-                description: "Ranked recall of current memories (deprecated ones only with all: true, each with its successor). Call this before memory_remember to avoid duplicates. Returns id, ref, title, score, trust tier, status, staleness and a snippet.",
+                description: "Ranked recall of current memories (deprecated ones only with all: true, each with its successor). Call this before memory_remember to avoid duplicates. Returns id, ref, title, score, trust tier, status, staleness and a snippet; scoped servers merge every layer (session > agent > user > global) and add scope.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "default": 10}, "tag": {"type": "string"}, "all": {"type": "boolean"}}),
+                    json!({"bundle": mb(), "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "default": 10}, "tag": {"type": "string"}, "all": {"type": "boolean"}, "scopes": scopes_prop(), "applies_to": applies_prop(), "archived": {"type": "boolean", "description": "Scoped servers: also search archived sessions"}}),
                     &["query"],
                 ),
                 read_only: true,
             },
             handler: |tb, a| {
-                let hits = store(tb, a, false)?.recall(
-                    &req(a, "query")?,
-                    num(a, "limit", 10),
-                    s(a, "tag"),
-                    flag(a, "all"),
-                    now(a)?,
-                )?;
+                let q = req(a, "query")?;
+                let limit = num(a, "limit", 10);
+                if let Some(f) = fed(tb, a)? {
+                    let at = a.get("applies_to").map(|_| list(a, "applies_to"));
+                    let hits = f.recall(
+                        &q,
+                        limit,
+                        s(a, "tag"),
+                        flag(a, "all"),
+                        scopes(a)?.as_deref(),
+                        at.as_deref(),
+                        flag(a, "archived"),
+                        now(a)?,
+                    )?;
+                    return Ok(json!({"results": hits, "count": hits.len()}));
+                }
+                let hits =
+                    store(tb, a, false)?.recall(&q, limit, s(a, "tag"), flag(a, "all"), now(a)?)?;
                 Ok(json!({"results": hits, "count": hits.len()}))
             },
         },
@@ -49,26 +116,39 @@ pub(crate) fn tools() -> Vec<Entry> {
             spec: ToolSpec {
                 name: "memory_get",
                 title: "Get memory",
-                description: "Read one memory by id, alias or namespace/id: verbatim frontmatter (provenance, verified events, typed links) and body.",
+                description: "Read one memory by id, alias or namespace/id: verbatim frontmatter (provenance, verified events, typed links), body and etag (pass it as if_match when editing).",
                 input_schema: obj(json!({"bundle": mb(), "id": {"type": "string"}}), &["id"]),
                 read_only: true,
             },
-            handler: |tb, a| Ok(json!(store(tb, a, false)?.get(&req(a, "id")?)?)),
+            handler: |tb, a| {
+                let id = req(a, "id")?;
+                if let Some(f) = fed(tb, a)? {
+                    return Ok(json!(f.get(&id)?));
+                }
+                Ok(json!(store(tb, a, false)?.get(&id)?))
+            },
         },
         Entry {
             spec: ToolSpec {
                 name: "memory_context",
                 title: "Memory context digest",
-                description: "A compact markdown digest of the memory for the context window: relevant or most trusted current memories, open contradictions and recent activity.",
+                description: "A compact markdown digest of the memory for the context window: relevant or most trusted current memories, open contradictions and recent activity. Scoped servers give one section per layer within a budget share.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "query": {"type": "string"}, "budget": {"type": "integer", "minimum": 500, "default": 6000}}),
+                    json!({"bundle": mb(), "query": {"type": "string"}, "budget": {"type": "integer", "minimum": 500, "default": 6000}, "scopes": scopes_prop()}),
                     &[],
                 ),
                 read_only: true,
             },
             handler: |tb, a| {
+                let q = s(a, "query");
+                let budget = num(a, "budget", 6000);
+                if let Some(f) = fed(tb, a)? {
+                    return Ok(
+                        json!({"markdown": f.context(q.as_deref(), budget, scopes(a)?.as_deref(), now(a)?)?}),
+                    );
+                }
                 Ok(
-                    json!({"markdown": store(tb, a, false)?.context(s(a, "query").as_deref(), num(a, "budget", 6000), now(a)?)?}),
+                    json!({"markdown": store(tb, a, false)?.context(q.as_deref(), budget, now(a)?)?}),
                 )
             },
         },
@@ -76,20 +156,45 @@ pub(crate) fn tools() -> Vec<Entry> {
             spec: ToolSpec {
                 name: "memory_stats",
                 title: "Memory statistics",
-                description: "Counts by trust tier and status, stale memories, open contradictions, log activity and the update:creation ratio (is the memory compounding or just accumulating?).",
+                description: "Counts by trust tier and status, stale memories, open contradictions, log activity and the update:creation ratio (is the memory compounding or just accumulating?). Scoped servers report each layer.",
                 input_schema: obj(json!({"bundle": mb()}), &[]),
                 read_only: true,
             },
-            handler: |tb, a| store(tb, a, false)?.stats(now(a)?),
+            handler: |tb, a| {
+                if let Some(f) = fed(tb, a)? {
+                    let mut out = vec![];
+                    for l in f.layers.iter().filter(|l| l.exists()) {
+                        let mut v = MemoryStore::open(&l.path, f.actor.clone())?.stats(now(a)?)?;
+                        v["scope"] = json!(l.scope);
+                        out.push(v);
+                    }
+                    return Ok(json!({"layers": out}));
+                }
+                store(tb, a, false)?.stats(now(a)?)
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "memory_scopes",
+                title: "Memory layers",
+                description: "Scoped servers: the configured layers (scope, namespace, path, writable), the default write scope, agent and session ids, and the detected applicability.",
+                input_schema: obj(json!({}), &[]),
+                read_only: true,
+            },
+            handler: |tb, a| match fed(tb, a)? {
+                Some(f) => Ok(f.describe()),
+                None => Ok(json!({"layers": [], "scoped": false})),
+            },
         },
         Entry {
             spec: ToolSpec {
                 name: "memory_remember",
                 title: "Remember",
-                description: "Store a new memory as an OKF concept with provenance (generated.by = your actor), optional sources, tags, confidence, freshness deadline and typed links (rel: depends-on, supports, references, derived-from, relates-to, …). Titles should be falsifiable claims. Returns the record and similar existing memories — if one matches, prefer memory_update or memory_link.",
+                description: "Store a new memory as an OKF concept with provenance (generated.by = your actor), optional sources, tags, confidence, freshness deadline and typed links (rel: depends-on, supports, references, derived-from, relates-to, supersedes, …). Titles should be falsifiable claims. Scoped servers write to one layer (scope, default session). Returns the record and similar existing memories — if one matches, prefer memory_update or memory_link.",
                 input_schema: obj(
                     json!({
                         "bundle": mb(),
+                        "scope": scope_prop(),
                         "title": {"type": "string"},
                         "content": {"type": "string", "description": "markdown"},
                         "type": {"type": "string", "default": "Memory", "description": "e.g. Memory, Claim, Decision, Observation, Preference"},
@@ -100,6 +205,8 @@ pub(crate) fn tools() -> Vec<Entry> {
                         "id": {"type": "string"},
                         "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
                         "stale_after": {"type": "string", "description": "RFC 3339 instant or YYYY-MM-DD"},
+                        "applies_to": applies_prop(),
+                        "shared": {"type": "boolean", "description": "Agent scope: other agents configured to read shared memories may see it (x-akb-shared)"},
                         "actor": {"type": "string"}
                     }),
                     &["title", "content"],
@@ -112,6 +219,10 @@ pub(crate) fn tools() -> Vec<Entry> {
                         .map_err(|e| OkfError::usage(format!("links: {e}")))?,
                     None => vec![],
                 };
+                let mut extra = Map::new();
+                if flag(a, "shared") {
+                    extra.insert(akb_memory::SHARED.into(), json!(true));
+                }
                 let r = Remember {
                     title: req(a, "title")?,
                     content: req(a, "content")?,
@@ -124,7 +235,13 @@ pub(crate) fn tools() -> Vec<Entry> {
                     confidence: s(a, "confidence"),
                     stale_after: s(a, "stale_after"),
                     status: None,
+                    applies_to: list(a, "applies_to"),
+                    extra,
                 };
+                if let Some(f) = fed(tb, a)? {
+                    let (rec, similar) = f.remember(&r, scope(a)?, write_now())?;
+                    return Ok(json!({"memory": rec, "similar": similar}));
+                }
                 let (rec, similar) = store(tb, a, true)?.remember(&r, write_now())?;
                 Ok(json!({"memory": rec, "similar": similar}))
             },
@@ -133,9 +250,9 @@ pub(crate) fn tools() -> Vec<Entry> {
             spec: ToolSpec {
                 name: "memory_update",
                 title: "Update memory",
-                description: "Replace or append content, or change title/tags/description. Moves generated.at, so earlier verifications stop counting toward trust (a human must re-verify).",
+                description: "Replace or append content, or change title/tags/description. Moves generated.at, so earlier verifications stop counting toward trust (a human must re-verify). Pass if_match (the etag you read) so a concurrent edit is not overwritten.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "id": {"type": "string"}, "content": {"type": "string"}, "append": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "actor": {"type": "string"}}),
+                    json!({"bundle": mb(), "if_match": im(), "id": {"type": "string"}, "content": {"type": "string"}, "append": {"type": "string"}, "title": {"type": "string"}, "description": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "actor": {"type": "string"}}),
                     &["id"],
                 ),
                 read_only: false,
@@ -148,11 +265,11 @@ pub(crate) fn tools() -> Vec<Entry> {
                     description: s(a, "description"),
                     tags: a.get("tags").map(|_| list(a, "tags")),
                 };
-                Ok(json!(store(tb, a, false)?.update(
-                    &req(a, "id")?,
-                    &u,
-                    write_now()
-                )?))
+                let id = req(a, "id")?;
+                if let Some(f) = fed(tb, a)? {
+                    return Ok(json!(f.update(&id, &u, write_now())?));
+                }
+                Ok(json!(store(tb, a, false)?.update(&id, &u, write_now())?))
             },
         },
         Entry {
@@ -161,7 +278,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 title: "Verify memory",
                 description: "Record a verification event. Only record one when the content was actually checked; a human:<id> actor makes the memory human-reviewed.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "id": {"type": "string"}, "by": {"type": "string", "description": "actor, e.g. human:jane or process:nightly-check"}}),
+                    json!({"bundle": mb(), "if_match": im(), "id": {"type": "string"}, "by": {"type": "string", "description": "actor, e.g. human:jane or process:nightly-check"}}),
                     &["id", "by"],
                 ),
                 read_only: false,
@@ -169,30 +286,41 @@ pub(crate) fn tools() -> Vec<Entry> {
             handler: |tb, a| {
                 let by = req(a, "by")?;
                 tb.check_actor(&by)?;
-                Ok(json!(store(tb, a, false)?.verify(
-                    &req(a, "id")?,
-                    &by,
-                    write_now()
-                )?))
+                let id = req(a, "id")?;
+                if let Some(f) = fed(tb, a)? {
+                    return Ok(json!(f.verify(&id, &by, write_now())?));
+                }
+                Ok(json!(store(tb, a, false)?.verify(&id, &by, write_now())?))
             },
         },
         Entry {
             spec: ToolSpec {
                 name: "memory_link",
                 title: "Link memories",
-                description: "Add a typed AI-XF relationship from one memory to another (depends-on, supports, references, derived-from, part-of, relates-to, describes, …) with a body mirror link.",
+                description: "Add a typed AI-XF relationship from one memory to another (depends-on, supports, references, derived-from, part-of, relates-to, describes, supersedes, …) with a body mirror link. Scoped servers store the edge in the source's layer, qualified when the target is in another layer; `supersedes` toward a broader layer hides the broader memory.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "from": {"type": "string"}, "rel": {"type": "string"}, "to": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}),
+                    json!({"bundle": mb(), "if_match": im(), "from": {"type": "string"}, "rel": {"type": "string"}, "to": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}),
                     &["from", "rel", "to"],
                 ),
                 read_only: false,
             },
             handler: |tb, a| {
+                let (from, rel, to) = (req(a, "from")?, req(a, "rel")?, req(a, "to")?);
+                let note = s(a, "note");
+                if let Some(f) = fed(tb, a)? {
+                    return Ok(json!(f.link(
+                        &from,
+                        &rel,
+                        &to,
+                        note.as_deref(),
+                        write_now()
+                    )?));
+                }
                 Ok(json!(store(tb, a, false)?.link(
-                    &req(a, "from")?,
-                    &req(a, "rel")?,
-                    &req(a, "to")?,
-                    s(a, "note").as_deref(),
+                    &from,
+                    &rel,
+                    &to,
+                    note.as_deref(),
                     write_now()
                 )?))
             },
@@ -203,16 +331,21 @@ pub(crate) fn tools() -> Vec<Entry> {
                 title: "Record contradiction",
                 description: "Record that two memories disagree (an open contradicts edge). Do not rewrite either memory to make them agree; a person resolves it.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "a": {"type": "string"}, "b": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}),
+                    json!({"bundle": mb(), "if_match": im(), "a": {"type": "string"}, "b": {"type": "string"}, "note": {"type": "string"}, "actor": {"type": "string"}}),
                     &["a", "b"],
                 ),
                 read_only: false,
             },
             handler: |tb, a| {
+                let (x, y) = (req(a, "a")?, req(a, "b")?);
+                let note = s(a, "note");
+                if let Some(f) = fed(tb, a)? {
+                    return Ok(json!(f.contradict(&x, &y, note.as_deref(), write_now())?));
+                }
                 Ok(json!(store(tb, a, false)?.contradict(
-                    &req(a, "a")?,
-                    &req(a, "b")?,
-                    s(a, "note").as_deref(),
+                    &x,
+                    &y,
+                    note.as_deref(),
                     write_now()
                 )?))
             },
@@ -223,7 +356,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 title: "Resolve contradiction",
                 description: "Resolve a contradiction with an outcome: superseded (then retire the loser with memory_forget), reconciled, or both-stand.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "a": {"type": "string"}, "b": {"type": "string"}, "outcome": {"type": "string", "enum": ["superseded", "reconciled", "both-stand"]}, "by": {"type": "string"}}),
+                    json!({"bundle": mb(), "if_match": im(), "a": {"type": "string"}, "b": {"type": "string"}, "outcome": {"type": "string", "enum": ["superseded", "reconciled", "both-stand"]}, "by": {"type": "string"}}),
                     &["a", "b", "outcome", "by"],
                 ),
                 read_only: false,
@@ -231,10 +364,14 @@ pub(crate) fn tools() -> Vec<Entry> {
             handler: |tb, a| {
                 let by = req(a, "by")?;
                 tb.check_actor(&by)?;
+                let (x, y, o) = (req(a, "a")?, req(a, "b")?, req(a, "outcome")?);
+                if let Some(f) = fed(tb, a)? {
+                    return Ok(json!(f.resolve(&x, &y, &o, &by, write_now())?));
+                }
                 Ok(json!(store(tb, a, false)?.resolve(
-                    &req(a, "a")?,
-                    &req(a, "b")?,
-                    &req(a, "outcome")?,
+                    &x,
+                    &y,
+                    &o,
                     &by,
                     write_now()
                 )?))
@@ -246,19 +383,68 @@ pub(crate) fn tools() -> Vec<Entry> {
                 title: "Retire memory",
                 description: "Retire a memory as a tombstone (status: deprecated, optional successor via superseded_by and a superseded-by/merged-into edge, log entry). Files are never deleted.",
                 input_schema: obj(
-                    json!({"bundle": mb(), "id": {"type": "string"}, "reason": {"type": "string"}, "successor": {"type": "string"}, "merged": {"type": "boolean"}, "actor": {"type": "string"}}),
+                    json!({"bundle": mb(), "if_match": im(), "id": {"type": "string"}, "reason": {"type": "string"}, "successor": {"type": "string"}, "merged": {"type": "boolean"}, "actor": {"type": "string"}}),
                     &["id"],
                 ),
                 read_only: false,
             },
             handler: |tb, a| {
+                let id = req(a, "id")?;
+                let (reason, succ) = (s(a, "reason"), s(a, "successor"));
+                if let Some(f) = fed(tb, a)? {
+                    return Ok(json!(f.forget(
+                        &id,
+                        reason.as_deref(),
+                        succ.as_deref(),
+                        flag(a, "merged"),
+                        write_now()
+                    )?));
+                }
                 Ok(json!(store(tb, a, false)?.forget(
-                    &req(a, "id")?,
-                    s(a, "reason").as_deref(),
-                    s(a, "successor").as_deref(),
+                    &id,
+                    reason.as_deref(),
+                    succ.as_deref(),
                     flag(a, "merged"),
                     write_now()
                 )?))
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "memory_promote",
+                title: "Promote memory",
+                description: "Scoped servers: move a memory to a broader layer (to: agent or user; parent for a subagent's parent session). Copies it with a derived-from edge and tombstones the original. Trust starts over in the target. Agents cannot promote to global.",
+                input_schema: obj(
+                    json!({"if_match": im(), "id": {"type": "string"}, "to": {"type": "string", "enum": ["agent", "user", "global", "parent"]}, "reason": {"type": "string"}, "actor": {"type": "string"}}),
+                    &["id", "to"],
+                ),
+                read_only: false,
+            },
+            handler: |tb, a| {
+                let f = fed(tb, a)?.ok_or_else(|| {
+                    OkfError::usage("memory_promote needs a scoped server (akb mcp --scoped)")
+                })?;
+                f.promote(
+                    &req(a, "id")?,
+                    &req(a, "to")?,
+                    s(a, "reason").as_deref(),
+                    write_now(),
+                )
+            },
+        },
+        Entry {
+            spec: ToolSpec {
+                name: "memory_session_end",
+                title: "End session",
+                description: "Scoped servers: archive this session's layer (moved, never deleted) and list promotion candidates. Promote what should outlive the session first.",
+                input_schema: obj(json!({"actor": {"type": "string"}}), &[]),
+                read_only: false,
+            },
+            handler: |tb, a| {
+                let f = fed(tb, a)?.ok_or_else(|| {
+                    OkfError::usage("memory_session_end needs a scoped server (akb mcp --scoped)")
+                })?;
+                f.end_session(write_now())
             },
         },
     ]

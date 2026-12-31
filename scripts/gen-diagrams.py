@@ -134,7 +134,6 @@ EDGES = [
     ("akb-server", "akb-oci"),
     ("akb-wasm", "akb-aixf"),
     ("akb-wasm", "akb-linkml"),
-    ("akb-mcp", "akb-aixf"),
     ("akb-mcp", "akb-memory"),
     ("akb-mcp", "akb-ontology"),
     ("akb-oci", "akb-aixf"),
@@ -143,7 +142,7 @@ EDGES = [
     ("akb-rdf", "akb-linkml"),
     ("akb-aixf", "akb-okf"),
     ("akb-linkml", "akb-okf"),
-    ("akb-memory", "akb-okf"),
+    ("akb-memory", "akb-aixf"),
 ]
 
 
@@ -194,8 +193,6 @@ def crate_diagram() -> str:
     mx, my = anchor("akb-mcp", "bottom")
     edge("akb-mcp", "akb-memory", f"M{mx - 40},{my} C{mx - 40},{my + 160} {mx - 20},{my + 160} {mx - 20},{612 - 2}")
     edge("akb-mcp", "akb-ontology", f"M{mx + 20},{my} C{mx + 20},{my + 40} {374 - 40},{352 - 40} {374 - 40},{352 - 2}")
-    jx, jy = anchor("akb-aixf", "left")
-    edge("akb-mcp", "akb-aixf", f"M{mx + 60},{my} C{mx + 60},{my + 300} {jx - 30},{jy + 10} {jx - 2},{jy + 10}")
     tx, ty = anchor("akb-aixf", "top")
     edge("akb-oci", "akb-aixf", f"M{500 + 30},{292} C{500 + 30},{460} {tx + 60},{ty - 120} {tx + 60},{ty - 2}")
     edge("akb-oci", "akb-ontology", f"M{500 - 30},{292} C{500 - 30},{322} {374 + 40},{322} {374 + 40},{352 - 2}")
@@ -205,7 +202,9 @@ def crate_diagram() -> str:
     edge("akb-rdf", "akb-linkml", f"M{rx_},{ry_} C{rx_ + 70},{ry_} {gx - 70},{gy} {gx - 2},{gy}")
     edge("akb-aixf", "akb-okf")
     edge("akb-linkml", "akb-okf")
-    edge("akb-memory", "akb-okf")
+    (ex, ey) = anchor("akb-memory", "right")
+    (jx, jy) = anchor("akb-aixf", "left")
+    edge("akb-memory", "akb-aixf", f"M{ex},{ey} C{ex + 30},{ey} {jx - 30},{jy} {jx - 2},{jy}")
 
     for name, (x, y, kind, desc, ext) in CRATES.items():
         lines = [(name, "name"), (desc, "desc")]

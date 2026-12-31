@@ -1,0 +1,1279 @@
+//! Scoped memory (ADR 0001 §1–5): `session`, `agent`, `user` and `global` holder layers,
+//! each its own bundle with a unique namespace, read together most-specific-first and
+//! written one bundle at a time.
+//!
+//! - Reads ([`MemoryFederation::recall`], [`MemoryFederation::context`]) query every layer,
+//!   merge by score, break ties by precedence (session > agent > user > global > repo) and
+//!   return qualified refs (`namespace/id`). A memory superseded by a more specific layer
+//!   (a `supersedes` edge with a qualified `to`) is hidden.
+//! - Writes target exactly one bundle: `remember` takes a scope (default: session), edits route
+//!   by the ref's namespace, and an unqualified ref that matches in several layers is an error.
+//! - [`MemoryFederation::promote`] is the only way up: it copies a memory into a broader layer
+//!   with a `derived-from` edge and tombstones the original.
+//! - [`MemoryFederation::end_session`] archives the session bundle; nothing is deleted.
+//!
+//! Project is not a layer: memories carry `x-akb-applies-to` and reads filter by the caller's
+//! applicability (see [`detect_project`]).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use akb_okf::envelope::OkfError;
+use akb_okf::model::{list_items, scalar_str};
+use akb_okf::{Concept, Instant};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::{
+    APPLIES_TO, Hit, LinkSpec, MemoryStore, Record, Remember, SHARED, Update, View, slugify,
+    split_qualified, split_related,
+};
+
+/// A holder scope (ADR 0001 §1), in precedence order: most specific first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    /// Working notes of one session.
+    Session,
+    /// Lessons of a stable agent identity.
+    Agent,
+    /// A person's preferences and context.
+    User,
+    /// Organization or system facts; agents never write it.
+    Global,
+    /// A bundle shipped in a repository (`<repo>/.akb/memory`); read-only.
+    Repo,
+}
+
+impl Scope {
+    /// Every scope, most specific first.
+    pub const ALL: [Scope; 5] = [
+        Scope::Session,
+        Scope::Agent,
+        Scope::User,
+        Scope::Global,
+        Scope::Repo,
+    ];
+
+    /// Parse a scope name.
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|x| x.as_str() == s.trim())
+    }
+
+    /// Name.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Scope::Session => "session",
+            Scope::Agent => "agent",
+            Scope::User => "user",
+            Scope::Global => "global",
+            Scope::Repo => "repo",
+        }
+    }
+
+    fn default_budget(self) -> u32 {
+        match self {
+            Scope::Session => 40,
+            Scope::Agent | Scope::User => 25,
+            Scope::Global | Scope::Repo => 10,
+        }
+    }
+}
+
+impl std::fmt::Display for Scope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// One configured layer (`memory.yaml` `layers:`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LayerConfig {
+    /// Holder scope.
+    pub scope: Scope,
+    /// Bundle directory; may use `~/`, `{agent}`, `{session}` and `{user}`.
+    pub path: String,
+    /// Namespace (default: from the bundle's manifest, else derived from the scope).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    /// Writable (default: true, except `repo`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writable: Option<bool>,
+}
+
+/// Memory configuration (`memory.yaml`, ADR 0001 "Configuration").
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MemoryConfig {
+    /// Stable agent identity (`AKB_AGENT`), keys the agent layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Session id (`AKB_SESSION`), keys the session layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Parent session id (`AKB_PARENT_SESSION`): its layer is readable, and promotable into.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_session: Option<String>,
+    /// User name for the user namespace (default: `$USER`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// Scope for writes without one (default: session when a session id is known, else agent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_scope: Option<Scope>,
+    /// Layers; a layer replaces the default for its scope.
+    #[serde(default)]
+    pub layers: Vec<LayerConfig>,
+    /// Percent of the context digest per scope.
+    #[serde(default)]
+    pub context_budget: BTreeMap<Scope, u32>,
+    /// Extra applicability (`lang:rust`, …) beyond the detected project.
+    #[serde(default)]
+    pub applies_to: Vec<String>,
+    /// Other agents whose `x-akb-shared: true` memories this agent may read.
+    #[serde(default)]
+    pub shared_agents: Vec<String>,
+    /// Daemon mode: `auto`, `required` or `off`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon: Option<String>,
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
+fn xdg(var: &str, fallback: &[&str], win: &str) -> PathBuf {
+    if let Some(v) = std::env::var_os(var).filter(|v| !v.is_empty()) {
+        return PathBuf::from(v);
+    }
+    if cfg!(windows)
+        && let Some(v) = std::env::var_os(win)
+    {
+        return PathBuf::from(v);
+    }
+    let mut p = home().unwrap_or_else(|| PathBuf::from("."));
+    for f in fallback {
+        p.push(f);
+    }
+    p
+}
+
+/// `$XDG_CONFIG_HOME/akb` (default `~/.config/akb`; `%APPDATA%\akb` on Windows).
+pub fn config_dir() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", &[".config"], "APPDATA").join("akb")
+}
+
+/// `$XDG_DATA_HOME/akb` (default `~/.local/share/akb`).
+pub fn data_dir() -> PathBuf {
+    xdg("XDG_DATA_HOME", &[".local", "share"], "APPDATA").join("akb")
+}
+
+/// `$XDG_STATE_HOME/akb` (default `~/.local/state/akb`).
+pub fn state_dir() -> PathBuf {
+    xdg("XDG_STATE_HOME", &[".local", "state"], "LOCALAPPDATA").join("akb")
+}
+
+fn global_dir() -> PathBuf {
+    if cfg!(windows) {
+        std::env::var_os("ProgramData")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("C:\\ProgramData"))
+            .join("akb")
+            .join("memory")
+    } else {
+        PathBuf::from("/etc/akb/memory")
+    }
+}
+
+impl MemoryConfig {
+    /// The built-in layers (ADR 0001 §1 default locations).
+    pub fn defaults() -> Self {
+        let p = |b: PathBuf| b.display().to_string();
+        Self {
+            layers: vec![
+                LayerConfig {
+                    scope: Scope::Session,
+                    path: p(state_dir().join("sessions").join("{session}")),
+                    namespace: None,
+                    writable: None,
+                },
+                LayerConfig {
+                    scope: Scope::Agent,
+                    path: p(data_dir().join("memory").join("agents").join("{agent}")),
+                    namespace: None,
+                    writable: None,
+                },
+                LayerConfig {
+                    scope: Scope::User,
+                    path: p(data_dir().join("memory").join("user")),
+                    namespace: None,
+                    writable: None,
+                },
+                LayerConfig {
+                    scope: Scope::Global,
+                    path: p(global_dir()),
+                    namespace: None,
+                    writable: None,
+                },
+            ],
+            ..Default::default()
+        }
+    }
+
+    /// Parse YAML (`memory.yaml`).
+    pub fn parse(text: &str) -> Result<Self, OkfError> {
+        let v = akb_okf::yaml::parse_value(text)
+            .map_err(|e| OkfError::usage(format!("memory config: {e}")))?;
+        if v.is_null() {
+            return Ok(Self::default());
+        }
+        serde_json::from_value(v).map_err(|e| OkfError::usage(format!("memory config: {e}")))
+    }
+
+    /// Read a config file.
+    pub fn load(path: &Path) -> Result<Self, OkfError> {
+        let t = std::fs::read_to_string(path)
+            .map_err(|e| OkfError::io(format!("{}: {e}", path.display())))?;
+        Self::parse(&t)
+    }
+
+    /// Overlay `other` on `self`: scalars that are set win, layers replace by scope, lists
+    /// extend, budgets merge.
+    pub fn merge(&mut self, other: MemoryConfig) {
+        macro_rules! take {
+            ($($f:ident),*) => { $( if other.$f.is_some() { self.$f = other.$f; } )* };
+        }
+        take!(agent, session, parent_session, user, default_scope, daemon);
+        for l in other.layers {
+            self.layers.retain(|x| x.scope != l.scope);
+            self.layers.push(l);
+        }
+        self.context_budget.extend(other.context_budget);
+        for a in other.applies_to {
+            if !self.applies_to.contains(&a) {
+                self.applies_to.push(a);
+            }
+        }
+        for a in other.shared_agents {
+            if !self.shared_agents.contains(&a) {
+                self.shared_agents.push(a);
+            }
+        }
+    }
+
+    /// Resolve the effective configuration: defaults, then `$XDG_CONFIG_HOME/akb/memory.yaml`,
+    /// then `<repo>/.akb/memory.yaml` above `cwd`, then `explicit`, then the environment
+    /// (`AKB_AGENT`, `AKB_SESSION`, `AKB_PARENT_SESSION`, `AKB_APPLIES_TO` comma-separated).
+    pub fn resolve(explicit: Option<&Path>, cwd: &Path) -> Result<Self, OkfError> {
+        let mut c = Self::defaults();
+        let user = config_dir().join("memory.yaml");
+        if user.is_file() {
+            c.merge(Self::load(&user)?);
+        }
+        if let Some(root) = repo_root(cwd) {
+            let p = root.join(".akb").join("memory.yaml");
+            if p.is_file() {
+                c.merge(Self::load(&p)?);
+            }
+            let shipped = root.join(".akb").join("memory");
+            if shipped.join("index.md").is_file()
+                && !c.layers.iter().any(|l| l.scope == Scope::Repo)
+            {
+                c.layers.push(LayerConfig {
+                    scope: Scope::Repo,
+                    path: shipped.display().to_string(),
+                    namespace: None,
+                    writable: Some(false),
+                });
+            }
+        }
+        if let Some(p) = explicit {
+            c.merge(Self::load(p)?);
+        }
+        let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+        c.merge(MemoryConfig {
+            agent: env("AKB_AGENT"),
+            session: session_from_env(&env),
+            parent_session: env("AKB_PARENT_SESSION"),
+            applies_to: env("AKB_APPLIES_TO")
+                .map(|v| v.split(',').map(|s| s.trim().to_string()).collect())
+                .unwrap_or_default(),
+            ..Default::default()
+        });
+        Ok(c)
+    }
+
+    fn user_name(&self) -> String {
+        self.user
+            .clone()
+            .or_else(|| std::env::var("USER").ok())
+            .or_else(|| std::env::var("USERNAME").ok())
+            .unwrap_or_else(|| "me".into())
+    }
+
+    /// Expand `~/`, `{agent}`, `{session}` and `{user}`; `None` when a placeholder is unknown.
+    fn expand(&self, path: &str, session: Option<&str>) -> Option<PathBuf> {
+        let mut p = path.to_string();
+        for (k, v) in [
+            ("{agent}", self.agent.clone()),
+            ("{session}", session.map(str::to_string)),
+            ("{user}", Some(self.user_name())),
+        ] {
+            if p.contains(k) {
+                p = p.replace(k, &slugify(&v?));
+            }
+        }
+        if let Some(rest) = p.strip_prefix("~/") {
+            return Some(home()?.join(rest));
+        }
+        Some(PathBuf::from(p))
+    }
+}
+
+/// Harness session id variables tried when `AKB_SESSION` is unset (ADR 0001 §1).
+pub const NATIVE_SESSION_VARS: [&str; 1] = ["PI_SESSION_ID"];
+
+/// The session id from the environment: `AKB_SESSION`, else the variable named by
+/// `AKB_SESSION_ENV` (a harness's own session variable), else [`NATIVE_SESSION_VARS`].
+pub fn session_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    env("AKB_SESSION")
+        .or_else(|| env("AKB_SESSION_ENV").and_then(|v| env(v.trim())))
+        .or_else(|| NATIVE_SESSION_VARS.iter().find_map(|v| env(v)))
+}
+
+/// The repository root above `cwd` (a directory containing `.git`).
+pub fn repo_root(cwd: &Path) -> Option<PathBuf> {
+    let mut cur = Some(cwd);
+    while let Some(d) = cur {
+        if d.join(".git").exists() {
+            return Some(d.to_path_buf());
+        }
+        cur = d.parent();
+    }
+    None
+}
+
+/// The caller's project applicability: `project:<host>/<owner>/<repo>` from the `origin`
+/// remote of the repository above `cwd`, else `project:<repo root path>`.
+pub fn detect_project(cwd: &Path) -> Option<String> {
+    let root = repo_root(cwd)?;
+    let git = root.join(".git");
+    let mut gitdir = git.clone();
+    if git.is_file() {
+        // Worktree or submodule: `gitdir: <path>`, with config in the common dir.
+        let t = std::fs::read_to_string(&git).ok()?;
+        let d = PathBuf::from(t.trim().strip_prefix("gitdir:")?.trim());
+        gitdir = if d.is_absolute() { d } else { root.join(d) };
+        if let Ok(c) = std::fs::read_to_string(gitdir.join("commondir")) {
+            let c = PathBuf::from(c.trim());
+            gitdir = if c.is_absolute() { c } else { gitdir.join(c) };
+        }
+    }
+    let url = std::fs::read_to_string(gitdir.join("config"))
+        .ok()
+        .and_then(|cfg| origin_url(&cfg));
+    Some(match url {
+        Some(u) => format!("project:{}", normalize_remote(&u)),
+        None => format!("project:{}", root.display()),
+    })
+}
+
+fn origin_url(cfg: &str) -> Option<String> {
+    let mut in_origin = false;
+    for line in cfg.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            in_origin = l.replace(' ', "") == "[remote\"origin\"]";
+        } else if in_origin
+            && let Some((k, v)) = l.split_once('=')
+            && k.trim() == "url"
+        {
+            return Some(v.trim().to_string());
+        }
+    }
+    None
+}
+
+/// `git@github.com:o/r.git`, `https://user@github.com/o/r` → `github.com/o/r`.
+pub fn normalize_remote(url: &str) -> String {
+    let mut u = url.trim().to_string();
+    if let Some(i) = u.find("://") {
+        u = u[i + 3..].to_string();
+    } else if let Some((host, path)) = u.split_once(':')
+        && !host.contains('/')
+    {
+        u = format!("{host}/{path}");
+    }
+    if let Some((_, rest)) = u.split_once('@')
+        && !rest.is_empty()
+    {
+        u = rest.to_string();
+    }
+    u.trim_end_matches('/')
+        .trim_end_matches(".git")
+        .to_ascii_lowercase()
+}
+
+/// A resolved layer.
+#[derive(Debug, Clone, Serialize)]
+pub struct Layer {
+    /// Holder scope.
+    pub scope: Scope,
+    /// Namespace (unique in the federation).
+    pub namespace: String,
+    /// Bundle directory.
+    pub path: PathBuf,
+    /// Writes allowed (subject to the global rule).
+    pub writable: bool,
+    /// Only `x-akb-shared: true` memories are visible (another agent's layer).
+    pub shared_only: bool,
+    /// An archived session (read-only, only with `archived`).
+    pub archived: bool,
+    /// The parent session's layer (read-through; a `promote --to parent` target).
+    pub parent: bool,
+}
+
+impl Layer {
+    /// The bundle exists.
+    pub fn exists(&self) -> bool {
+        self.path.join("index.md").is_file()
+    }
+}
+
+/// A recall hit with its scope.
+#[derive(Debug, Clone, Serialize)]
+pub struct ScopedHit {
+    /// Holder scope of the layer.
+    pub scope: Scope,
+    /// The hit; `ref` is qualified.
+    #[serde(flatten)]
+    pub hit: Hit,
+}
+
+/// A record with its scope.
+#[derive(Debug, Clone, Serialize)]
+pub struct ScopedRecord {
+    /// Holder scope of the layer.
+    pub scope: Scope,
+    /// The record; `ref` is qualified.
+    #[serde(flatten)]
+    pub record: Record,
+}
+
+/// Several memory bundles read together and written one at a time.
+#[derive(Debug, Clone)]
+pub struct MemoryFederation {
+    /// Effective configuration.
+    pub config: MemoryConfig,
+    /// Layers, most specific first.
+    pub layers: Vec<Layer>,
+    /// Actor recorded on writes.
+    pub actor: String,
+    /// The caller's applicability (detected project + configured), used to filter reads.
+    pub applies_to: Vec<String>,
+    /// Allow writes to the global layer. Off for MCP: agents must not author org policy.
+    pub allow_global_writes: bool,
+    /// Expected etag for the next edit.
+    pub if_match: Option<String>,
+}
+
+fn manifest_namespace(path: &Path) -> Option<String> {
+    let t = std::fs::read_to_string(path.join("manifest.ai-xf.yaml")).ok()?;
+    let v = akb_okf::yaml::parse_value(&t).ok()?;
+    v.get("namespace")?.as_str().map(str::to_string)
+}
+
+fn scope_err(msg: impl Into<String>) -> OkfError {
+    OkfError::usage(msg)
+}
+
+impl MemoryFederation {
+    /// Resolve layers from a configuration. Nothing is created; layers whose placeholders are
+    /// unknown (no session id, no agent) are left out. Namespaces must be unique.
+    pub fn open(
+        config: MemoryConfig,
+        actor: impl Into<String>,
+        cwd: &Path,
+    ) -> Result<Self, OkfError> {
+        let mut layers = vec![];
+        let mut sorted = config.layers.clone();
+        sorted.sort_by_key(|l| l.scope);
+        for l in &sorted {
+            let default_ns = |id: &str| match l.scope {
+                Scope::Session => format!("session-{}", slugify(id)),
+                Scope::Agent => format!("agent-{}", slugify(id)),
+                Scope::User => format!("user-{}", slugify(&config.user_name())),
+                Scope::Global => "global".into(),
+                Scope::Repo => "repo".into(),
+            };
+            let push = |layers: &mut Vec<Layer>, path: PathBuf, key: &str, extra: Layer| {
+                let namespace = l
+                    .namespace
+                    .clone()
+                    .filter(|_| !extra.parent && !extra.shared_only)
+                    .or_else(|| manifest_namespace(&path))
+                    .unwrap_or_else(|| default_ns(key));
+                layers.push(Layer {
+                    namespace,
+                    path,
+                    ..extra
+                });
+            };
+            let base = Layer {
+                scope: l.scope,
+                namespace: String::new(),
+                path: PathBuf::new(),
+                writable: l.writable.unwrap_or(l.scope != Scope::Repo),
+                shared_only: false,
+                archived: false,
+                parent: false,
+            };
+            match l.scope {
+                Scope::Session => {
+                    if let Some(s) = &config.session
+                        && let Some(p) = config.expand(&l.path, Some(s))
+                    {
+                        push(&mut layers, p, s, base.clone());
+                    }
+                    if let Some(s) = &config.parent_session
+                        && let Some(p) = config.expand(&l.path, Some(s))
+                    {
+                        push(
+                            &mut layers,
+                            p,
+                            s,
+                            Layer {
+                                parent: true,
+                                ..base.clone()
+                            },
+                        );
+                    }
+                }
+                Scope::Agent => {
+                    if let Some(a) = &config.agent
+                        && let Some(p) = config.expand(&l.path, None)
+                    {
+                        push(&mut layers, p, a, base.clone());
+                    }
+                    for other in &config.shared_agents {
+                        if Some(other) == config.agent.as_ref() {
+                            continue;
+                        }
+                        let mut c2 = config.clone();
+                        c2.agent = Some(other.clone());
+                        if let Some(p) = c2.expand(&l.path, None) {
+                            push(
+                                &mut layers,
+                                p,
+                                other,
+                                Layer {
+                                    writable: false,
+                                    shared_only: true,
+                                    ..base.clone()
+                                },
+                            );
+                        }
+                    }
+                }
+                _ => {
+                    if let Some(p) = config.expand(&l.path, None) {
+                        push(&mut layers, p, "", base.clone());
+                    }
+                }
+            }
+        }
+        let mut seen: HashMap<&str, &Layer> = HashMap::new();
+        for l in &layers {
+            if let Some(prev) = seen.insert(&l.namespace, l) {
+                return Err(scope_err(format!(
+                    "memory layers {} ({}) and {} ({}) share namespace {:?}; give each layer a unique namespace",
+                    prev.scope,
+                    prev.path.display(),
+                    l.scope,
+                    l.path.display(),
+                    l.namespace
+                )));
+            }
+        }
+        let mut applies_to: Vec<String> = detect_project(cwd).into_iter().collect();
+        applies_to.extend(config.applies_to.iter().cloned());
+        Ok(Self {
+            config,
+            layers,
+            actor: actor.into(),
+            applies_to,
+            allow_global_writes: true,
+            if_match: None,
+        })
+    }
+
+    /// Expect the edited memory to have this etag.
+    pub fn with_if_match(mut self, etag: Option<String>) -> Self {
+        self.if_match = etag.filter(|e| !e.trim().is_empty());
+        self
+    }
+
+    /// Where archived sessions go: `<sessions root>/archive`.
+    pub fn archive_root(&self) -> Option<PathBuf> {
+        let l = self
+            .config
+            .layers
+            .iter()
+            .find(|l| l.scope == Scope::Session)?;
+        let probe = self.config.expand(&l.path, Some("probe"))?;
+        Some(probe.parent()?.join("archive"))
+    }
+
+    /// Archived session layers (read-only).
+    pub fn archived_layers(&self) -> Vec<Layer> {
+        let mut out = vec![];
+        let Some(root) = self.archive_root() else {
+            return out;
+        };
+        let Ok(months) = std::fs::read_dir(&root) else {
+            return out;
+        };
+        let mut dirs: Vec<PathBuf> = months
+            .filter_map(Result::ok)
+            .filter_map(|m| std::fs::read_dir(m.path()).ok())
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.join("index.md").is_file())
+            .collect();
+        dirs.sort();
+        for p in dirs {
+            let ns = manifest_namespace(&p).unwrap_or_else(|| {
+                format!(
+                    "session-{}",
+                    slugify(&p.file_name().unwrap_or_default().to_string_lossy())
+                )
+            });
+            if self.layers.iter().any(|l| l.namespace == ns && l.exists()) {
+                continue;
+            }
+            out.push(Layer {
+                scope: Scope::Session,
+                namespace: ns,
+                path: p,
+                writable: false,
+                shared_only: false,
+                archived: true,
+                parent: false,
+            });
+        }
+        out
+    }
+
+    fn read_layers(&self, scopes: Option<&[Scope]>, archived: bool) -> Vec<Layer> {
+        let mut v: Vec<Layer> = self.layers.clone();
+        if archived {
+            v.extend(self.archived_layers());
+        }
+        v.into_iter()
+            .filter(|l| l.exists())
+            .filter(|l| scopes.is_none_or(|s| s.contains(&l.scope)))
+            .collect()
+    }
+
+    fn store(&self, l: &Layer) -> Result<MemoryStore, OkfError> {
+        Ok(MemoryStore::open(&l.path, self.actor.clone())?.with_if_match(self.if_match.clone()))
+    }
+
+    /// Hidden ids per namespace: memories that a more specific layer supersedes.
+    fn hidden(&self, layers: &[Layer]) -> HashMap<String, HashSet<String>> {
+        let mut out: HashMap<String, HashSet<String>> = HashMap::new();
+        for (i, l) in layers.iter().enumerate() {
+            let Ok(b) = self.store(l).and_then(|s| s.bundle()) else {
+                continue;
+            };
+            let broader: HashSet<&str> = layers[i + 1..]
+                .iter()
+                .map(|x| x.namespace.as_str())
+                .collect();
+            for c in b.concepts.iter().filter(|c| c.frontmatter.is_current()) {
+                for e in list_items(c.frontmatter.get("links")) {
+                    if e.get("rel").and_then(Value::as_str) != Some("supersedes") {
+                        continue;
+                    }
+                    if let Some((ns, id)) = e
+                        .get("to")
+                        .and_then(Value::as_str)
+                        .and_then(split_qualified)
+                        && broader.contains(ns)
+                    {
+                        out.entry(ns.to_string())
+                            .or_default()
+                            .insert(id.to_string());
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn view(
+        &self,
+        l: &Layer,
+        hidden: &HashMap<String, HashSet<String>>,
+        applies_to: Option<&[String]>,
+    ) -> View {
+        View {
+            applies_to: Some(
+                applies_to
+                    .map(<[String]>::to_vec)
+                    .unwrap_or_else(|| self.applies_to.clone()),
+            ),
+            shared_only: l.shared_only,
+            hidden: hidden.get(&l.namespace).cloned().unwrap_or_default(),
+        }
+    }
+
+    /// Layers as JSON (for `memory_scopes` / `akb memory layers`).
+    pub fn describe(&self) -> Value {
+        json!({
+            "layers": self.layers.iter().map(|l| json!({
+                "scope": l.scope, "namespace": l.namespace, "path": l.path.display().to_string(),
+                "exists": l.exists(), "writable": l.writable && (l.scope != Scope::Global || self.allow_global_writes),
+                "shared_only": l.shared_only, "parent": l.parent,
+            })).collect::<Vec<_>>(),
+            "default_scope": self.default_scope().ok(),
+            "agent": self.config.agent, "session": self.config.session,
+            "parent_session": self.config.parent_session,
+            "applies_to": self.applies_to,
+        })
+    }
+
+    /// Merged recall across layers.
+    #[allow(clippy::too_many_arguments)]
+    pub fn recall(
+        &self,
+        query: &str,
+        limit: usize,
+        tag: Option<String>,
+        all: bool,
+        scopes: Option<&[Scope]>,
+        applies_to: Option<&[String]>,
+        archived: bool,
+        now: Instant,
+    ) -> Result<Vec<ScopedHit>, OkfError> {
+        let layers = self.read_layers(scopes, archived);
+        let hidden = self.hidden(&layers);
+        let mut out = vec![];
+        for (rank, l) in layers.iter().enumerate() {
+            let st = self.store(l)?.with_view(self.view(l, &hidden, applies_to));
+            for h in st.recall(query, limit, tag.clone(), all, now)? {
+                out.push((
+                    rank,
+                    ScopedHit {
+                        scope: l.scope,
+                        hit: h,
+                    },
+                ));
+            }
+        }
+        out.sort_by(|(ra, a), (rb, b)| {
+            b.hit
+                .score
+                .partial_cmp(&a.hit.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(ra.cmp(rb))
+        });
+        Ok(out.into_iter().map(|(_, h)| h).take(limit).collect())
+    }
+
+    /// A digest with one section per layer, each within its share of `budget`.
+    pub fn context(
+        &self,
+        query: Option<&str>,
+        budget: usize,
+        scopes: Option<&[Scope]>,
+        now: Instant,
+    ) -> Result<String, OkfError> {
+        let layers = self.read_layers(scopes, false);
+        let hidden = self.hidden(&layers);
+        let mut s = String::from("# Memory context\n\n");
+        s.push_str(&format!(
+            "Layers, most specific first: {}. Refs are qualified `namespace/id`. Trust: human-reviewed > machine-confirmed > unverified. Recall with memory_recall; write with memory_remember (scope); move a memory up with memory_promote.\n\n",
+            if layers.is_empty() {
+                "none yet".to_string()
+            } else {
+                layers
+                    .iter()
+                    .map(|l| format!("{} (`{}`)", l.scope, l.namespace))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        ));
+        let weights: Vec<u32> = layers
+            .iter()
+            .map(|l| {
+                *self
+                    .config
+                    .context_budget
+                    .get(&l.scope)
+                    .unwrap_or(&l.scope.default_budget())
+            })
+            .collect();
+        let total: u32 = weights.iter().sum::<u32>().max(1);
+        let room = budget.saturating_sub(s.len());
+        for (l, w) in layers.iter().zip(weights) {
+            let share = (room as u64 * w as u64 / total as u64) as usize;
+            if share < 200 {
+                continue;
+            }
+            let st = self.store(l)?.with_view(self.view(l, &hidden, None));
+            let md = st.context(query, share, now)?;
+            // Keep the layer's sections, one heading level down, under a layer heading.
+            let body = md.find("\n## ").map(|i| &md[i + 1..]).unwrap_or("");
+            s.push_str(&format!("## {} (`{}`)\n\n", l.scope, l.namespace));
+            for line in body.lines() {
+                if line.starts_with("## ") {
+                    s.push('#');
+                }
+                s.push_str(line);
+                s.push('\n');
+            }
+            s.push('\n');
+        }
+        Ok(s.trim_end().to_string() + "\n")
+    }
+
+    /// Resolve a ref to its layer and local id. `namespace/id` names the layer; an unqualified
+    /// ref is searched most specific first and must match exactly one layer.
+    pub fn route(&self, r: &str) -> Result<(Layer, String), OkfError> {
+        let all: Vec<Layer> = self
+            .layers
+            .iter()
+            .cloned()
+            .chain(self.archived_layers())
+            .collect();
+        if let Some((ns, id)) = split_qualified(r)
+            && let Some(l) = all.iter().find(|l| l.namespace == ns)
+        {
+            return Ok((l.clone(), id.to_string()));
+        }
+        let mut hits = vec![];
+        for l in all.iter().filter(|l| l.exists() && !l.archived) {
+            let st = self.store(l)?;
+            let b = st.bundle()?;
+            if let Some(c) = st.find(&b, r) {
+                hits.push((l.clone(), MemoryStore::memory_id(c)));
+            }
+        }
+        match hits.len() {
+            0 => Err(
+                OkfError::validation(format!("memory not found in any layer: {r}"))
+                    .with_hint("use memory_recall to find refs"),
+            ),
+            1 => Ok(hits.remove(0)),
+            _ => Err(scope_err(format!(
+                "{r} matches in several layers: {}; use a qualified ref",
+                hits.iter()
+                    .map(|(l, id)| format!("{}/{id}", l.namespace))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))),
+        }
+    }
+
+    /// A ref as seen from `from`: the local id when it lives in that layer, else qualified.
+    fn ref_from(&self, from: &Layer, r: &str) -> Result<String, OkfError> {
+        let (l, id) = self.route(r)?;
+        Ok(if l.namespace == from.namespace {
+            id
+        } else {
+            format!("{}/{id}", l.namespace)
+        })
+    }
+
+    fn check_writable(&self, l: &Layer) -> Result<(), OkfError> {
+        if l.archived {
+            return Err(scope_err(format!(
+                "{} is an archived session; it is read-only",
+                l.namespace
+            )));
+        }
+        if l.scope == Scope::Global && !self.allow_global_writes {
+            return Err(scope_err(
+                "the global layer is written by people through the CLI, not by agents",
+            )
+            .with_hint("remember it in a narrower scope; a person can promote it to global"));
+        }
+        if !l.writable {
+            return Err(scope_err(format!(
+                "the {} layer {} is read-only",
+                l.scope, l.namespace
+            )));
+        }
+        Ok(())
+    }
+
+    /// The default write scope.
+    pub fn default_scope(&self) -> Result<Scope, OkfError> {
+        if let Some(s) = self.config.default_scope {
+            return Ok(s);
+        }
+        [Scope::Session, Scope::Agent, Scope::User]
+            .into_iter()
+            .find(|s| {
+                self.layers
+                    .iter()
+                    .any(|l| l.scope == *s && !l.parent && !l.shared_only)
+            })
+            .ok_or_else(|| {
+                scope_err("no writable memory layer: set AKB_SESSION, AKB_AGENT or a user layer")
+            })
+    }
+
+    fn write_layer(&self, scope: Option<Scope>) -> Result<Layer, OkfError> {
+        let scope = match scope {
+            Some(s) => s,
+            None => self.default_scope()?,
+        };
+        let l = self
+            .layers
+            .iter()
+            .find(|l| l.scope == scope && !l.parent && !l.shared_only)
+            .cloned()
+            .ok_or_else(|| {
+                scope_err(format!("no {scope} layer is configured")).with_hint(match scope {
+                    Scope::Session => "set AKB_SESSION (or --session) to the harness session id",
+                    Scope::Agent => "set AKB_AGENT (or --agent) to a stable agent name",
+                    _ => "add the layer to memory.yaml",
+                })
+            })?;
+        self.check_writable(&l)?;
+        Ok(l)
+    }
+
+    fn open_for_write(&self, l: &Layer, now: Instant) -> Result<MemoryStore, OkfError> {
+        Ok(
+            MemoryStore::open_or_init(&l.path, self.actor.clone(), Some(&l.namespace), now)?
+                .with_if_match(self.if_match.clone()),
+        )
+    }
+
+    fn scoped(&self, l: &Layer, record: Record) -> ScopedRecord {
+        ScopedRecord {
+            scope: l.scope,
+            record,
+        }
+    }
+
+    /// Store a memory in `scope` (default: [`Self::default_scope`]).
+    pub fn remember(
+        &self,
+        req: &Remember,
+        scope: Option<Scope>,
+        now: Instant,
+    ) -> Result<(ScopedRecord, Vec<Hit>), OkfError> {
+        let l = self.write_layer(scope)?;
+        let mut req = req.clone();
+        for link in req.links.iter_mut() {
+            if self.route(&link.to).is_ok() {
+                link.to = self.ref_from(&l, &link.to)?;
+            }
+        }
+        let (rec, similar) = self.open_for_write(&l, now)?.remember(&req, now)?;
+        Ok((self.scoped(&l, rec), similar))
+    }
+
+    /// Read one memory.
+    pub fn get(&self, r: &str) -> Result<ScopedRecord, OkfError> {
+        let (l, id) = self.route(r)?;
+        Ok(self.scoped(&l, self.store(&l)?.get(&id)?))
+    }
+
+    fn edit_layer(&self, r: &str) -> Result<(Layer, String), OkfError> {
+        let (l, id) = self.route(r)?;
+        self.check_writable(&l)?;
+        Ok((l, id))
+    }
+
+    /// Update a memory in its layer.
+    pub fn update(&self, r: &str, u: &Update, now: Instant) -> Result<ScopedRecord, OkfError> {
+        let (l, id) = self.edit_layer(r)?;
+        Ok(self.scoped(&l, self.store(&l)?.update(&id, u, now)?))
+    }
+
+    /// Record a verification.
+    pub fn verify(&self, r: &str, by: &str, now: Instant) -> Result<ScopedRecord, OkfError> {
+        let (l, id) = self.edit_layer(r)?;
+        Ok(self.scoped(&l, self.store(&l)?.verify(&id, by, now)?))
+    }
+
+    /// Typed link; the edge is stored in the source memory's layer, qualified when the target
+    /// lives in another layer.
+    pub fn link(
+        &self,
+        from: &str,
+        rel: &str,
+        to: &str,
+        note: Option<&str>,
+        now: Instant,
+    ) -> Result<ScopedRecord, OkfError> {
+        let (l, id) = self.edit_layer(from)?;
+        let to = self.ref_from(&l, to)?;
+        Ok(self.scoped(&l, self.store(&l)?.link(&id, rel, &to, note, now)?))
+    }
+
+    /// Record an open contradiction (stored on `a`'s layer).
+    pub fn contradict(
+        &self,
+        a: &str,
+        b: &str,
+        note: Option<&str>,
+        now: Instant,
+    ) -> Result<ScopedRecord, OkfError> {
+        let (l, id) = self.edit_layer(a)?;
+        let b = self.ref_from(&l, b)?;
+        Ok(self.scoped(&l, self.store(&l)?.contradict(&id, &b, note, now)?))
+    }
+
+    /// Resolve a contradiction declared on `a` (or on `b` when both share a layer).
+    pub fn resolve(
+        &self,
+        a: &str,
+        b: &str,
+        outcome: &str,
+        by: &str,
+        now: Instant,
+    ) -> Result<ScopedRecord, OkfError> {
+        let (l, id) = self.edit_layer(a)?;
+        let b = self.ref_from(&l, b)?;
+        Ok(self.scoped(&l, self.store(&l)?.resolve(&id, &b, outcome, by, now)?))
+    }
+
+    /// Tombstone a memory in its layer.
+    pub fn forget(
+        &self,
+        r: &str,
+        reason: Option<&str>,
+        successor: Option<&str>,
+        merged: bool,
+        now: Instant,
+    ) -> Result<ScopedRecord, OkfError> {
+        let (l, id) = self.edit_layer(r)?;
+        let successor = successor.map(|s| self.ref_from(&l, s)).transpose()?;
+        Ok(self.scoped(
+            &l,
+            self.store(&l)?
+                .forget(&id, reason, successor.as_deref(), merged, now)?,
+        ))
+    }
+
+    /// Copy a memory into a broader layer (`to`: a scope, or `parent` for the parent session)
+    /// with a `derived-from` edge, then tombstone the original pointing at the copy. Trust starts
+    /// over in the target: it is a new, agent-written memory.
+    pub fn promote(
+        &self,
+        r: &str,
+        to: &str,
+        reason: Option<&str>,
+        now: Instant,
+    ) -> Result<Value, OkfError> {
+        let (src, id) = self.edit_layer(r)?;
+        let tgt = if to.trim() == "parent" {
+            let l = self
+                .layers
+                .iter()
+                .find(|l| l.parent)
+                .cloned()
+                .ok_or_else(|| scope_err("no parent session (set AKB_PARENT_SESSION)"))?;
+            if src.scope != Scope::Session || src.parent {
+                return Err(scope_err("only the session layer promotes into its parent"));
+            }
+            l
+        } else {
+            let scope = Scope::parse(to).ok_or_else(|| {
+                scope_err(format!(
+                    "unknown scope {to:?}: use agent, user, global or parent"
+                ))
+            })?;
+            let l = self.write_layer(Some(scope))?;
+            if l.scope <= src.scope {
+                return Err(scope_err(format!(
+                    "promotion moves toward broader scopes; {} is not broader than {}",
+                    l.scope, src.scope
+                )));
+            }
+            l
+        };
+        let st = self.store(&src)?;
+        let b = st.bundle()?;
+        let c = st.require_pub(&b, &id)?;
+        let tgt_store = self.open_for_write(&tgt, now)?.with_if_match(None);
+        let tb = tgt_store.bundle()?;
+        let keep_id = tgt_store.find(&tb, &id).is_none();
+        let qualified_src = format!("{}/{id}", src.namespace);
+        let req = remember_from(c, keep_id.then(|| id.clone()), &qualified_src);
+        let (rec, _) = tgt_store.remember(&req, now)?;
+        let new_ref = rec.reference.clone();
+        let reason = format!(
+            "promoted to {}{}",
+            if tgt.parent {
+                "parent session".to_string()
+            } else {
+                tgt.scope.to_string()
+            },
+            reason.map(|r| format!(": {r}")).unwrap_or_default()
+        );
+        let retired = st.forget(&id, Some(&reason), Some(&new_ref), false, now)?;
+        Ok(json!({
+            "promoted": self.scoped(&tgt, rec),
+            "retired": self.scoped(&src, retired),
+        }))
+    }
+
+    /// Archive the session layer: move `<sessions>/<id>` to `<sessions>/archive/<yyyy-mm>/<id>`.
+    /// Nothing is deleted and nothing is promoted; current memories are returned as promotion
+    /// candidates, verified or linked ones first.
+    pub fn end_session(&self, now: Instant) -> Result<Value, OkfError> {
+        let l = self
+            .layers
+            .iter()
+            .find(|l| l.scope == Scope::Session && !l.parent)
+            .cloned()
+            .ok_or_else(|| scope_err("no session layer (set AKB_SESSION or --session)"))?;
+        if !l.exists() {
+            return Ok(json!({"session": self.config.session, "archived": null, "candidates": []}));
+        }
+        let st = self.store(&l)?;
+        let b = st.bundle()?;
+        let mut cands: Vec<(i64, Value)> = b
+            .concepts
+            .iter()
+            .filter(|c| c.frontmatter.is_current())
+            .map(|c| {
+                let id = MemoryStore::memory_id(c);
+                let inbound = b
+                    .concepts
+                    .iter()
+                    .flat_map(|o| list_items(o.frontmatter.get("links")))
+                    .filter(|e| e.get("to").and_then(Value::as_str) == Some(id.as_str()))
+                    .count() as i64;
+                let verified = c.frontmatter.verified().len() as i64;
+                let high = c
+                    .frontmatter
+                    .get("provenance")
+                    .and_then(|p| p.get("confidence"))
+                    .and_then(Value::as_str)
+                    == Some("high");
+                let score = verified * 3 + inbound * 2 + i64::from(high);
+                (
+                    score,
+                    json!({"ref": format!("{}/{id}", l.namespace), "title": c.display_title(),
+                           "trust_tier": c.frontmatter.trust_tier(), "verified": verified,
+                           "inbound_links": inbound, "confidence_high": high}),
+                )
+            })
+            .collect();
+        cands.sort_by_key(|x| std::cmp::Reverse(x.0));
+        let month = &now.to_date_string()[..7];
+        let root = self
+            .archive_root()
+            .ok_or_else(|| OkfError::internal("no archive root"))?
+            .join(month);
+        std::fs::create_dir_all(&root).map_err(|e| OkfError::io(e.to_string()))?;
+        let name = l
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "session".into());
+        let mut dest = root.join(&name);
+        let mut n = 2;
+        while dest.exists() {
+            dest = root.join(format!("{name}-{n}"));
+            n += 1;
+        }
+        st.log_event(
+            now,
+            "Update",
+            &format!("Session archived to {}", dest.display()),
+        )?;
+        {
+            // Hold the lock while moving where the OS allows renaming a directory with an open
+            // handle inside it; Windows does not, so there the lock is released first.
+            let lock = akb_okf::fs::BundleLock::acquire(
+                &l.path,
+                "memory session end",
+                std::time::Duration::from_secs(5),
+            )
+            .map_err(|e| OkfError::busy(e.to_string()))?;
+            if cfg!(windows) {
+                drop(lock);
+                std::fs::rename(&l.path, &dest).map_err(|e| OkfError::io(e.to_string()))?;
+            } else {
+                std::fs::rename(&l.path, &dest).map_err(|e| OkfError::io(e.to_string()))?;
+                drop(lock);
+            }
+        }
+        Ok(json!({
+            "session": self.config.session,
+            "namespace": l.namespace,
+            "archived": dest.display().to_string(),
+            "candidates": cands.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+        }))
+    }
+}
+
+/// A [`Remember`] request that copies `c` (prose, metadata, sources, applicability) with a
+/// `derived-from` edge to `source_ref`.
+fn remember_from(c: &Concept, id: Option<String>, source_ref: &str) -> Remember {
+    let fm = &c.frontmatter;
+    let strs = |k: &str| -> Vec<String> {
+        list_items(fm.get(k))
+            .into_iter()
+            .filter_map(scalar_str)
+            .collect()
+    };
+    let (prose, _) = split_related(&c.body);
+    // Footnote definitions and cites are regenerated from `sources`.
+    let mut content: String = prose
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("[^"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    while let Some(i) = content.find("[^") {
+        match content[i..].find(']') {
+            Some(j) => content.replace_range(i..i + j + 1, ""),
+            None => break,
+        }
+    }
+    let sources = list_items(fm.get("sources"))
+        .into_iter()
+        .filter_map(|s| {
+            s.get("resource")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .collect();
+    let mut extra = Map::new();
+    if let Some(v) = fm.get(SHARED) {
+        extra.insert(SHARED.into(), v.clone());
+    }
+    Remember {
+        title: c.display_title(),
+        content: content.trim().to_string(),
+        type_name: fm.str("type"),
+        description: fm.str("description"),
+        tags: strs("tags"),
+        sources,
+        links: vec![LinkSpec {
+            rel: "derived-from".into(),
+            to: source_ref.into(),
+            note: None,
+        }],
+        id,
+        confidence: fm
+            .get("provenance")
+            .and_then(|p| p.get("confidence"))
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        stale_after: fm.str("stale_after"),
+        status: None,
+        applies_to: strs(APPLIES_TO),
+        extra,
+    }
+}

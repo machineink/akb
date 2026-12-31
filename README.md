@@ -54,7 +54,10 @@ Version 0.1.0 ships binaries for Linux (x86_64 and arm64, static musl), macOS (I
 | GitHub Releases | download `akb-<version>-<target>.tar.gz` / `.zip` from [Releases](https://github.com/machineink/akb/releases) and verify it with `sha256sum -c SHA256SUMS` |
 | Cargo (from source) | `cargo install --git https://github.com/machineink/akb akb akb-server` |
 | .NET apps (embedded binaries) | `dotnet add package Akb.Native` (native executables under `runtimes/<rid>/native/`) |
-| JavaScript / WASM | `akb-wasm-<version>.tgz` from the release: `npm install ./akb-wasm-0.1.0.tgz` |
+| JavaScript / WASM | `npm install @machineink/akb-wasm`, or `akb-wasm-<version>.tgz` from the release |
+| Container (GitHub Packages) | `docker run --rm -v "$PWD:/work" ghcr.io/machineink/akb validate .` (also `ghcr.io/machineink/akb-server`) |
+| GitHub Actions | `uses: machineink/akb@main` (release tags from the next version on) with `args: validate knowledge --aixf`; see [action.yml](action.yml) |
+| pi | `pi install npm:@machineink/pi-akb-memory` (memory tools and per-prompt knowledge context; [extensions/pi-akb-memory](extensions/pi-akb-memory)) |
 
 [packaging/README.md](packaging/README.md) covers each channel, how releases are cut, and which secrets enable publishing.
 
@@ -141,8 +144,9 @@ These conventions come from okfcli:
 | `akb linkml schema\|classes\|validate` | LinkML schemas, generators, validation |
 | `akb rdf export [--format turtle\|ntriples\|jsonld]`, `akb sparql`, `akb shacl` | RDF and JSON-LD (extension keys under `okfx:`), SPARQL (`--engine oxigraph\|grafeo`), SHACL |
 | `akb ontology list\|import\|remove\|show\|terms\|map\|unmap\|suggest\|check\|export\|diff` | Ontology management |
-| `akb memory init\|remember\|recall\|get\|update\|verify\|link\|contradict\|resolve\|forget\|context\|stats\|install` | Agent memory |
-| `akb mcp [--bundle B] [--memory M] [--read-only]` | MCP server on stdio |
+| `akb memory init\|remember\|recall\|get\|update\|verify\|link\|contradict\|resolve\|forget\|promote\|context\|stats\|layers\|doctor\|install` | Agent memory (a bundle path, or `@` for the scoped layers) |
+| `akb memory session end`, `akb memory serve`, `akb memory daemon status\|start\|stop` | Session archive and the optional per-user memory daemon |
+| `akb mcp [--bundle B] [--memory M \| --scoped] [--read-only]` | MCP server on stdio (proxies memory calls to the daemon when available) |
 | `akb push <bundle> <ref> [--attach-report]` / `akb pull <ref> <dir> [--force]` | OCI push/pull of bundles with sha512 digests (`host/repo:tag[@digest]` or `ai-xf://namespace:tag`); `--force` mirrors exactly |
 | `akb attach <ref> --artifact-type T <file>…` / `akb discover <ref>` | OCI referrers (reports, signatures, SBOMs), with referrers-tag fallback |
 | `akb federation pull <federation.ai-xf.yaml\|URL> [--require-report]` | Pull every `source: oci` bundle of a federation, verifying digests (and optionally validation reports), for offline resolution |
@@ -256,7 +260,7 @@ The server exposes these tools:
 - **OKF:** `okf_describe`, `okf_list`, `okf_search`, `okf_get`, `okf_backlinks`, `okf_graph`, `okf_validate`, `okf_template`, `okf_schema`, `okf_write_concept`.
 - **LinkML:** `linkml_validate`, `linkml_schema`.
 - **RDF, AI-XF, ontology:** SPARQL/SHACL, AI-XF and ontology tools.
-- **Memory:** `memory_recall`, `memory_get`, `memory_context`, `memory_stats`, `memory_remember`, `memory_update`, `memory_verify`, `memory_link`, `memory_contradict`, `memory_resolve`, `memory_forget`.
+- **Memory:** `memory_recall`, `memory_get`, `memory_context`, `memory_stats`, `memory_remember`, `memory_update`, `memory_verify`, `memory_link`, `memory_contradict`, `memory_resolve`, `memory_forget`, and with scoped layers `memory_promote`, `memory_session_end`, `memory_scopes`.
 
 As AI-XF §9.8 recommends, every item carries `namespace`, `id` and `ref` (`namespace/id`), and `okf_get` returns frontmatter verbatim.
 
@@ -265,7 +269,7 @@ Safety defaults:
 - **Confined to the configured bundles.** When `--bundle` or `--memory` is set, tool arguments that name other paths are rejected. `--unrestricted` lifts this.
 - **No self-certification.** Tool calls cannot record `human:` actors, so an agent cannot mark its own work human-reviewed. A person runs `akb memory verify --by human:<id>`, or you can start the server with `--allow-human-actor`.
 - **No back-dating.** Write tools always use the server clock.
-- **Safe writes.** Every write goes through `okf::fs::safe_path`: no symlinks, nothing outside the root, and temp file plus rename.
+- **Safe writes.** Every write goes through `okf::fs::safe_path`: no symlinks, nothing outside the root, and a unique fsync'd temp file plus rename. Memory writes also hold the bundle lock (`.akb/lock`), and edits take `if_match`.
 - **Read-only mode.** `--read-only` hides the tools that write.
 
 ## Agent memory
@@ -291,6 +295,32 @@ The memory bundle is an ordinary OKF v0.3 bundle with an AI-XF manifest:
 - **Edits reset trust.** Editing a memory moves `generated.at`, so an earlier human review stops counting.
 
 `akb memory install --harness …` prints the MCP server entry, a session-start hook and agent instructions for each harness. It writes nothing.
+
+### Scoped layers and many sessions
+
+Memory can be split across `session`, `agent`, `user` and `global` bundles, recalled together
+with the most specific first ([ADR 0001](docs/adr/0001-scoped-memory-and-concurrent-writers.md)):
+
+```bash
+export AKB_AGENT=pi AKB_SESSION=$PI_SESSION_ID
+akb memory remember @ --title "Tests run with nextest" --content "…"   # session layer
+akb memory remember @user --title "Prefers small PRs" --content "…"
+akb memory recall @ "tests"                                             # all layers, qualified refs
+akb memory promote @ session-<id>/tests-run-with-nextest --to agent
+akb memory session end                                                  # archive, never delete
+akb memory doctor                                                       # ids, locks, protocol, daemon
+akb memory install @ --harness claude-code
+```
+
+Any number of sessions can write at once. Every writer holds a per-bundle lock, new memories
+are created exclusively, and edits that pass `if_match` fail with `conflict` rather than
+overwriting a concurrent change. `akb mcp` forwards memory calls to an optional per-user daemon
+(`akb memory serve`, started on demand on a same-user socket). The daemon caches layers,
+notifies sessions of changes and archives finished sessions. Without it, the same calls run
+in process.
+
+For pi, `extensions/pi-akb-memory` adds the memory tools and knowledge-bundle search, and
+injects memory and knowledge relevant to each prompt.
 
 ## WASM
 

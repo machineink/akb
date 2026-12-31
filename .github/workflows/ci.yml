@@ -47,6 +47,45 @@ jobs:
           node-version: 24
       - run: scripts/wasm-test.sh
 
+  pi-extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p akb
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: pi-akb-memory type check and tests (socket and CLI transports)
+        working-directory: extensions/pi-akb-memory
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+
+  action:
+    # The repository's action.yml against the latest release, on every OS.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: akb
+        uses: ./
+        with:
+          args: validate knowledge --now 2026-12-30T00:00:00Z
+          output-file: report.json
+      - shell: bash
+        run: |
+          test -n "${{ steps.akb.outputs.version }}"
+          test "${{ steps.akb.outputs.exit-code }}" = 0
+          grep -q '"valid": true' report.json
+          akb version
+          akb-server --help > /dev/null
+
   bundles:
     runs-on: ubuntu-latest
     steps:

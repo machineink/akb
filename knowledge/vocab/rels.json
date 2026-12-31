@@ -35,13 +35,13 @@
       "name": "references",
       "inverse": "referenced-by",
       "definition": "The source cites or points at the target.",
-      "count": 20
+      "count": 21
     },
     {
       "name": "relates-to",
       "inverse": "relates-to",
       "definition": "Generic association (symmetric).",
-      "count": 13
+      "count": 18
     },
     {
       "name": "supersedes",
@@ -53,7 +53,7 @@
       "name": "supports",
       "inverse": "supported-by",
       "definition": "The source is evidence for the target.",
-      "count": 5
+      "count": 6
     }
   ]
 }

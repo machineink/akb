@@ -31,6 +31,9 @@ if [ -z "$install" ]; then
 | Homebrew (macOS, Linux) | \`brew install machineink/tap/akb\` |
 | .NET global tool | \`dotnet tool install -g akb\` |
 | Cargo (from source) | \`cargo install --git $REPO akb akb-server\` |
+| Container (GitHub Packages) | \`docker run --rm ghcr.io/machineink/akb:$VERSION version\` |
+| GitHub Actions | \`uses: machineink/akb@v$VERSION\` |
+| pi | \`pi install npm:@machineink/pi-akb-memory\` |
 EOF
 )
 fi
@@ -51,6 +54,7 @@ $install
 | \`akb-$VERSION-x86_64-apple-darwin.tar.gz\`, \`akb-$VERSION-aarch64-apple-darwin.tar.gz\` | macOS Intel / Apple silicon |
 | \`akb-$VERSION-x86_64-pc-windows-msvc.zip\`, \`akb-$VERSION-aarch64-pc-windows-msvc.zip\` | Windows x64 / arm64 |
 | \`akb-wasm-$VERSION.tgz\` | npm package \`@machineink/akb-wasm\` (Node and web builds) |
+| \`pi-akb-memory-$VERSION.tgz\` | pi package \`@machineink/pi-akb-memory\` (\`pi install npm:@machineink/pi-akb-memory\`) |
 | \`akb.$VERSION.nupkg\`, \`akb.<rid>.$VERSION.nupkg\`, \`Akb.Native.$VERSION.nupkg\` | NuGet .NET tool and native runtime packages |
 | \`SHA256SUMS\` | SHA-256 of every asset |
 

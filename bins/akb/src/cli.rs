@@ -298,8 +298,7 @@ pub enum Command {
     #[command(subcommand)]
     Ontology(crate::ext::OntologyCmd),
     /// Agent memory backed by an OKF/AI-XF bundle: remember, recall, verify, link, contradict, forget.
-    #[command(subcommand)]
-    Memory(crate::ext::MemoryCmd),
+    Memory(crate::ext::MemoryArgs),
     /// Run the MCP server on stdio.
     Mcp(crate::ext::McpArgs),
     /// Push a bundle to an OCI registry as an AI-XF artifact (deterministic layer, Appendix C).

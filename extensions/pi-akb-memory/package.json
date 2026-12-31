@@ -1,0 +1,59 @@
+{
+  "name": "@machineink/pi-akb-memory",
+  "version": "0.1.0",
+  "description": "akb memory for pi: scoped memory tools over the akb daemon socket or CLI, knowledge-bundle search with automatic discovery, and context injection for each prompt.",
+  "license": "Apache-2.0",
+  "author": "Machine Ink <hello@machineink.dev>",
+  "homepage": "https://github.com/machineink/akb/tree/main/extensions/pi-akb-memory#readme",
+  "bugs": {
+    "url": "https://github.com/machineink/akb/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/machineink/akb.git",
+    "directory": "extensions/pi-akb-memory"
+  },
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "akb",
+    "memory",
+    "okf",
+    "ai-xf",
+    "knowledge"
+  ],
+  "files": [
+    "src/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test test/*.test.ts",
+    "prepack": "node scripts/prepack.mjs"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@types/node": "^22.0.0",
+    "typebox": "*",
+    "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
