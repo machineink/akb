@@ -203,12 +203,16 @@ fn declared_prefix_re() -> &'static Regex {
 
 /// Prepend `PREFIX` declarations for the well-known prefixes the query does not declare.
 pub fn with_default_prefixes(query: &str) -> String {
+    with_prefixes(query, vocab::PREFIXES.iter().copied())
+}
+
+fn with_prefixes<'a>(query: &str, prefixes: impl Iterator<Item = (&'a str, &'a str)>) -> String {
     let declared: Vec<String> = declared_prefix_re()
         .captures_iter(query)
         .map(|c| c.get(1).map(|m| m.as_str().to_string()).unwrap_or_default())
         .collect();
     let mut out = String::new();
-    for (p, ns) in vocab::PREFIXES {
+    for (p, ns) in prefixes {
         if !declared.iter().any(|d| d == p) {
             out.push_str(&format!("PREFIX {p}: <{ns}>\n"));
         }
@@ -217,7 +221,9 @@ pub fn with_default_prefixes(query: &str) -> String {
     out
 }
 
-/// Run `query` over the projection plus `extra_turtle` documents with `engine`.
+/// Run `query` over the projection plus `extra_turtle` documents with `engine`. The prefixes
+/// of a custom schema that projected the data are declared like the well-known ones, which
+/// win when a name clashes.
 pub fn query(
     engine: Engine,
     projection: &Projection,
@@ -225,7 +231,15 @@ pub fn query(
     query: &str,
 ) -> Result<QueryOutput> {
     let form = query_form(query)?;
-    let q = with_default_prefixes(query);
+    let known = vocab::PREFIXES.iter().copied();
+    let custom = projection.custom_schema.iter().flat_map(|c| {
+        c.view()
+            .prefixes()
+            .iter()
+            .map(|(p, ns)| (p, ns.as_str()))
+            .filter(|(p, _)| !vocab::PREFIXES.iter().any(|(q, _)| q == p))
+    });
+    let q = with_prefixes(query, known.chain(custom));
     let data = to_ntriples(projection);
     match engine {
         Engine::Oxigraph => run_oxigraph(&data, extra_turtle, &q, form),

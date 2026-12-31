@@ -142,7 +142,7 @@ These conventions come from okfcli:
 | `akb list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph |
 | `akb aixf level\|validate\|canon\|hash\|resolve\|federation\|contradictions\|vocab\|stats` | AI-XF |
 | `akb linkml schema\|classes\|validate` | LinkML schemas, generators, validation |
-| `akb rdf export [--format turtle\|ntriples\|jsonld]`, `akb sparql`, `akb shacl` | RDF and JSON-LD (extension keys under `okfx:`), SPARQL (`--engine oxigraph\|grafeo`), SHACL |
+| `akb rdf export [--format turtle\|ntriples\|jsonld]`, `akb sparql`, `akb shacl` | RDF and JSON-LD (extension keys under `okfx:`), SPARQL (`--engine oxigraph\|grafeo`), SHACL. `--linkml SCHEMA` projects with your own schema, so its keys use its IRIs and the generated shapes match |
 | `akb ontology list\|import\|remove\|show\|terms\|map\|unmap\|suggest\|check\|export\|diff` | Ontology management |
 | `akb memory init\|remember\|recall\|get\|update\|verify\|link\|contradict\|resolve\|forget\|promote\|context\|stats\|layers\|doctor\|install` | Agent memory (a bundle path, or `@` for the scoped layers) |
 | `akb memory session end`, `akb memory serve`, `akb memory daemon status\|start\|stop` | Session archive and the optional per-user memory daemon |

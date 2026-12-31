@@ -42,8 +42,8 @@ const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
 /// referenced once embedded where they are used. When the projection's
 /// LinkML schema fails to load, properties are written as compact IRIs only.
 pub fn to_jsonld(p: &Projection) -> Value {
-    let view = p.schema.view().ok();
-    let mut w = Writer::new(p, view.as_ref(), &p.triples);
+    let view = p.view().ok();
+    let mut w = Writer::new(p, view.as_deref(), &p.triples);
     let mut graph = Vec::new();
     for s in w.subjects.clone() {
         let embeddable = matches!(s, NamedOrBlankNode::BlankNode(_)) && w.ref_count(&s) == 1;
@@ -96,7 +96,7 @@ pub fn concept_jsonld(
             triples.push(triple);
         }
     }
-    let view = p.schema.view()?;
+    let view = p.view()?;
     let mut w = Writer::new(&p, Some(&view), &triples);
     let body = w.node(&node.into(), true);
     Ok(Some(document(w.context(), body)))
@@ -121,7 +121,7 @@ pub fn bundle_jsonld(bundle: &Bundle, opts: &ProjectOptions) -> Result<Value> {
         })
         .cloned()
         .collect();
-    let view = p.schema.view()?;
+    let view = p.view()?;
     let mut w = Writer::new(&p, Some(&view), &triples);
     w.embed_iris = true;
     let body = w.node(&bundle_node, true);

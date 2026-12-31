@@ -156,6 +156,10 @@ pub enum RdfCmd {
         /// Base IRI for concept IRIs.
         #[arg(long)]
         base: Option<String>,
+        /// LinkML schema that maps frontmatter keys to properties: `okf`, `aixf` or a schema file
+        /// path (default: `aixf` when the bundle has a manifest, else `okf`).
+        #[arg(long, value_name = "SCHEMA")]
+        linkml: Option<String>,
     },
 }
 
@@ -181,6 +185,10 @@ pub struct SparqlArgs {
     /// Base IRI for concept IRIs.
     #[arg(long)]
     pub base: Option<String>,
+    /// LinkML schema that maps frontmatter keys to properties: `okf`, `aixf` or a schema file
+    /// path (default: `aixf` when the bundle has a manifest, else `okf`).
+    #[arg(long, value_name = "SCHEMA")]
+    pub linkml: Option<String>,
     /// Also load the bundle's imported ontologies into the store.
     #[arg(long)]
     pub with_ontologies: bool,
@@ -191,12 +199,16 @@ pub struct SparqlArgs {
 pub struct ShaclArgs {
     /// Bundle directory.
     pub bundle: String,
-    /// Shapes in Turtle (default: generated from the OKF/AI-XF LinkML schema).
+    /// Shapes in Turtle (default: generated from the LinkML schema).
     #[arg(long)]
     pub shapes: Option<String>,
     /// Base IRI for concept IRIs.
     #[arg(long)]
     pub base: Option<String>,
+    /// LinkML schema that maps frontmatter keys to properties: `okf`, `aixf` or a schema file
+    /// path (default: `aixf` when the bundle has a manifest, else `okf`).
+    #[arg(long, value_name = "SCHEMA")]
+    pub linkml: Option<String>,
     /// Exit 0 even when the data does not conform.
     #[arg(long)]
     pub exit_zero: bool,

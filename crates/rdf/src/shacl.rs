@@ -124,6 +124,12 @@ pub fn default_shapes(schema: SchemaChoice) -> Result<String> {
     Ok(akb_linkml::to_shacl_turtle(&schema.view()?))
 }
 
+/// The SHACL shapes generated from the schema that projected `projection`, so shapes and
+/// data always use the same property IRIs (also with a custom schema).
+pub fn shapes_for(projection: &Projection) -> Result<String> {
+    Ok(akb_linkml::to_shacl_turtle(&*projection.view()?))
+}
+
 fn skolem(n: &NamedOrBlankNode) -> NamedOrBlankNode {
     match n {
         NamedOrBlankNode::BlankNode(b) => {

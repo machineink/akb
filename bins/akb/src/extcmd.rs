@@ -19,14 +19,28 @@ fn rdf_err(e: impl std::fmt::Display) -> OkfError {
     OkfError::validation(e.to_string())
 }
 
-/// Project a bundle to RDF, adding `rdf:type` for ontology-mapped types.
+/// Whether a `--linkml` value names an embedded schema rather than a file.
+fn is_builtin_schema(spec: &str) -> bool {
+    matches!(spec, "okf" | "aixf" | "ai-xf")
+}
+
+/// Project a bundle to RDF, adding `rdf:type` for ontology-mapped types. `linkml` is the
+/// schema that maps frontmatter keys to properties (default: chosen from the bundle).
 pub fn projection(
     b: &Bundle,
     base: Option<String>,
     body: bool,
     now: Instant,
+    linkml: Option<&str>,
 ) -> Result<akb_rdf::project::Projection, OkfError> {
+    use akb_rdf::project::{CustomSchema, SchemaChoice};
     let mut opts = akb_rdf::project::ProjectOptions::at(now);
+    match linkml {
+        None => {}
+        Some("okf") => opts.schema = SchemaChoice::Okf,
+        Some(spec) if is_builtin_schema(spec) => opts.schema = SchemaChoice::Aixf,
+        Some(path) => opts.custom_schema = Some(CustomSchema::new(linkml_view(path)?)),
+    }
     opts.base = base.unwrap_or_default();
     opts.include_body = body;
     let mut p = akb_rdf::project::project_bundle(b, &opts).map_err(rdf_err)?;
@@ -56,10 +70,11 @@ fn shacl_report(
     shapes: Option<&str>,
     base: Option<String>,
     now: Instant,
+    linkml: Option<&str>,
 ) -> Result<akb_rdf::shacl::ShaclReport, OkfError> {
-    let p = projection(b, base, false, now)?;
+    let p = projection(b, base, false, now, linkml)?;
     let shapes = match shapes {
-        None | Some("generated") => akb_rdf::shacl::default_shapes(p.schema).map_err(rdf_err)?,
+        None | Some("generated") => akb_rdf::shacl::shapes_for(&p).map_err(rdf_err)?,
         Some(path) => std::fs::read_to_string(path)
             .map_err(|e| OkfError::io(format!("read shapes {path}: {e}")))?,
     };
@@ -120,7 +135,10 @@ pub fn extra_checks(
         r.extend(akb_aixf::validate::validate(&aixf_bundle(b), opts));
     }
     if let Some(shapes) = &c.shacl {
-        let rep = shacl_report(b, Some(shapes), None, opts.now)?;
+        // A schema file given to --linkml also projects the data and generates the shapes;
+        // the embedded schemas keep the choice made from the bundle.
+        let custom = c.linkml.as_deref().filter(|s| !is_builtin_schema(s));
+        let rep = shacl_report(b, Some(shapes), None, opts.now, custom)?;
         for f in akb_rdf::shacl::to_findings(&rep) {
             r.add(v, &f.concept_id, &f.path, &f.rule, f.message, f.line);
         }
@@ -365,9 +383,10 @@ pub fn rdf(c: RdfCmd, now: Instant) -> CmdResult {
             bundle,
             format,
             base,
+            linkml,
         } => {
             let b = crate::core::load(&bundle)?;
-            let p = projection(&b, base, true, now)?;
+            let p = projection(&b, base, true, now, linkml.as_deref())?;
             match format {
                 RdfFormat::Turtle => {
                     crate::out::text(&akb_rdf::project::to_turtle(&p).map_err(rdf_err)?)
@@ -386,7 +405,7 @@ pub fn sparql(a: SparqlArgs, now: Instant) -> CmdResult {
         None => a.query.clone(),
     };
     let b = crate::core::load(&a.bundle)?;
-    let p = projection(&b, a.base, true, now)?;
+    let p = projection(&b, a.base, true, now, a.linkml.as_deref())?;
     // Declare prefixes of registered ontologies that the query uses but does not declare.
     let mut query = query;
     if let Ok(mgr) = akb_ontology::OntologyManager::open(&b.root) {
@@ -415,7 +434,7 @@ pub fn sparql(a: SparqlArgs, now: Instant) -> CmdResult {
 
 pub fn shacl(a: ShaclArgs, now: Instant) -> CmdResult {
     let b = crate::core::load(&a.bundle)?;
-    let rep = shacl_report(&b, a.shapes.as_deref(), a.base, now)?;
+    let rep = shacl_report(&b, a.shapes.as_deref(), a.base, now, a.linkml.as_deref())?;
     let failed = rep.violations > 0;
     crate::out::json(&serde_json::json!({"command": "shacl", "bundle": b.root, "report": rep}))?;
     Ok(if failed && !a.exit_zero { 1 } else { 0 })

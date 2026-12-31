@@ -328,6 +328,54 @@ fn extensions_rdf_sparql_shacl_ontology() {
     assert!(v["coverage"]["coverage_pct"].as_f64().unwrap() > 0.0);
 }
 
+/// A bundle with one concept that uses `testdata/linkml/service.linkml.yaml`.
+fn service_bundle(dir: &Path, frontmatter: &str) -> String {
+    std::fs::create_dir_all(dir.join("services")).unwrap();
+    std::fs::write(dir.join("index.md"), "---\nokf_version: \"0.3\"\n---\n").unwrap();
+    std::fs::write(
+        dir.join("services/checkout.md"),
+        format!("---\ntype: Service\ntitle: Checkout\n{frontmatter}---\n\nText.\n"),
+    )
+    .unwrap();
+    dir.display().to_string()
+}
+
+#[test]
+fn custom_schema_projects_and_validates() {
+    let d = tempfile::tempdir().unwrap();
+    let schema = testdata("linkml/service.linkml.yaml");
+    let good = service_bundle(&d.path().join("good"), "tier: gold\nreplicas: 3\n");
+    let bad = service_bundle(&d.path().join("bad"), "tier: bronze\n");
+
+    let (_, _, ttl) = akb(&["rdf", "export", &good, "--linkml", &schema]);
+    assert!(ttl.contains("svc:tier \"gold\""), "{ttl}");
+    let (_, _, ttl) = akb(&["rdf", "export", &good]);
+    assert!(ttl.contains("okfx:tier \"gold\""), "{ttl}");
+
+    let q = "SELECT ?s WHERE { ?s svc:tier \"gold\" }";
+    let (code, v, _) = akb(&["sparql", &good, q, "--linkml", &schema]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["results"]["bindings"].as_array().unwrap().len(), 1);
+
+    let shacl = |b: &str| akb(&["shacl", b, "--linkml", &schema]).1["report"]["violations"].clone();
+    assert_eq!((shacl(&good), shacl(&bad)), (0.into(), 1.into()));
+
+    // Generated shapes, given back as a file, accept the same data.
+    let shapes = d.path().join("service.shacl.ttl");
+    let (_, _, ttl) = akb(&["linkml", "schema", &schema, "--format", "shacl"]);
+    std::fs::write(&shapes, ttl).unwrap();
+    let shapes = shapes.display().to_string();
+    for s in [None, Some(shapes.as_str())] {
+        let mut args = vec!["validate", &good, "--linkml", &schema, "--shacl"];
+        args.extend(s);
+        let (code, v, _) = akb(&args);
+        assert_eq!((code, &v["errors"]), (0, &0.into()), "{v}");
+        args[1] = &bad;
+        let (code, v, _) = akb(&args);
+        assert_eq!(code, 1, "{v}");
+    }
+}
+
 #[test]
 fn memory_commands() {
     let d = tempfile::tempdir().unwrap();
