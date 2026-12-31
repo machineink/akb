@@ -74,7 +74,9 @@ fn shacl_report(
 ) -> Result<akb_rdf::shacl::ShaclReport, OkfError> {
     let p = projection(b, base, false, now, linkml)?;
     let shapes = match shapes {
-        None | Some("generated") => akb_rdf::shacl::shapes_for(&p).map_err(rdf_err)?,
+        None | Some("generated") => {
+            akb_rdf::shacl::shapes_with_rels(&p, aixf_bundle(b).declared_rels).map_err(rdf_err)?
+        }
         Some(path) => std::fs::read_to_string(path)
             .map_err(|e| OkfError::io(format!("read shapes {path}: {e}")))?,
     };
@@ -85,7 +87,9 @@ fn shacl_report(
 pub fn aixf_bundle(b: &Bundle) -> akb_aixf::identity::AixfBundle {
     let manifest =
         std::fs::read_to_string(std::path::Path::new(&b.root).join(akb_aixf::MANIFEST_FILE)).ok();
-    akb_aixf::identity::AixfBundle::new(b.clone(), manifest.as_deref())
+    let mut ab = akb_aixf::identity::AixfBundle::new(b.clone(), manifest.as_deref());
+    ab.read_local_rels(&b.root);
+    ab
 }
 
 fn load_aixf(path: &str) -> Result<akb_aixf::identity::AixfBundle, OkfError> {
@@ -128,7 +132,8 @@ pub fn extra_checks(
 ) -> Result<(), OkfError> {
     let v = r.spec_version.unwrap_or_else(|| b.spec_version());
     if let Some(spec) = &c.linkml {
-        let view = linkml_view(spec)?;
+        let mut view = linkml_view(spec)?;
+        view.add_declared_rels(aixf_bundle(b).declared_rels);
         r.extend(akb_linkml::validate_bundle(&view, b, v));
     }
     if c.aixf {
@@ -366,7 +371,8 @@ pub fn linkml(c: LinkmlCmd) -> CmdResult {
                     "okf".into()
                 }
             });
-            let view = linkml_view(&spec)?;
+            let mut view = linkml_view(&spec)?;
+            view.add_declared_rels(aixf_bundle(&b).declared_rels);
             let mut r = akb_linkml::validate_bundle(&view, &b, b.spec_version());
             r.sort();
             let code = if r.is_valid() { 0 } else { 1 };

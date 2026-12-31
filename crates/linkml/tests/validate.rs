@@ -31,6 +31,35 @@ fn revenue_example_is_valid() {
 }
 
 #[test]
+fn declared_rels_extend_only_an_open_vocabulary() {
+    let fm = yaml_map(
+        "type: Service\nid: checkout\ntitle: Checkout\ndescription: d\ntags: [a]\nlinks:\n  - {rel: runs-as, to: x}\n  - {rel: other-rel, to: y}\n",
+    );
+    let rel_warnings = |view: &akb_linkml::SchemaView| -> Vec<String> {
+        validate_okf_frontmatter(view, &fm)
+            .1
+            .into_iter()
+            .map(|i| i.message)
+            .filter(|m| m.contains("RelationshipType"))
+            .collect()
+    };
+    let mut view = aixf_view().expect("aixf");
+    assert_eq!(rel_warnings(&view).len(), 2);
+    view.add_declared_rels(["runs-as"]);
+    let left = rel_warnings(&view);
+    assert_eq!(left.len(), 1, "{left:#?}");
+    assert!(left[0].contains("`other-rel` is not a known"), "{left:#?}");
+
+    // A schema that closes the vocabulary keeps its list, whatever the bundle declares.
+    let mut closed = akb_linkml::view_for(
+        "id: https://example.org/c\nname: c\nenums:\n  RelationshipType:\n    permissible_values:\n      owns: {}\n",
+    )
+    .expect("schema");
+    closed.add_declared_rels(["runs-as"]);
+    assert_eq!(closed.permissible_values("RelationshipType"), ["owns"]);
+}
+
+#[test]
 fn missing_runtime_is_an_error() {
     let view = okf_view().expect("okf");
     let mut fm = yaml_map(REVENUE_FRONTMATTER);

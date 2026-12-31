@@ -377,6 +377,60 @@ fn custom_schema_projects_and_validates() {
 }
 
 #[test]
+fn rels_declared_by_the_bundle_are_not_reported() {
+    let d = tempfile::tempdir().unwrap();
+    let write = |p: &str, text: &str| {
+        let p = d.path().join(p);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    write(
+        "manifest.ai-xf.yaml",
+        "ai-xf: \"0.6\"\nname: shop\nnamespace: shop\nvocabularies:\n  rels: vocab/rels.json\n",
+    );
+    write(
+        "vocab/rels.json",
+        r#"{"values": [{"name": "runs-as", "inverse": "runs"}]}"#,
+    );
+    write("index.md", "---\nokf_version: \"0.3\"\n---\n");
+    write(
+        "account.md",
+        "---\ntype: Account\nid: account\ntitle: Account\nlinks:\n  - {rel: runs, to: checkout}\n---\n\nText.\n",
+    );
+    write(
+        "checkout.md",
+        "---\ntype: Service\nid: checkout\ntitle: Checkout\nlinks:\n  - {rel: runs-as, to: account}\n  - {rel: guarded-by, to: account}\n---\n\nText.\n",
+    );
+    let bundle = d.path().display().to_string();
+    let (_, v, _) = akb(&["validate", &bundle, "--aixf", "--linkml", "aixf", "--shacl"]);
+    let about_rels: Vec<&Value> = v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| {
+            let m = f["message"].as_str().unwrap();
+            m.contains("non-core rel") || m.contains("RelationshipType") || m.contains("#rel")
+        })
+        .collect();
+    // One finding each from AI-XF, LinkML and SHACL, all about the undeclared rel.
+    let mut rules: Vec<&str> = about_rels
+        .iter()
+        .map(|f| f["rule"].as_str().unwrap())
+        .collect();
+    rules.sort_unstable();
+    assert_eq!(
+        rules,
+        [
+            "aixf/links/unknown-rel",
+            "okf/linkml/warning",
+            "okf/shacl/warning"
+        ],
+        "{about_rels:#?}"
+    );
+    assert!(about_rels.iter().all(|f| f["concept_id"] == "checkout"));
+}
+
+#[test]
 fn memory_commands() {
     let d = tempfile::tempdir().unwrap();
     let m = d.path().join("mem").display().to_string();

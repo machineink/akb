@@ -127,7 +127,18 @@ pub fn default_shapes(schema: SchemaChoice) -> Result<String> {
 /// The SHACL shapes generated from the schema that projected `projection`, so shapes and
 /// data always use the same property IRIs (also with a custom schema).
 pub fn shapes_for(projection: &Projection) -> Result<String> {
-    Ok(akb_linkml::to_shacl_turtle(&*projection.view()?))
+    shapes_with_rels(projection, std::iter::empty::<String>())
+}
+
+/// [`shapes_for`] that also knows the `rels` the bundle declares in its own vocabulary
+/// (see [`akb_linkml::SchemaView::add_declared_rels`]).
+pub fn shapes_with_rels(
+    projection: &Projection,
+    rels: impl IntoIterator<Item = impl Into<String>>,
+) -> Result<String> {
+    let mut view = projection.view()?;
+    std::sync::Arc::make_mut(&mut view).add_declared_rels(rels);
+    Ok(akb_linkml::to_shacl_turtle(&view))
 }
 
 fn skolem(n: &NamedOrBlankNode) -> NamedOrBlankNode {
