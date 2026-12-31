@@ -83,8 +83,10 @@ function norm(v: any): any {
     }
     return o;
   }
-  if (typeof v === "string" && (v.includes(root) || v.includes("Retired"))) return "…";
-  return v;
+  if (typeof v !== "string") return v;
+  if (v.includes(root) || v.includes("Retired")) return "…";
+  // Error messages quote the etag, which hashes the write timestamp.
+  return v.replaceAll(/sha256:[0-9a-f]{64}/g, "sha256:…");
 }
 
 async function script(transport: "socket" | "cli") {
