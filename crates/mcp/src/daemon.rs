@@ -99,6 +99,11 @@ impl State {
     fn poll_changes(&self, except: Option<u64>) {
         let paths: Vec<PathBuf> = self.watched.lock().unwrap().keys().cloned().collect();
         for p in paths {
+            // A directory without `index.md` is a layer still being created. Leave its recorded
+            // fingerprint alone, so the poll after it is complete announces it.
+            if p.is_dir() && !p.join("index.md").exists() {
+                continue;
+            }
             let fp = akb_memory::cache::fingerprint(&p);
             let g = akb_okf::fs::generation(&p);
             let changed = {
@@ -492,4 +497,43 @@ fn status(st: &State) -> Value {
         "cache": {"hits": hits, "misses": misses},
         "draining": st.draining.load(Ordering::SeqCst),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_layer_is_announced_once_complete_and_under_its_namespace() {
+        let d = tempfile::tempdir().unwrap();
+        let layer = d.path().join("user");
+        let st = State::default();
+        let (tx, mut rx) = unbounded_channel();
+        st.conns
+            .lock()
+            .unwrap()
+            .insert(1, Conn { tx, session: None });
+        st.watch([layer.clone()]);
+
+        // Half created: nothing to announce yet.
+        std::fs::create_dir_all(layer.join("memories")).unwrap();
+        st.poll_changes(None);
+        std::fs::write(
+            layer.join("manifest.ai-xf.yaml"),
+            "ai-xf: \"0.6\"\nname: user-jb\nnamespace: user-jb\n",
+        )
+        .unwrap();
+        st.poll_changes(None);
+        assert!(rx.try_recv().is_err());
+
+        std::fs::write(layer.join("index.md"), "# Memory\n").unwrap();
+        st.poll_changes(None);
+        let n: Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(n["params"]["namespace"], "user-jb");
+
+        // A removed layer is still announced.
+        std::fs::remove_dir_all(&layer).unwrap();
+        st.poll_changes(None);
+        assert!(rx.try_recv().is_ok());
+    }
 }

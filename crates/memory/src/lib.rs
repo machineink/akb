@@ -423,19 +423,21 @@ impl MemoryStore {
             }
             Ok(())
         };
-        put(
-            "index.md",
-            format!(
-                "---\nokf_version: \"0.3\"\ntitle: {}\ndescription: Agent memory. Claims, decisions and observations with provenance, trust and lifecycle.\n---\n\n# Directories\n\n* [{MEMORY_DIR}/]({MEMORY_DIR}/) - memories\n",
-                serde_json::to_string(&format!("Memory ({ns})")).unwrap_or_default()
-            ),
-        )?;
+        // The manifest goes first: `index.md` marks the bundle as existing, and a reader that sees
+        // it without the manifest would take the directory name for the namespace.
         put(
             "manifest.ai-xf.yaml",
             format!(
                 "ai-xf: \"0.6\"\nname: {ns}\nnamespace: {ns}\ndescription: Agent memory.\nproducer: akb-memory/{}\ngenerated: \"{}\"\nconformance: 2\nx-akb-memory:\n  protocol: {PROTOCOL}\n",
                 env!("CARGO_PKG_VERSION"),
                 now.to_rfc3339()
+            ),
+        )?;
+        put(
+            "index.md",
+            format!(
+                "---\nokf_version: \"0.3\"\ntitle: {}\ndescription: Agent memory. Claims, decisions and observations with provenance, trust and lifecycle.\n---\n\n# Directories\n\n* [{MEMORY_DIR}/]({MEMORY_DIR}/) - memories\n",
+                serde_json::to_string(&format!("Memory ({ns})")).unwrap_or_default()
             ),
         )?;
         put(
