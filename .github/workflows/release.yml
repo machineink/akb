@@ -1,12 +1,16 @@
 name: release
 # Builds akb and akb-server for six targets, packages them (release archives, NuGet packages, the
-# Homebrew formula, the WASM npm tarball), tests every package on native runners, and writes
-# SHA256SUMS and release notes. See packaging/README.md.
+# Homebrew formula, the WASM npm tarball, the pi-akb-memory pi package, container images), tests
+# every package on native runners, and writes SHA256SUMS and release notes. See
+# packaging/README.md.
 #
 # - Tag pushes (v<version>, matching the Cargo.toml workspace version) also create the GitHub
 #   Release and then publish: nuget.org when the NUGET_API_KEY secret is set, the Homebrew tap
 #   (machineink/homebrew-tap) when HOMEBREW_TAP_TOKEN is set. Without a secret that step is a
-#   notice and succeeds.
+#   notice and succeeds. npm (@machineink/akb-wasm and @machineink/pi-akb-memory, which
+#   pi.dev/packages lists) uses trusted publishing (OIDC, `npm` environment), no secret. GitHub Packages (the npm packages on
+#   npm.pkg.github.com and the ghcr.io/machineink/akb and akb-server images) use the workflow
+#   token and always publish.
 # - Manual runs (workflow_dispatch) are dry runs: everything is built and tested and uploaded as
 #   workflow artifacts; nothing is released or published.
 on:
@@ -239,6 +243,103 @@ jobs:
           path: dist/akb-wasm-${{ env.VERSION }}.tgz
           if-no-files-found: error
 
+  pi-package:
+    needs: [meta, build]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    defaults:
+      run:
+        working-directory: extensions/pi-akb-memory
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: archive-x86_64-unknown-linux-musl
+          path: ${{ runner.temp }}/akb
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Version, type check and tests against the release binary
+        run: |
+          tar -xzf "$RUNNER_TEMP/akb/akb-$VERSION-x86_64-unknown-linux-musl.tar.gz" -C "$RUNNER_TEMP/akb"
+          export PI_AKB_TEST_BIN="$RUNNER_TEMP/akb/akb-$VERSION-x86_64-unknown-linux-musl/akb"
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+      - name: npm pack (@machineink/pi-akb-memory)
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          tgz=$(npm pack --silent --pack-destination "$GITHUB_WORKSPACE/dist")
+          mv "$GITHUB_WORKSPACE/dist/$tgz" "$GITHUB_WORKSPACE/dist/pi-akb-memory-$VERSION.tgz"
+          tar -tzf "$GITHUB_WORKSPACE/dist/pi-akb-memory-$VERSION.tgz" | sort
+          tar -tzf "$GITHUB_WORKSPACE/dist/pi-akb-memory-$VERSION.tgz" | grep -qx package/LICENSE
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pi-package
+          path: dist/pi-akb-memory-${{ env.VERSION }}.tgz
+          if-no-files-found: error
+
+  images:
+    needs: [meta, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      PUBLISH: ${{ needs.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: archive-*-linux-musl
+          path: dist
+          merge-multiple: true
+      - name: Image context from the static musl binaries
+        run: |
+          for pair in amd64:x86_64 arm64:aarch64; do
+            arch=${pair%%:*} t=${pair#*:}-unknown-linux-musl
+            mkdir -p ctx/bin/$arch
+            tar -xzf "dist/akb-$VERSION-$t.tar.gz" -C "$RUNNER_TEMP"
+            cp "$RUNNER_TEMP/akb-$VERSION-$t/akb" "$RUNNER_TEMP/akb-$VERSION-$t/akb-server" ctx/bin/$arch/
+          done
+          find ctx -type f | sort
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - name: Build and test linux/amd64
+        run: |
+          for t in akb akb-server; do
+            docker buildx build --platform linux/amd64 --load --target "$t" -t "$t:ci" -f packaging/docker/Dockerfile ctx
+          done
+          docker run --rm akb:ci version | grep -q "\"version\": \"$VERSION\""
+          docker run --rm -v "$PWD/knowledge:/work:ro" akb:ci validate . --now 2026-12-30T00:00:00Z > /dev/null
+          docker run --rm akb-server:ci --help > /dev/null
+      - uses: docker/login-action@v4
+        if: env.PUBLISH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Push ghcr.io/${{ github.repository_owner }}/akb and akb-server (linux/amd64, linux/arm64)
+        if: env.PUBLISH == 'true'
+        run: |
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          created=$(git log -1 --format=%cI)
+          for t in akb akb-server; do
+            tags=(-t "ghcr.io/$owner/$t:$VERSION")
+            case "$VERSION" in *-*) ;; *) tags+=(-t "ghcr.io/$owner/$t:latest") ;; esac
+            docker buildx build --platform linux/amd64,linux/arm64 --push --target "$t" "${tags[@]}" \
+              --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+              --label org.opencontainers.image.version="$VERSION" \
+              --label org.opencontainers.image.revision="$GITHUB_SHA" \
+              --label org.opencontainers.image.created="$created" \
+              --label org.opencontainers.image.licenses=Apache-2.0 \
+              --label org.opencontainers.image.title="$t" \
+              -f packaging/docker/Dockerfile ctx
+          done
+
   nuget-pack:
     needs: [meta, build]
     runs-on: ubuntu-24.04
@@ -356,7 +457,7 @@ jobs:
           brew uninstall --formula akb
 
   assemble:
-    needs: [meta, build, wasm, nuget-pack]
+    needs: [meta, build, wasm, nuget-pack, pi-package]
     runs-on: ubuntu-24.04
     env:
       VERSION: ${{ needs.meta.outputs.version }}
@@ -378,12 +479,16 @@ jobs:
         with:
           name: nupkg
           path: assets
+      - uses: actions/download-artifact@v8
+        with:
+          name: pi-package
+          path: assets
       - name: SHA256SUMS
         working-directory: assets
         run: |
-          # 6 archives, the WASM tarball and 8 NuGet packages.
+          # 6 archives, the WASM tarball, the pi package and 8 NuGet packages.
           ls -l
-          test "$(ls | wc -l)" = 15
+          test "$(ls | wc -l)" = 16
           sha256sum -- * | LC_ALL=C sort -k 2 > "$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
           sha256sum -c SHA256SUMS
@@ -407,7 +512,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [meta, build, assemble, nuget-test, homebrew-test]
+    needs: [meta, build, assemble, nuget-test, homebrew-test, images]
     if: needs.meta.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:
@@ -503,3 +608,79 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "akb $VERSION"
           git push origin HEAD:main
+
+  # npm: @machineink/akb-wasm and @machineink/pi-akb-memory (the `pi-package` keyword lists the
+  # latter on pi.dev/packages), by npm trusted publishing: no token. Each package trusts this
+  # workflow file (release.yml) in machineink/akb with the `npm` environment; npm exchanges the
+  # job's GitHub OIDC token for a short-lived publish token and adds provenance automatically.
+  # One-time setup: scripts/npm-trusted-publishing.sh (packaging/README.md).
+  publish-npm:
+    needs: [meta, release]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    environment:
+      name: npm
+      url: https://www.npmjs.com/org/machineink
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: assets
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: npm 11.5.1 or later (trusted publishing)
+        run: |
+          npm install -g npm@^11.15.0
+          npm --version
+      - name: npm publish (OIDC trusted publishing, provenance)
+        run: |
+          tag=latest
+          case "$VERSION" in *-*) tag=next ;; esac
+          for t in "assets/akb-wasm-$VERSION.tgz" "assets/pi-akb-memory-$VERSION.tgz"; do
+            name=$(tar -xzOf "$t" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).name')
+            if npm view "$name@$VERSION" version > /dev/null 2>&1; then echo "::notice::$name@$VERSION is already published"; continue; fi
+            npm publish "$t" --access public --provenance --tag "$tag"
+            echo "::notice title=npm::published $name@$VERSION (dist-tag $tag)"
+          done
+
+  # GitHub Packages (npm.pkg.github.com) with the workflow token: always publishes on a release.
+  publish-github-packages:
+    needs: [meta, release]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: assets
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+          scope: "@${{ github.repository_owner }}"
+      - name: npm publish to npm.pkg.github.com
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: |
+          tag=latest
+          case "$VERSION" in *-*) tag=next ;; esac
+          for t in "assets/akb-wasm-$VERSION.tgz" "assets/pi-akb-memory-$VERSION.tgz"; do
+            npm publish "$t" --registry https://npm.pkg.github.com --tag "$tag" || {
+              name=$(tar -xzOf "$t" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).name')
+              npm view "$name@$VERSION" version --registry https://npm.pkg.github.com > /dev/null 2>&1 \
+                && echo "::notice::$name@$VERSION is already on GitHub Packages" || exit 1
+            }
+          done

@@ -87,7 +87,8 @@ pub struct CheckArgs {
     /// Also validate frontmatter against a LinkML schema (`akb`, `aixf`, or a schema file path).
     #[arg(long, value_name = "SCHEMA")]
     pub linkml: Option<String>,
-    /// Also run SHACL shapes (generated from the LinkML schema, or a Turtle file) via Grafeo.
+    /// Also run SHACL shapes (generated from the LinkML schema, or a Turtle file) via Grafeo. With
+    /// a schema file in --linkml, that schema projects the data and generates the shapes.
     #[arg(long, value_name = "SHAPES", num_args = 0..=1, default_missing_value = "generated")]
     pub shacl: Option<String>,
 }
@@ -298,8 +299,7 @@ pub enum Command {
     #[command(subcommand)]
     Ontology(crate::ext::OntologyCmd),
     /// Agent memory backed by an OKF/AI-XF bundle: remember, recall, verify, link, contradict, forget.
-    #[command(subcommand)]
-    Memory(crate::ext::MemoryCmd),
+    Memory(crate::ext::MemoryArgs),
     /// Run the MCP server on stdio.
     Mcp(crate::ext::McpArgs),
     /// Push a bundle to an OCI registry as an AI-XF artifact (deterministic layer, Appendix C).

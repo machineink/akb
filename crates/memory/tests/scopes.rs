@@ -1,0 +1,470 @@
+//! Scoped memory layers (ADR 0001 §1–5).
+
+use std::path::Path;
+
+use akb_memory::federation::{LayerConfig, MemoryConfig, MemoryFederation, Scope};
+use akb_memory::{APPLIES_TO, LinkSpec, MemoryStore, Remember, Update};
+use akb_okf::envelope::Kind;
+use akb_okf::{Instant, validate};
+
+fn t() -> Instant {
+    Instant::parse_okf("2026-07-01T10:00:00Z").unwrap().0
+}
+
+fn layer(scope: Scope, p: &Path) -> LayerConfig {
+    LayerConfig {
+        scope,
+        path: p.display().to_string(),
+        namespace: None,
+        writable: None,
+    }
+}
+
+fn config(root: &Path, session: Option<&str>) -> MemoryConfig {
+    MemoryConfig {
+        agent: Some("pi".into()),
+        session: session.map(str::to_string),
+        user: Some("jb".into()),
+        layers: vec![
+            layer(Scope::Session, &root.join("sessions/{session}")),
+            layer(Scope::Agent, &root.join("agents/{agent}")),
+            layer(Scope::User, &root.join("user")),
+            layer(Scope::Global, &root.join("global")),
+        ],
+        ..Default::default()
+    }
+}
+
+fn fed(root: &Path, session: Option<&str>) -> MemoryFederation {
+    MemoryFederation::open(config(root, session), "pi/agent", root).unwrap()
+}
+
+fn rem(title: &str, content: &str) -> Remember {
+    Remember {
+        title: title.into(),
+        content: content.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn layers_namespaces_and_default_scope() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("S1"));
+    let ns: Vec<(Scope, &str)> = f
+        .layers
+        .iter()
+        .map(|l| (l.scope, l.namespace.as_str()))
+        .collect();
+    assert_eq!(
+        ns,
+        vec![
+            (Scope::Session, "session-s1"),
+            (Scope::Agent, "agent-pi"),
+            (Scope::User, "user-jb"),
+            (Scope::Global, "global"),
+        ]
+    );
+    assert_eq!(f.default_scope().unwrap(), Scope::Session);
+    assert_eq!(fed(d.path(), None).default_scope().unwrap(), Scope::Agent);
+
+    // Writes create the layer with its namespace.
+    let (r, _) = f.remember(&rem("A claim", "x"), None, t()).unwrap();
+    assert_eq!(r.scope, Scope::Session);
+    assert_eq!(r.record.reference, "session-s1/a-claim");
+    assert_eq!(
+        MemoryStore::open(d.path().join("sessions/s1"), "x")
+            .unwrap()
+            .namespace(),
+        "session-s1"
+    );
+
+    // Duplicate namespaces are refused.
+    let mut c = config(d.path(), Some("s1"));
+    c.layers[2].namespace = Some("agent-pi".into());
+    let e = MemoryFederation::open(c, "a", d.path()).unwrap_err();
+    assert!(e.message.contains("share namespace"), "{}", e.message);
+}
+
+#[test]
+fn recall_merges_by_precedence_and_routes_writes() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    for scope in [Scope::User, Scope::Session, Scope::Agent] {
+        f.remember(&rem("Deploys use canaries", "Same text."), Some(scope), t())
+            .unwrap();
+    }
+    let hits = f
+        .recall("canaries", 10, None, false, None, None, false, t())
+        .unwrap();
+    let order: Vec<(Scope, String)> = hits
+        .iter()
+        .map(|h| (h.scope, h.hit.reference.clone()))
+        .collect();
+    assert_eq!(
+        order,
+        vec![
+            (Scope::Session, "session-s1/deploys-use-canaries".into()),
+            (Scope::Agent, "agent-pi/deploys-use-canaries".into()),
+            (Scope::User, "user-jb/deploys-use-canaries".into()),
+        ]
+    );
+    // Scope filter.
+    let only = f
+        .recall(
+            "canaries",
+            10,
+            None,
+            false,
+            Some(&[Scope::User]),
+            None,
+            false,
+            t(),
+        )
+        .unwrap();
+    assert_eq!(only.len(), 1);
+
+    // Unqualified ref in several layers is ambiguous; qualified routes.
+    let e = f.get("deploys-use-canaries").unwrap_err();
+    assert_eq!(e.kind, Kind::Usage);
+    assert!(
+        e.message.contains("user-jb/deploys-use-canaries"),
+        "{}",
+        e.message
+    );
+    let u = f
+        .update(
+            "user-jb/deploys-use-canaries",
+            &Update {
+                append: Some("User note.".into()),
+                ..Default::default()
+            },
+            t(),
+        )
+        .unwrap();
+    assert_eq!(u.scope, Scope::User);
+    assert!(u.record.body.contains("User note."));
+    assert!(
+        !f.get("session-s1/deploys-use-canaries")
+            .unwrap()
+            .record
+            .body
+            .contains("User note.")
+    );
+
+    // Cross-layer link is stored on the source with a qualified target.
+    let (only_user, _) = f
+        .remember(&rem("Prefers small PRs", "y"), Some(Scope::User), t())
+        .unwrap();
+    let l = f
+        .link(
+            "session-s1/deploys-use-canaries",
+            "relates-to",
+            "prefers-small-prs",
+            None,
+            t(),
+        )
+        .unwrap();
+    assert_eq!(l.scope, Scope::Session);
+    assert!(
+        l.record
+            .body
+            .contains("[user-jb/prefers-small-prs](ai-xf://user-jb/prefers-small-prs)"),
+        "{}",
+        l.record.body
+    );
+    assert_eq!(only_user.record.reference, "user-jb/prefers-small-prs");
+    // The session bundle still validates.
+    let b = MemoryStore::open(d.path().join("sessions/s1"), "x")
+        .unwrap()
+        .bundle()
+        .unwrap();
+    let rep = validate::validate(&b, validate::Options::at(t()));
+    assert_eq!(rep.errors, 0, "{:?}", rep.findings);
+}
+
+#[test]
+fn global_rejected_for_agents_and_repo_read_only() {
+    let d = tempfile::tempdir().unwrap();
+    let mut f = fed(d.path(), Some("s1"));
+    f.allow_global_writes = false;
+    let e = f
+        .remember(&rem("Org policy", "x"), Some(Scope::Global), t())
+        .unwrap_err();
+    assert_eq!(e.kind, Kind::Usage);
+    assert!(e.message.contains("global"), "{}", e.message);
+    // A person (CLI) may write global.
+    let mut human = fed(d.path(), Some("s1"));
+    human.allow_global_writes = true;
+    human
+        .remember(&rem("Org policy", "x"), Some(Scope::Global), t())
+        .unwrap();
+    // ...and agents still cannot edit it.
+    let e = f
+        .update(
+            "global/org-policy",
+            &Update {
+                append: Some("x".into()),
+                ..Default::default()
+            },
+            t(),
+        )
+        .unwrap_err();
+    assert!(e.message.contains("global"), "{}", e.message);
+    assert!(
+        f.recall("policy", 5, None, false, None, None, false, t())
+            .unwrap()
+            .len()
+            == 1
+    );
+
+    let mut c = config(d.path(), Some("s1"));
+    c.layers.push(LayerConfig {
+        scope: Scope::Repo,
+        path: d.path().join("repo").display().to_string(),
+        namespace: Some("repo-x".into()),
+        writable: None,
+    });
+    let f = MemoryFederation::open(c, "a", d.path()).unwrap();
+    let e = f
+        .remember(&rem("x", "y"), Some(Scope::Repo), t())
+        .unwrap_err();
+    assert!(e.message.contains("read-only"), "{}", e.message);
+}
+
+#[test]
+fn promote_copies_up_and_tombstones() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    let (r, _) = f
+        .remember(
+            &Remember {
+                title: "Jb prefers squash merges".into(),
+                content: "Seen in review.".into(),
+                sources: vec!["https://example.com/pr/1".into()],
+                tags: vec!["git".into()],
+                ..Default::default()
+            },
+            None,
+            t(),
+        )
+        .unwrap();
+    f.verify(&r.record.reference, "process:check", t()).unwrap();
+    let e = f
+        .promote(&r.record.reference, "session", None, t())
+        .unwrap_err();
+    assert!(e.message.contains("broader"), "{}", e.message);
+    let out = f
+        .promote(&r.record.reference, "user", Some("stable preference"), t())
+        .unwrap();
+    assert_eq!(out["promoted"]["scope"], "user");
+    assert_eq!(out["promoted"]["ref"], "user-jb/jb-prefers-squash-merges");
+    // Trust starts over; sources and tags carry.
+    assert_eq!(out["promoted"]["trust_tier"], "unverified");
+    let body = out["promoted"]["body"].as_str().unwrap();
+    assert!(body.contains("Seen in review. [^s1]"), "{body}");
+    assert_eq!(body.matches("[^s1]:").count(), 1, "{body}");
+    assert!(
+        body.contains("derived-from: [session-s1/jb-prefers-squash-merges]"),
+        "{body}"
+    );
+    assert_eq!(out["retired"]["status"], "deprecated");
+    let links = out["retired"]["frontmatter"]["links"].as_array().unwrap();
+    assert!(
+        links
+            .iter()
+            .any(|l| l["rel"] == "superseded-by" && l["to"] == "user-jb/jb-prefers-squash-merges")
+    );
+    // Default recall shows only the promoted copy.
+    let hits = f
+        .recall("squash", 10, None, false, None, None, false, t())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].scope, Scope::User);
+}
+
+#[test]
+fn narrower_layer_supersedes_broader() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    f.remember(
+        &rem("Tabs are two spaces", "global default"),
+        Some(Scope::User),
+        t(),
+    )
+    .unwrap();
+    f.remember(
+        &Remember {
+            title: "Tabs are four spaces here".into(),
+            content: "override".into(),
+            links: vec![LinkSpec {
+                rel: "supersedes".into(),
+                to: "user-jb/tabs-are-two-spaces".into(),
+                note: None,
+            }],
+            ..Default::default()
+        },
+        Some(Scope::Agent),
+        t(),
+    )
+    .unwrap();
+    let hits = f
+        .recall("tabs spaces", 10, None, false, None, None, false, t())
+        .unwrap();
+    let refs: Vec<&str> = hits.iter().map(|h| h.hit.reference.as_str()).collect();
+    assert_eq!(refs, vec!["agent-pi/tabs-are-four-spaces-here"]);
+    let ctx = f.context(None, 6000, None, t()).unwrap();
+    assert!(ctx.contains("## agent (`agent-pi`)"), "{ctx}");
+    assert!(!ctx.contains("**Tabs are two spaces**"), "{ctx}");
+}
+
+#[test]
+fn applies_to_filters_reads() {
+    let d = tempfile::tempdir().unwrap();
+    let mut f = fed(d.path(), Some("s1"));
+    f.applies_to = vec!["project:github.com/o/a".into()];
+    for (title, at) in [
+        ("Repo a uses nextest", vec!["project:github.com/o/a"]),
+        ("Repo b uses jest", vec!["project:github.com/o/b"]),
+        ("Always run the tests", vec![]),
+    ] {
+        f.remember(
+            &Remember {
+                title: title.into(),
+                content: "uses tests".into(),
+                applies_to: at.iter().map(|s| s.to_string()).collect(),
+                ..Default::default()
+            },
+            Some(Scope::User),
+            t(),
+        )
+        .unwrap();
+    }
+    let titles = |f: &MemoryFederation, at: Option<&[String]>| -> Vec<String> {
+        let mut v: Vec<String> = f
+            .recall("tests uses", 10, None, false, None, at, false, t())
+            .unwrap()
+            .into_iter()
+            .map(|h| h.hit.title)
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(
+        titles(&f, None),
+        vec!["Always run the tests", "Repo a uses nextest"]
+    );
+    assert_eq!(titles(&f, Some(&["*".into()])).len(), 3);
+    let rec = f.get("user-jb/repo-a-uses-nextest").unwrap();
+    assert!(rec.record.frontmatter.contains_key(APPLIES_TO));
+}
+
+#[test]
+fn end_session_archives_without_deleting() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    let (a, _) = f.remember(&rem("Scratch fact", "x"), None, t()).unwrap();
+    f.remember(&rem("Other fact", "y"), None, t()).unwrap();
+    f.verify(&a.record.reference, "process:check", t()).unwrap();
+    let out = f.end_session(t()).unwrap();
+    let dest = std::path::PathBuf::from(out["archived"].as_str().unwrap());
+    assert!(dest.starts_with(d.path().join("sessions/archive/2026-07")));
+    assert!(!d.path().join("sessions/s1").exists());
+    assert_eq!(std::fs::read_dir(dest.join("memories")).unwrap().count(), 2);
+    assert_eq!(out["candidates"][0]["ref"], "session-s1/scratch-fact");
+    let log = std::fs::read_to_string(dest.join("log.md")).unwrap();
+    assert!(log.contains("Session archived"), "{log}");
+    // Not visible by default, searchable with archived, read-only.
+    assert!(
+        f.recall("fact", 10, None, false, None, None, false, t())
+            .unwrap()
+            .is_empty()
+    );
+    let hits = f
+        .recall("fact", 10, None, false, None, None, true, t())
+        .unwrap();
+    assert_eq!(hits.len(), 2);
+    let f2 = fed(d.path(), Some("s2"));
+    let e = f2
+        .update(
+            "session-s1/scratch-fact",
+            &Update {
+                append: Some("x".into()),
+                ..Default::default()
+            },
+            t(),
+        )
+        .unwrap_err();
+    assert!(e.message.contains("archived"), "{}", e.message);
+}
+
+#[test]
+fn parent_session_is_readable_and_promotable() {
+    let d = tempfile::tempdir().unwrap();
+    let parent = fed(d.path(), Some("p1"));
+    parent
+        .remember(&rem("Parent knows X", "x"), None, t())
+        .unwrap();
+    let mut c = config(d.path(), Some("c1"));
+    c.parent_session = Some("p1".into());
+    let child = MemoryFederation::open(c, "pi/sub", d.path()).unwrap();
+    let hits = child
+        .recall("knows", 5, None, false, None, None, false, t())
+        .unwrap();
+    assert_eq!(hits[0].hit.reference, "session-p1/parent-knows-x");
+    let (r, _) = child
+        .remember(&rem("Child found Y", "y"), None, t())
+        .unwrap();
+    assert_eq!(r.record.reference, "session-c1/child-found-y");
+    let out = child
+        .promote(&r.record.reference, "parent", None, t())
+        .unwrap();
+    assert_eq!(out["promoted"]["ref"], "session-p1/child-found-y");
+}
+
+#[test]
+fn config_yaml_merges() {
+    let mut c = MemoryConfig::defaults();
+    c.merge(
+        MemoryConfig::parse(
+            "agent: pi\ndefault_scope: agent\nlayers:\n  - scope: user\n    path: /tmp/u\n    namespace: user-x\ncontext_budget: {session: 50}\napplies_to: [lang:rust]\n",
+        )
+        .unwrap(),
+    );
+    assert_eq!(c.agent.as_deref(), Some("pi"));
+    assert_eq!(c.default_scope, Some(Scope::Agent));
+    assert_eq!(
+        c.layers.iter().filter(|l| l.scope == Scope::User).count(),
+        1
+    );
+    let u = c.layers.iter().find(|l| l.scope == Scope::User).unwrap();
+    assert_eq!(
+        (u.path.as_str(), u.namespace.as_deref()),
+        ("/tmp/u", Some("user-x"))
+    );
+    assert_eq!(c.context_budget.get(&Scope::Session), Some(&50));
+    assert_eq!(c.applies_to, vec!["lang:rust"]);
+    assert!(MemoryConfig::parse("layers: 3").is_err());
+}
+
+#[test]
+fn project_detection() {
+    use akb_memory::federation::{detect_project, normalize_remote};
+    assert_eq!(normalize_remote("git@github.com:O/R.git"), "github.com/o/r");
+    assert_eq!(
+        normalize_remote("https://user@github.com/o/r/"),
+        "github.com/o/r"
+    );
+    let d = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(d.path().join(".git")).unwrap();
+    std::fs::write(
+        d.path().join(".git/config"),
+        "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:machineink/akb.git\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(d.path().join("sub/dir")).unwrap();
+    assert_eq!(
+        detect_project(&d.path().join("sub/dir")).as_deref(),
+        Some("project:github.com/machineink/akb")
+    );
+}

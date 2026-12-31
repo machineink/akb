@@ -29,7 +29,7 @@ bundle:type\/Dataset a owl:Class ;
 	rdfs:subClassOf dcat:Dataset .
 bundle:type\/Design\%20Decision a owl:Class ;
 	rdfs:label "Design Decision" ;
-	rdfs:comment "OKF type `Design Decision` (7 concepts)" ;
+	rdfs:comment "OKF type `Design Decision` (8 concepts)" ;
 	rdfs:isDefinedBy bundle:ontology ;
 	rdfs:subClassOf schema:Claim .
 bundle:type\/Organization a owl:Class ;

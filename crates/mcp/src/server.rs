@@ -16,6 +16,9 @@ use crate::tools::Toolbox;
 #[derive(Clone)]
 pub struct OkfServer {
     toolbox: Arc<Toolbox>,
+    /// Resource URIs the client subscribed to (`akb-memory://<namespace>`, or
+    /// `akb-memory://` for every layer).
+    subscriptions: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
 impl OkfServer {
@@ -23,6 +26,7 @@ impl OkfServer {
     pub fn new(toolbox: Toolbox) -> Self {
         Self {
             toolbox: Arc::new(toolbox),
+            subscriptions: Arc::default(),
         }
     }
 
@@ -61,9 +65,15 @@ impl ServerHandler for OkfServer {
             "Open Knowledge Format, AI-XF, LinkML, SPARQL/SHACL, ontology and agent-memory tools"
                 .into(),
         );
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(info)
-            .with_instructions(INSTRUCTIONS)
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .enable_resources_subscribe()
+                .build(),
+        )
+        .with_server_info(info)
+        .with_instructions(INSTRUCTIONS)
     }
 
     async fn list_tools(
@@ -72,6 +82,24 @@ impl ServerHandler for OkfServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         Ok(ListToolsResult::with_all_items(self.tools()))
+    }
+
+    async fn subscribe(
+        &self,
+        request: rmcp::model::SubscribeRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        self.subscriptions.lock().unwrap().insert(request.uri);
+        Ok(())
+    }
+
+    async fn unsubscribe(
+        &self,
+        request: rmcp::model::UnsubscribeRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<(), ErrorData> {
+        self.subscriptions.lock().unwrap().remove(&request.uri);
+        Ok(())
     }
 
     async fn call_tool(
@@ -94,10 +122,43 @@ impl ServerHandler for OkfServer {
 }
 
 /// Serve on stdin/stdout until the client disconnects.
+///
+/// In proxy mode, `memory/changed` notifications from the memory daemon become MCP
+/// `notifications/resources/updated` for `akb-memory://<namespace>`, sent when the client
+/// subscribed to that URI or to `akb-memory://`.
 pub async fn serve_stdio(toolbox: Toolbox) -> anyhow::Result<()> {
-    let service = OkfServer::new(toolbox)
-        .serve(rmcp::transport::stdio())
-        .await?;
+    let notes = toolbox.remote.as_ref().and_then(|r| r.notifications());
+    let server = OkfServer::new(toolbox);
+    let subs = Arc::clone(&server.subscriptions);
+    let service = server.serve(rmcp::transport::stdio()).await?;
+    if let Some(notes) = notes {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
+        std::thread::spawn(move || {
+            for n in notes {
+                if tx.send(n).is_err() {
+                    break;
+                }
+            }
+        });
+        let peer = service.peer().clone();
+        tokio::spawn(async move {
+            while let Some(n) = rx.recv().await {
+                let ns = n["params"]["namespace"].as_str().unwrap_or_default();
+                let uri = format!("akb-memory://{ns}");
+                let wanted = {
+                    let s = subs.lock().unwrap();
+                    s.contains(&uri) || s.contains("akb-memory://")
+                };
+                if wanted {
+                    let _ = peer
+                        .notify_resource_updated(
+                            rmcp::model::ResourceUpdatedNotificationParam::new(uri),
+                        )
+                        .await;
+                }
+            }
+        });
+    }
     service.waiting().await?;
     Ok(())
 }

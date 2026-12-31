@@ -8,4 +8,5 @@ Directory: `decisions/`
 * [LinkML is the single source of the frontmatter model](linkml-single-source.md) - JSON Schema, SHACL shapes, OWL, docs and the RDF projection are all generated from the LinkML schemas.
 * [MCP tool calls cannot record human actors](no-agent-human-verification.md) - By default the MCP server rejects human: actors in tool calls, so an agent cannot mark its own work human-reviewed.
 * [Memories are retired as tombstones, never deleted](memory-never-deletes.md) - akb memory forget marks a memory deprecated with a successor and logs it; no file is ever removed.
+* [Memory is layered by scope and safe for concurrent writers](scoped-memory-and-concurrent-writers.md) - Agent memory is split into global, user, agent and session bundles; every writer follows a per-bundle lock protocol, and an optional per-user daemon serves MCP over a local socket.
 * [Only conformance failures are errors under OKF v0.3](v03-conformance-severities.md) - Under v0.3 akb reports guidance departures as warnings; only unparseable frontmatter and reserved-file structure fail validation.

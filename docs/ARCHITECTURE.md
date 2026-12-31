@@ -103,3 +103,59 @@ A memory is an OKF concept stored in `memories/<id>.md`:
 | `status`, `superseded_by`, `stale_after` | lifecycle; `forget` writes a tombstone and never deletes |
 
 Writes are atomic: the store writes a temp file, then renames it. Edits to existing files are minimal-diff (`okf::edit`). Every move is logged in `log.md` with the AI-XF leading-word vocabulary, newest date first.
+
+### Scoped layers (ADR 0001)
+
+Memory is split across several bundles, one per **holder scope**: `session` (one
+conversation), `agent` (a stable agent identity), `user` (one person) and `global`
+(organization policy, read-only to agents). A repository may also ship a read-only `repo`
+layer in `<repo>/.akb/memory`. `akb_memory::federation::MemoryFederation` resolves the
+layers from `memory.yaml`, the XDG directories and the environment (`AKB_SESSION`, the
+harness variable named by `AKB_SESSION_ENV`, or `PI_SESSION_ID`; and `AKB_AGENT`).
+
+- **Reads** search every layer and merge the results, most specific first. Refs are qualified
+  (`namespace/id`). A `supersedes` edge from a narrower layer hides the broader memory.
+  `x-akb-applies-to` limits a memory to the callers whose applicability overlaps it; the
+  default applicability is the project detected from the git `origin` remote.
+- **Writes** go to exactly one bundle. `remember` takes a `scope` (default `session`), and
+  edits route by namespace. `promote` copies a memory to a broader layer with `derived-from`
+  and tombstones the original. `session end` moves the session bundle to
+  `sessions/archive/<yyyy-mm>/`.
+
+### Concurrent writers
+
+Every writer follows one lock protocol, so correctness never depends on a daemon:
+
+| Mechanism | Where |
+|---|---|
+| `<bundle>/.akb/lock` (`flock` / `LockFileEx`), held for a whole operation; `busy` (exit 6) on timeout | `okf::fs::BundleLock` |
+| `<bundle>/.akb/generation`, bumped after each committed write | `BundleLock::bump` |
+| unique, fsync'd temp files; `create_file` for exclusive, never-partial creation | `okf::fs` |
+| `etag` (AI-XF content hash) on every record; `if_match` → `conflict` (exit 5) | `akb-memory` |
+| `x-akb-memory.protocol` in the manifest; newer protocols are refused, older bundles upgraded | `akb-memory` |
+
+The optional **per-user daemon** (`akb memory serve`, in `akb_mcp::daemon`) listens on a
+same-user Unix socket (named pipe on Windows) in `$XDG_RUNTIME_DIR/akb`. Clients authenticate
+with the peer's uid and a per-start token, and speak newline-delimited JSON-RPC (`hello`, then
+`call`).
+
+- `akb mcp` stays the stdio entry point. It forwards `memory_*` calls to the daemon,
+  starting it if needed under a spawn lock, and falls back to running the same `Toolbox` in
+  its own process.
+- The daemon caches bundles by fingerprint. It polls the layers for changes, including edits
+  made outside it, and pushes `memory/changed`, which MCP clients receive as
+  `notifications/resources/updated` for `akb-memory://<namespace>`.
+- It archives a session after that session's last connection closes and a grace period, and
+  it exits when idle.
+
+```
+ pi ext ─┐ socket                         ┌─► session-<id>/  ┐
+ akb mcp ┼──────────► akb memory serve ───┼─► agent-<name>/  ├ bundles (each with .akb/lock)
+ akb mcp ┘ (JSON-RPC)  cache · watch ·    ├─► user-<name>/   │
+                       sessions · queue   └─► global/        ┘
+ akb memory … (CLI) ── direct, same lock protocol ──────────────┘
+```
+
+The pi extension `extensions/pi-akb-memory` reaches the daemon over the same socket, or runs
+`akb mcp --call` when no daemon is available. It also injects memory and knowledge-bundle hits
+relevant to each prompt.

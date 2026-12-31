@@ -567,6 +567,52 @@ fully conformant registry. \`akb push --digest-algorithm sha256\` covers registr
 
 The AI-XF canonical content hash stays \`sha256:\`, because it is normative in the AI-XF spec."
 
+new decisions/scoped-memory-and-concurrent-writers.md --type "Design Decision" \
+  --title "Memory is layered by scope and safe for concurrent writers" \
+  --description "Agent memory is split into global, user, agent and session bundles; every writer follows a per-bundle lock protocol, and an optional per-user daemon serves MCP over a local socket." \
+  --status stable \
+  --tag decision --tag memory --tag concurrency \
+  --resource "$REPO/blob/main/docs/adr/0001-scoped-memory-and-concurrent-writers.md" \
+  --link relates-to:akb-memory --link relates-to:akb-mcp --link relates-to:akb-okf \
+  --link relates-to:memory-never-deletes --link relates-to:no-agent-human-verification \
+  --link supports:federation \
+  --body "# Decision
+
+Agent memory is split into four holder scopes, each its own bundle with a unique namespace:
+\`global\` (organization policy; humans write through the CLI only), \`user\` (a person's
+preferences), \`agent\` (lessons of a stable agent identity) and \`session\` (scratch notes of one
+session). Project is not a scope: it is \`applies-to\` metadata that filters recall.
+
+- Recall searches every layer, most specific first: session > agent > user > global. A narrower
+  memory can supersede a broader one without editing it.
+- Every write targets one bundle and defaults to \`session\`. Promotion is the only path upward;
+  it copies with a \`derived-from\` link and tombstones the original.
+- An ended session is archived, never deleted, and nothing is auto-promoted.
+
+# Concurrent writers
+
+Long-lived layers are written by every session of every harness, so concurrency has two levels:
+
+1. **A lock protocol every writer follows** (CLI, MCP, daemon). A per-bundle \`.akb/lock\`
+   (flock or LockFileEx) is held for each whole operation, and \`.akb/generation\` is bumped on
+   every commit. Temp files are named per process and fsync'd. New memories are created with
+   \`create_new\`. Records carry an \`etag\` (AI-XF content hash), and edits accept \`if_match\`.
+2. **An optional per-user daemon** (\`akb memory serve\`) on a same-user Unix socket or named
+   pipe. \`akb mcp\` stays the stdio entry point: it forwards calls to the daemon, or uses the
+   files directly when no daemon is running. The daemon adds a per-layer cache, file watching,
+   change notifications and a session registry, and still takes the file lock.
+
+# Why
+
+Scopes differ in owner, lifetime and write permission, which is what a bundle boundary
+controls. Locks keep writes correct without a running service. The daemon makes recall across
+layers fast and lets sessions see shared changes.
+
+# Consequences
+
+- Advisory locks are unreliable on network filesystems, and older akb binaries do not lock.
+- Writable layers synced across machines need a later decision."
+
 # --- playbooks --------------------------------------------------------------
 new playbooks/validate-in-ci.md --type Playbook --title "Validate a bundle in CI" \
   --description "Fail pull requests on OKF errors and upload findings to GitHub code scanning." \
@@ -584,16 +630,24 @@ A pull request changes files under a bundle.
    with `github/codeql-action/upload-sarif`.'
 
 new playbooks/connect-agent-memory.md --type Playbook --title "Connect agent memory to a harness" \
-  --description "Give Claude Code, Codex, Cursor, Gemini CLI or pi a persistent OKF memory over MCP." \
+  --description "Give Claude Code, Codex, Cursor, Gemini CLI or pi a persistent, scoped OKF memory that many sessions can share safely." \
   --tag memory --tag mcp \
   --link references:akb-memory --link references:akb-mcp-server \
+  --link references:scoped-memory-and-concurrent-writers \
   --body '# Steps
 
-1. `akb memory init ./memory --namespace team`
-2. `akb memory install ./memory --harness claude-code` prints the MCP entry, a session-start
-   hook (`akb memory context ./memory --raw`) and agent instructions.
-3. Add the snippets to the files it names; nothing is written for you.
-4. People review memories with `akb memory verify ./memory <id> --by human:<id>`.'
+1. `akb memory install @ --harness claude-code` prints the MCP entry (`akb mcp --scoped` with
+   `AKB_AGENT`), session-start and session-end hooks and agent instructions. Use a bundle
+   path instead of `@` for a single memory bundle.
+2. Add the snippets to the files it names; nothing is written for you. For pi, add the
+   `extensions/pi-akb-memory` package, which also injects memory and knowledge relevant to
+   each prompt.
+3. `akb memory doctor` checks session and agent ids, layers, protocol markers, locks and the
+   daemon.
+4. Agents write to the session layer and promote lasting memories with `memory_promote`.
+   People review memories with `akb memory verify @ <ref> --by human:<id>`.
+5. The optional per-user daemon starts on demand (`akb memory daemon status`). Without it,
+   writes stay safe through the bundle lock.'
 
 new playbooks/map-types-to-ontology.md --type Playbook --title "Map concept types to an ontology" \
   --description "Register vocabularies, map every concept type to a class and check coverage." \

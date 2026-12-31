@@ -19,14 +19,28 @@ fn rdf_err(e: impl std::fmt::Display) -> OkfError {
     OkfError::validation(e.to_string())
 }
 
-/// Project a bundle to RDF, adding `rdf:type` for ontology-mapped types.
+/// Whether a `--linkml` value names an embedded schema rather than a file.
+fn is_builtin_schema(spec: &str) -> bool {
+    matches!(spec, "okf" | "aixf" | "ai-xf")
+}
+
+/// Project a bundle to RDF, adding `rdf:type` for ontology-mapped types. `linkml` is the
+/// schema that maps frontmatter keys to properties (default: chosen from the bundle).
 pub fn projection(
     b: &Bundle,
     base: Option<String>,
     body: bool,
     now: Instant,
+    linkml: Option<&str>,
 ) -> Result<akb_rdf::project::Projection, OkfError> {
+    use akb_rdf::project::{CustomSchema, SchemaChoice};
     let mut opts = akb_rdf::project::ProjectOptions::at(now);
+    match linkml {
+        None => {}
+        Some("okf") => opts.schema = SchemaChoice::Okf,
+        Some(spec) if is_builtin_schema(spec) => opts.schema = SchemaChoice::Aixf,
+        Some(path) => opts.custom_schema = Some(CustomSchema::new(linkml_view(path)?)),
+    }
     opts.base = base.unwrap_or_default();
     opts.include_body = body;
     let mut p = akb_rdf::project::project_bundle(b, &opts).map_err(rdf_err)?;
@@ -56,10 +70,11 @@ fn shacl_report(
     shapes: Option<&str>,
     base: Option<String>,
     now: Instant,
+    linkml: Option<&str>,
 ) -> Result<akb_rdf::shacl::ShaclReport, OkfError> {
-    let p = projection(b, base, false, now)?;
+    let p = projection(b, base, false, now, linkml)?;
     let shapes = match shapes {
-        None | Some("generated") => akb_rdf::shacl::default_shapes(p.schema).map_err(rdf_err)?,
+        None | Some("generated") => akb_rdf::shacl::shapes_for(&p).map_err(rdf_err)?,
         Some(path) => std::fs::read_to_string(path)
             .map_err(|e| OkfError::io(format!("read shapes {path}: {e}")))?,
     };
@@ -120,7 +135,10 @@ pub fn extra_checks(
         r.extend(akb_aixf::validate::validate(&aixf_bundle(b), opts));
     }
     if let Some(shapes) = &c.shacl {
-        let rep = shacl_report(b, Some(shapes), None, opts.now)?;
+        // A schema file given to --linkml also projects the data and generates the shapes;
+        // the embedded schemas keep the choice made from the bundle.
+        let custom = c.linkml.as_deref().filter(|s| !is_builtin_schema(s));
+        let rep = shacl_report(b, Some(shapes), None, opts.now, custom)?;
         for f in akb_rdf::shacl::to_findings(&rep) {
             r.add(v, &f.concept_id, &f.path, &f.rule, f.message, f.line);
         }
@@ -365,9 +383,10 @@ pub fn rdf(c: RdfCmd, now: Instant) -> CmdResult {
             bundle,
             format,
             base,
+            linkml,
         } => {
             let b = crate::core::load(&bundle)?;
-            let p = projection(&b, base, true, now)?;
+            let p = projection(&b, base, true, now, linkml.as_deref())?;
             match format {
                 RdfFormat::Turtle => {
                     crate::out::text(&akb_rdf::project::to_turtle(&p).map_err(rdf_err)?)
@@ -386,7 +405,7 @@ pub fn sparql(a: SparqlArgs, now: Instant) -> CmdResult {
         None => a.query.clone(),
     };
     let b = crate::core::load(&a.bundle)?;
-    let p = projection(&b, a.base, true, now)?;
+    let p = projection(&b, a.base, true, now, a.linkml.as_deref())?;
     // Declare prefixes of registered ontologies that the query uses but does not declare.
     let mut query = query;
     if let Ok(mgr) = akb_ontology::OntologyManager::open(&b.root) {
@@ -415,7 +434,7 @@ pub fn sparql(a: SparqlArgs, now: Instant) -> CmdResult {
 
 pub fn shacl(a: ShaclArgs, now: Instant) -> CmdResult {
     let b = crate::core::load(&a.bundle)?;
-    let rep = shacl_report(&b, a.shapes.as_deref(), a.base, now)?;
+    let rep = shacl_report(&b, a.shapes.as_deref(), a.base, now, a.linkml.as_deref())?;
     let failed = rep.violations > 0;
     crate::out::json(&serde_json::json!({"command": "shacl", "bundle": b.root, "report": rep}))?;
     Ok(if failed && !a.exit_zero { 1 } else { 0 })
@@ -529,12 +548,91 @@ fn read_content(c: String) -> Result<String, OkfError> {
     }
 }
 
-pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
+/// `@`, `@<scope>`: the scoped layers (and the layer a write goes to); anything else is a path.
+fn at_scope(bundle: &str) -> Result<Option<Option<akb_memory::federation::Scope>>, OkfError> {
+    use akb_memory::federation::Scope;
+    let Some(rest) = bundle.strip_prefix('@') else {
+        return Ok(None);
+    };
+    if rest.is_empty() {
+        return Ok(Some(None));
+    }
+    Scope::parse(rest).map(|s| Some(Some(s))).ok_or_else(|| {
+        OkfError::usage(format!(
+            "unknown scope @{rest}: use @session, @agent, @user or @global"
+        ))
+    })
+}
+
+/// The scoped layers for the CLI. People run the CLI, so it may write the global layer.
+pub fn memory_layers(
+    sa: &ScopeArgs,
+    actor: &str,
+) -> Result<akb_memory::federation::MemoryFederation, OkfError> {
+    let cfg = scope_config(sa)?;
+    let cwd = std::env::current_dir().map_err(|e| OkfError::io(e.to_string()))?;
+    let mut f = akb_memory::federation::MemoryFederation::open(cfg, actor, &cwd)?;
+    f.allow_global_writes = true;
+    Ok(f)
+}
+
+/// Resolve `memory.yaml` + environment, then the flags.
+pub fn scope_config(sa: &ScopeArgs) -> Result<akb_memory::federation::MemoryConfig, OkfError> {
+    use akb_memory::federation::MemoryConfig;
+    let cwd = std::env::current_dir().map_err(|e| OkfError::io(e.to_string()))?;
+    let mut hook_session = None;
+    let mut cwd = cwd;
+    if sa.hook_stdin {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
+            .map_err(|e| OkfError::io(e.to_string()))?;
+        let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        hook_session = v["session_id"]
+            .as_str()
+            .or(v["sessionId"].as_str())
+            .map(str::to_string);
+        if let Some(d) = v["cwd"]
+            .as_str()
+            .filter(|d| std::path::Path::new(d).is_dir())
+        {
+            cwd = std::path::PathBuf::from(d);
+            let _ = std::env::set_current_dir(&cwd);
+        }
+    }
+    let mut cfg =
+        MemoryConfig::resolve(sa.memory_config.as_deref().map(std::path::Path::new), &cwd)?;
+    cfg.merge(MemoryConfig {
+        agent: sa.agent.clone(),
+        session: sa.session.clone().or(hook_session),
+        parent_session: sa.parent_session.clone(),
+        ..Default::default()
+    });
+    Ok(cfg)
+}
+
+fn parse_scopes(v: &[String]) -> Result<Option<Vec<akb_memory::federation::Scope>>, OkfError> {
+    if v.is_empty() {
+        return Ok(None);
+    }
+    v.iter()
+        .map(|x| {
+            akb_memory::federation::Scope::parse(x)
+                .ok_or_else(|| OkfError::usage(format!("unknown scope {x:?}")))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
+pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
     use akb_memory::{LinkSpec, MemoryStore, Remember, Update, harness};
     use serde_json::json;
     let out = crate::out::json;
+    let sa = args.scope;
     let open = |b: &str, actor: &str| MemoryStore::open(b, actor);
-    match c {
+    let fed = |actor: &str, if_match: Option<String>| {
+        memory_layers(&sa, actor).map(|f| f.with_if_match(if_match))
+    };
+    match args.cmd {
         MemoryCmd::Init { bundle, namespace } => {
             let written =
                 MemoryStore::init(std::path::Path::new(&bundle), namespace.as_deref(), now)?;
@@ -552,9 +650,10 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             id,
             confidence,
             stale_after,
+            applies_to,
+            shared,
             actor,
         } => {
-            let store = MemoryStore::open_or_init(&bundle, actor, None, now)?;
             let links = links
                 .iter()
                 .map(|l| {
@@ -563,6 +662,10 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
                     })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            let mut extra = serde_json::Map::new();
+            if shared {
+                extra.insert(akb_memory::SHARED.into(), json!(true));
+            }
             let req = Remember {
                 title,
                 content: read_content(content)?,
@@ -575,7 +678,16 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
                 confidence,
                 stale_after,
                 status: None,
+                applies_to,
+                extra,
             };
+            if let Some(scope) = at_scope(&bundle)? {
+                let (rec, similar) = fed(&actor, None)?.remember(&req, scope, now)?;
+                return out(
+                    &json!({"command": "memory remember", "memory": rec, "similar": similar}),
+                );
+            }
+            let store = MemoryStore::open_or_init(&bundle, actor, None, now)?;
             let (rec, similar) = store.remember(&req, now)?;
             out(&json!({"command": "memory remember", "memory": rec, "similar": similar}))
         }
@@ -585,14 +697,50 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             limit,
             tag,
             all,
+            scopes,
+            applies_to,
+            archived,
         } => {
-            let hits = open(&bundle, "akb/0.1.0")?.recall(&query, limit, tag, all, now)?;
+            let hits = if let Some(None) = at_scope(&bundle)? {
+                let at = (!applies_to.is_empty()).then_some(applies_to);
+                json!(fed("akb/0.1.0", None)?.recall(
+                    &query,
+                    limit,
+                    tag,
+                    all,
+                    parse_scopes(&scopes)?.as_deref(),
+                    at.as_deref(),
+                    archived,
+                    now
+                )?)
+            } else if bundle.starts_with('@') {
+                // `@user` etc.: one layer.
+                let s = at_scope(&bundle)?.flatten().map(|s| vec![s]);
+                json!(fed("akb/0.1.0", None)?.recall(
+                    &query,
+                    limit,
+                    tag,
+                    all,
+                    s.as_deref(),
+                    None,
+                    archived,
+                    now
+                )?)
+            } else {
+                json!(open(&bundle, "akb/0.1.0")?.recall(&query, limit, tag, all, now)?)
+            };
+            let count = hits.as_array().map_or(0, Vec::len);
             out(
-                &json!({"command": "memory recall", "query": query, "results": hits, "count": hits.len()}),
+                &json!({"command": "memory recall", "query": query, "results": hits, "count": count}),
             )
         }
         MemoryCmd::Get { bundle, id } => {
-            out(&json!({"command": "memory get", "memory": open(&bundle, "akb/0.1.0")?.get(&id)?}))
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed("akb/0.1.0", None)?.get(&id)?)
+            } else {
+                json!(open(&bundle, "akb/0.1.0")?.get(&id)?)
+            };
+            out(&json!({"command": "memory get", "memory": m}))
         }
         MemoryCmd::Update {
             bundle,
@@ -602,6 +750,7 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             title,
             tags,
             actor,
+            if_match,
         } => {
             let u = Update {
                 content: content.map(read_content).transpose()?,
@@ -610,13 +759,34 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
                 tags: (!tags.is_empty()).then_some(tags),
                 description: None,
             };
-            out(
-                &json!({"command": "memory update", "memory": open(&bundle, &actor)?.update(&id, &u, now)?}),
-            )
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&actor, if_match)?.update(&id, &u, now)?)
+            } else {
+                json!(
+                    open(&bundle, &actor)?
+                        .with_if_match(if_match)
+                        .update(&id, &u, now)?
+                )
+            };
+            out(&json!({"command": "memory update", "memory": m}))
         }
-        MemoryCmd::Verify { bundle, id, by } => out(
-            &json!({"command": "memory verify", "memory": open(&bundle, &by)?.verify(&id, &by, now)?}),
-        ),
+        MemoryCmd::Verify {
+            bundle,
+            id,
+            by,
+            if_match,
+        } => {
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&by, if_match)?.verify(&id, &by, now)?)
+            } else {
+                json!(
+                    open(&bundle, &by)?
+                        .with_if_match(if_match)
+                        .verify(&id, &by, now)?
+                )
+            };
+            out(&json!({"command": "memory verify", "memory": m}))
+        }
         MemoryCmd::Link {
             bundle,
             from,
@@ -624,27 +794,60 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             to,
             note,
             actor,
-        } => out(
-            &json!({"command": "memory link", "memory": open(&bundle, &actor)?.link(&from, &rel, &to, note.as_deref(), now)?}),
-        ),
+            if_match,
+        } => {
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&actor, if_match)?.link(&from, &rel, &to, note.as_deref(), now)?)
+            } else {
+                json!(open(&bundle, &actor)?.with_if_match(if_match).link(
+                    &from,
+                    &rel,
+                    &to,
+                    note.as_deref(),
+                    now
+                )?)
+            };
+            out(&json!({"command": "memory link", "memory": m}))
+        }
         MemoryCmd::Contradict {
             bundle,
             a,
             b,
             note,
             actor,
-        } => out(
-            &json!({"command": "memory contradict", "memory": open(&bundle, &actor)?.contradict(&a, &b, note.as_deref(), now)?}),
-        ),
+            if_match,
+        } => {
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&actor, if_match)?.contradict(&a, &b, note.as_deref(), now)?)
+            } else {
+                json!(open(&bundle, &actor)?.with_if_match(if_match).contradict(
+                    &a,
+                    &b,
+                    note.as_deref(),
+                    now
+                )?)
+            };
+            out(&json!({"command": "memory contradict", "memory": m}))
+        }
         MemoryCmd::Resolve {
             bundle,
             a,
             b,
             outcome,
             by,
-        } => out(
-            &json!({"command": "memory resolve", "memory": open(&bundle, &by)?.resolve(&a, &b, &outcome, &by, now)?}),
-        ),
+            if_match,
+        } => {
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&by, if_match)?.resolve(&a, &b, &outcome, &by, now)?)
+            } else {
+                json!(
+                    open(&bundle, &by)?
+                        .with_if_match(if_match)
+                        .resolve(&a, &b, &outcome, &by, now)?
+                )
+            };
+            out(&json!({"command": "memory resolve", "memory": m}))
+        }
         MemoryCmd::Forget {
             bundle,
             id,
@@ -652,33 +855,310 @@ pub fn memory(c: MemoryCmd, now: Instant) -> CmdResult {
             successor,
             merged,
             actor,
-        } => out(
-            &json!({"command": "memory forget", "memory": open(&bundle, &actor)?.forget(&id, reason.as_deref(), successor.as_deref(), merged, now)?}),
-        ),
+            if_match,
+        } => {
+            let m = if at_scope(&bundle)?.is_some() {
+                json!(fed(&actor, if_match)?.forget(
+                    &id,
+                    reason.as_deref(),
+                    successor.as_deref(),
+                    merged,
+                    now
+                )?)
+            } else {
+                json!(open(&bundle, &actor)?.with_if_match(if_match).forget(
+                    &id,
+                    reason.as_deref(),
+                    successor.as_deref(),
+                    merged,
+                    now
+                )?)
+            };
+            out(&json!({"command": "memory forget", "memory": m}))
+        }
         MemoryCmd::Context {
             bundle,
             query,
             budget,
             raw,
+            scopes,
         } => {
-            let md = open(&bundle, "akb/0.1.0")?.context(query.as_deref(), budget, now)?;
+            let md = match at_scope(&bundle)? {
+                Some(one) => {
+                    let s = match one {
+                        Some(s) => Some(vec![s]),
+                        None => parse_scopes(&scopes)?,
+                    };
+                    fed("akb/0.1.0", None)?.context(query.as_deref(), budget, s.as_deref(), now)?
+                }
+                None => open(&bundle, "akb/0.1.0")?.context(query.as_deref(), budget, now)?,
+            };
             if raw {
                 crate::out::text(&md)
             } else {
                 out(&json!({"command": "memory context", "markdown": md}))
             }
         }
-        MemoryCmd::Stats { bundle } => out(&open(&bundle, "akb/0.1.0")?.stats(now)?),
+        MemoryCmd::Stats { bundle } => {
+            if at_scope(&bundle)?.is_some() {
+                let f = fed("akb/0.1.0", None)?;
+                let mut layers = vec![];
+                for l in f.layers.iter().filter(|l| l.exists()) {
+                    let mut v = MemoryStore::open(&l.path, "akb/0.1.0")?.stats(now)?;
+                    v["scope"] = json!(l.scope);
+                    layers.push(v);
+                }
+                return out(&json!({"command": "memory stats", "layers": layers}));
+            }
+            out(&open(&bundle, "akb/0.1.0")?.stats(now)?)
+        }
+        MemoryCmd::Promote {
+            bundle,
+            id,
+            to,
+            reason,
+            actor,
+            if_match,
+        } => {
+            if at_scope(&bundle)?.is_none() {
+                return Err(OkfError::usage("promote works on the scoped layers: use @"));
+            }
+            let v = fed(&actor, if_match)?.promote(&id, &to, reason.as_deref(), now)?;
+            out(
+                &json!({"command": "memory promote", "promoted": v["promoted"], "retired": v["retired"]}),
+            )
+        }
+        MemoryCmd::Session {
+            cmd: SessionCmd::End { actor },
+        } => {
+            let mut v = fed(&actor, None)?.end_session(now)?;
+            v["command"] = json!("memory session end");
+            out(&v)
+        }
+        MemoryCmd::Layers => {
+            let mut v = fed("akb/0.1.0", None)?.describe();
+            v["command"] = json!("memory layers");
+            out(&v)
+        }
+        MemoryCmd::Serve {
+            idle_secs,
+            session_grace_secs,
+            keep_sessions,
+            poll_ms,
+        } => {
+            let opts = akb_mcp::daemon::ServeOptions {
+                dir: akb_mcp::remote::runtime_dir(),
+                idle: std::time::Duration::from_secs(idle_secs),
+                session_grace: (!keep_sessions)
+                    .then(|| std::time::Duration::from_secs(session_grace_secs)),
+                poll: std::time::Duration::from_millis(poll_ms.max(10)),
+            };
+            let rt =
+                tokio::runtime::Runtime::new().map_err(|e| OkfError::internal(e.to_string()))?;
+            rt.block_on(akb_mcp::daemon::serve(opts))
+                .map_err(|e| OkfError::io(e.to_string()))?;
+            Ok(0)
+        }
+        MemoryCmd::Daemon { cmd } => {
+            use akb_mcp::remote::{RemoteClient, read_token, runtime_dir};
+            let dir = runtime_dir();
+            if matches!(cmd, DaemonCmd::Start) {
+                let exe = std::env::current_exe().map_err(|e| OkfError::io(e.to_string()))?;
+                akb_mcp::remote::spawn_daemon(&exe, &dir, std::time::Duration::from_secs(5))
+                    .map_err(|e| OkfError::io(format!("start daemon: {e}")))?;
+            }
+            let token = read_token(&dir).unwrap_or_default();
+            let hello = json!({"protocol": akb_mcp::remote::PROTOCOL, "akb_version": env!("CARGO_PKG_VERSION"), "token": token, "config": {}});
+            let c = match RemoteClient::connect_raw(&dir, hello) {
+                Ok(c) => c,
+                Err(e) => {
+                    return out(
+                        &json!({"command": "memory daemon", "running": false, "dir": dir.display().to_string(), "reason": e.to_string()}),
+                    );
+                }
+            };
+            let (name, method) = match cmd {
+                DaemonCmd::Status | DaemonCmd::Start => ("status", "status"),
+                DaemonCmd::Stop => ("stop", "shutdown"),
+            };
+            let mut v = c.request(method, json!({}))?;
+            v["command"] = json!(format!("memory daemon {name}"));
+            v["running"] = json!(true);
+            v["dir"] = json!(dir.display().to_string());
+            v["endpoint"] = json!(akb_mcp::remote::endpoint(&dir).display().to_string());
+            out(&v)
+        }
+        MemoryCmd::Doctor { bundle } => {
+            use akb_memory::doctor;
+            let mut checks = vec![];
+            let mut extra = json!({"command": "memory doctor"});
+            if at_scope(&bundle)?.is_some() {
+                match memory_layers(&sa, "akb-doctor") {
+                    Ok(f) => {
+                        checks.extend(doctor::check_federation(&f));
+                        extra["layers"] = f.describe()["layers"].clone();
+                    }
+                    Err(e) => checks.push(doctor::Check {
+                        name: "layers".into(),
+                        status: doctor::Status::Error,
+                        message: e.message,
+                    }),
+                }
+            } else {
+                checks.extend(doctor::check_bundle(
+                    &bundle,
+                    std::path::Path::new(&bundle),
+                    true,
+                ));
+            }
+            checks.push(daemon_check());
+            let v = doctor::report(&checks, extra);
+            let ok = v["ok"] == true;
+            out(&v)?;
+            Ok(if ok { 0 } else { 1 })
+        }
         MemoryCmd::Install { bundle, harness: h } => {
-            let abs = std::fs::canonicalize(&bundle)
-                .map(|p| p.display().to_string())
-                .unwrap_or(bundle);
-            out(&harness::install(&h, &abs)
+            let abs = if bundle.starts_with('@') {
+                bundle
+            } else {
+                std::fs::canonicalize(&bundle)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or(bundle)
+            };
+            // From an akb checkout, point pi at the package next to the binary.
+            let pi_src = std::env::var("AKB_PI_EXTENSION").ok().or_else(|| {
+                std::env::current_exe().ok().and_then(|e| {
+                    e.ancestors()
+                        .map(|a| a.join(harness::PI_PACKAGE))
+                        .find(|p| p.join("package.json").is_file())
+                        .map(|p| p.display().to_string())
+                })
+            });
+            out(&harness::install_with(&h, &abs, pi_src)
                 .ok_or_else(|| OkfError::usage(format!("unknown harness {h}")))?)
         }
     }
 }
+/// The daemon's state for `akb memory doctor`.
+fn daemon_check() -> akb_memory::doctor::Check {
+    use akb_mcp::remote::{ConnectError, PROTOCOL, RemoteClient, read_token, runtime_dir};
+    use akb_memory::doctor::{Check, Status};
+    let dir = runtime_dir();
+    let mode = std::env::var("AKB_DAEMON").unwrap_or_else(|_| "auto".into());
+    let token = read_token(&dir).unwrap_or_default();
+    let hello = serde_json::json!({"protocol": PROTOCOL, "akb_version": env!("CARGO_PKG_VERSION"), "token": token, "config": {}});
+    let (status, message) = match RemoteClient::connect_raw(&dir, hello) {
+        Ok(c) => (
+            Status::Ok,
+            format!(
+                "running in {} (pid {}, akb {}); mode {mode}",
+                dir.display(),
+                c.info["pid"],
+                c.info["akb_version"].as_str().unwrap_or("?")
+            ),
+        ),
+        Err(ConnectError::Incompatible {
+            protocol,
+            akb_version,
+        }) => (
+            Status::Warn,
+            format!(
+                "running daemon speaks protocol {protocol} (akb {akb_version}); this akb speaks {PROTOCOL}. `akb mcp` replaces an older daemon and uses direct mode with a newer one"
+            ),
+        ),
+        Err(e) if mode == "required" => (Status::Error, format!("{e}; AKB_DAEMON=required")),
+        Err(_) => (
+            Status::Ok,
+            format!(
+                "not running; mode {mode} (`akb mcp` starts it on demand unless off; correctness does not depend on it)"
+            ),
+        ),
+    };
+    Check {
+        name: "daemon".into(),
+        status,
+        message,
+    }
+}
+
+/// Proxy mode: connect to (or start) the memory daemon. `auto` falls back to direct mode,
+/// `required` fails, `off` never tries.
+fn connect_daemon(
+    cfg: &akb_mcp::Config,
+    mode: &str,
+) -> Result<Option<akb_mcp::remote::RemoteClient>, OkfError> {
+    use akb_mcp::remote::{
+        ConnectError, PROTOCOL, RemoteClient, is_running, read_token, runtime_dir, spawn_daemon,
+    };
+    match mode {
+        "off" => return Ok(None),
+        "auto" | "required" => {}
+        m => {
+            return Err(OkfError::usage(format!(
+                "AKB_DAEMON={m}: use auto, required or off"
+            )));
+        }
+    }
+    let dir = runtime_dir();
+    let wait = std::time::Duration::from_secs(5);
+    let exe = std::env::current_exe().map_err(|e| OkfError::io(e.to_string()))?;
+    let mut last = String::new();
+    for attempt in 0..3 {
+        match RemoteClient::connect(&dir, cfg) {
+            Ok(c) => return Ok(Some(c)),
+            Err(ConnectError::Incompatible { protocol, .. })
+                if protocol < PROTOCOL && attempt == 0 =>
+            {
+                // Older daemon: ask it to drain and exit, then start ours.
+                if let Some(token) = read_token(&dir) {
+                    let _ = RemoteClient::connect_raw(
+                        &dir,
+                        serde_json::json!({"shutdown": true, "token": token}),
+                    );
+                }
+                let start = std::time::Instant::now();
+                while is_running(&dir) && start.elapsed() < wait {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                last = format!("daemon protocol {protocol} replaced");
+            }
+            Err(ConnectError::Incompatible {
+                protocol,
+                akb_version,
+            }) => {
+                last = format!("daemon speaks protocol {protocol} (akb {akb_version})");
+                break;
+            }
+            Err(e @ ConnectError::Rejected(_)) => {
+                last = e.to_string();
+                break;
+            }
+            Err(e) => {
+                last = e.to_string();
+                if let Err(e) = spawn_daemon(&exe, &dir, wait) {
+                    last = format!("start daemon: {e}");
+                    break;
+                }
+            }
+        }
+    }
+    if mode == "required" {
+        return Err(OkfError::io(format!("memory daemon: {last}")));
+    }
+    eprintln!("akb mcp: memory daemon unavailable ({last}); using direct mode");
+    Ok(None)
+}
+
 pub fn mcp(a: McpArgs) -> CmdResult {
+    // Scoped layers unless one memory bundle is named (ADR 0001: --memory keeps today's
+    // single-bundle behavior).
+    let scoped =
+        a.memory.is_none() && (a.scoped || a.scope.memory_config.is_some() || a.bundle.is_none());
+    let scopes = if scoped {
+        Some(scope_config(&a.scope)?)
+    } else {
+        None
+    };
     let cfg = akb_mcp::Config {
         bundle: a.bundle.map(Into::into),
         memory: a.memory.map(Into::into),
@@ -688,15 +1168,37 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         unrestricted: a.unrestricted,
         tools: a.tools,
         deny_tools: a.deny_tools,
+        scopes,
+        cwd: std::env::current_dir().ok(),
     };
-    let tb = akb_mcp::Toolbox::new(cfg);
-    let unknown = tb.unknown_tools();
+    let probe = akb_mcp::Toolbox::new(cfg.clone());
+    let unknown = probe.unknown_tools();
     if !unknown.is_empty() {
         return Err(OkfError::usage(format!(
             "--tools/--deny-tools: no such tool: {} (see `akb mcp --list-tools`)",
             unknown.join(", ")
         )));
     }
+    if a.print_config {
+        return crate::out::json(&serde_json::to_value(&cfg).unwrap_or_default());
+    }
+    if let Some(tool) = &a.call {
+        let args: serde_json::Map<String, Value> = serde_json::from_str(&a.args)
+            .map_err(|e| OkfError::usage(format!("--args: expected a JSON object: {e}")))?;
+        let tb = akb_mcp::Toolbox::new(cfg);
+        return crate::out::json(&tb.call_local(tool, &args)?);
+    }
+    let daemon_mode = std::env::var("AKB_DAEMON")
+        .ok()
+        .or_else(|| cfg.scopes.as_ref().and_then(|s| s.daemon.clone()))
+        .unwrap_or_else(|| "auto".into());
+    let remote = if a.list_tools {
+        None
+    } else {
+        connect_daemon(&cfg, &daemon_mode)?
+    };
+    let mut tb = akb_mcp::Toolbox::new(cfg);
+    tb.remote = remote.map(std::sync::Arc::new);
     if a.list_tools {
         let tools: Vec<Value> = tb.list().iter().map(|t| serde_json::json!({"name": t.name, "title": t.title, "description": t.description, "read_only": t.read_only, "input_schema": t.input_schema})).collect();
         return crate::out::json(

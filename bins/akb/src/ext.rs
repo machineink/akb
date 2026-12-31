@@ -156,6 +156,10 @@ pub enum RdfCmd {
         /// Base IRI for concept IRIs.
         #[arg(long)]
         base: Option<String>,
+        /// LinkML schema that maps frontmatter keys to properties: `okf`, `aixf` or a schema file
+        /// path (default: `aixf` when the bundle has a manifest, else `okf`).
+        #[arg(long, value_name = "SCHEMA")]
+        linkml: Option<String>,
     },
 }
 
@@ -181,6 +185,10 @@ pub struct SparqlArgs {
     /// Base IRI for concept IRIs.
     #[arg(long)]
     pub base: Option<String>,
+    /// LinkML schema that maps frontmatter keys to properties: `okf`, `aixf` or a schema file
+    /// path (default: `aixf` when the bundle has a manifest, else `okf`).
+    #[arg(long, value_name = "SCHEMA")]
+    pub linkml: Option<String>,
     /// Also load the bundle's imported ontologies into the store.
     #[arg(long)]
     pub with_ontologies: bool,
@@ -191,12 +199,16 @@ pub struct SparqlArgs {
 pub struct ShaclArgs {
     /// Bundle directory.
     pub bundle: String,
-    /// Shapes in Turtle (default: generated from the OKF/AI-XF LinkML schema).
+    /// Shapes in Turtle (default: generated from the LinkML schema).
     #[arg(long)]
     pub shapes: Option<String>,
     /// Base IRI for concept IRIs.
     #[arg(long)]
     pub base: Option<String>,
+    /// LinkML schema that maps frontmatter keys to properties: `okf`, `aixf` or a schema file
+    /// path (default: `aixf` when the bundle has a manifest, else `okf`).
+    #[arg(long, value_name = "SCHEMA")]
+    pub linkml: Option<String>,
     /// Exit 0 even when the data does not conform.
     #[arg(long)]
     pub exit_zero: bool,
@@ -312,6 +324,39 @@ pub enum OntologyCmd {
     },
 }
 
+/// `akb memory`: one bundle by path, or the scoped layers with `@` (`@` reads every layer;
+/// `@session`, `@agent`, `@user`, `@global` name the layer a write goes to).
+#[derive(Debug, Args)]
+pub struct MemoryArgs {
+    /// Scoped-layer options.
+    #[command(flatten)]
+    pub scope: ScopeArgs,
+    /// Subcommand.
+    #[command(subcommand)]
+    pub cmd: MemoryCmd,
+}
+
+/// Options that locate the scoped memory layers (ADR 0001).
+#[derive(Debug, Clone, Default, Args)]
+pub struct ScopeArgs {
+    /// Memory configuration file (memory.yaml) overlaid on the defaults.
+    #[arg(long, global = true, env = "AKB_MEMORY_CONFIG")]
+    pub memory_config: Option<String>,
+    /// Stable agent name; keys the agent layer.
+    #[arg(long, global = true, env = "AKB_AGENT")]
+    pub agent: Option<String>,
+    /// Session id; keys the session layer.
+    #[arg(long, global = true, env = "AKB_SESSION")]
+    pub session: Option<String>,
+    /// Parent session id (subagents): readable, and a promote target.
+    #[arg(long, global = true, env = "AKB_PARENT_SESSION")]
+    pub parent_session: Option<String>,
+    /// Read a harness hook's JSON payload from stdin: `session_id` (or `sessionId`) sets the
+    /// session and `cwd` the working directory (Claude Code SessionStart/SessionEnd hooks).
+    #[arg(long, global = true)]
+    pub hook_stdin: bool,
+}
+
 /// Memory commands.
 #[derive(Debug, Subcommand)]
 pub enum MemoryCmd {
@@ -357,6 +402,12 @@ pub enum MemoryCmd {
         /// Freshness deadline (RFC 3339 or YYYY-MM-DD).
         #[arg(long)]
         stale_after: Option<String>,
+        /// Where the memory applies (repeatable), e.g. project:github.com/o/r, lang:rust.
+        #[arg(long = "applies-to")]
+        applies_to: Vec<String>,
+        /// Agent scope: readable by agents configured with shared_agents (x-akb-shared).
+        #[arg(long)]
+        shared: bool,
         /// Actor writing the memory.
         #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
@@ -376,6 +427,15 @@ pub enum MemoryCmd {
         /// Include deprecated and tombstoned memories.
         #[arg(long)]
         all: bool,
+        /// `@` only: these layers (repeatable).
+        #[arg(long = "scope")]
+        scopes: Vec<String>,
+        /// `@` only: the caller's applicability (repeatable; default: the detected project; * for all).
+        #[arg(long = "applies-to")]
+        applies_to: Vec<String>,
+        /// `@` only: also search archived sessions.
+        #[arg(long)]
+        archived: bool,
     },
     /// Read one memory.
     Get {
@@ -405,6 +465,9 @@ pub enum MemoryCmd {
         /// Actor.
         #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Record a verification event (use a human:<id> actor for human review).
     Verify {
@@ -415,6 +478,9 @@ pub enum MemoryCmd {
         /// Verifying actor.
         #[arg(long, env = "AKB_ACTOR")]
         by: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Add a typed relationship (with its body mirror link).
     Link {
@@ -432,6 +498,9 @@ pub enum MemoryCmd {
         /// Actor.
         #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Record an open contradiction between two memories.
     Contradict {
@@ -447,6 +516,9 @@ pub enum MemoryCmd {
         /// Actor.
         #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Resolve a contradiction.
     Resolve {
@@ -462,6 +534,9 @@ pub enum MemoryCmd {
         /// Resolving actor.
         #[arg(long, env = "AKB_ACTOR")]
         by: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Retire a memory as a tombstone (never deletes the file).
     Forget {
@@ -481,6 +556,9 @@ pub enum MemoryCmd {
         /// Actor.
         #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
         actor: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
     },
     /// Markdown digest to inject into an agent's context (session start hooks).
     Context {
@@ -495,13 +573,71 @@ pub enum MemoryCmd {
         /// Print raw markdown instead of JSON.
         #[arg(long)]
         raw: bool,
+        /// `@` only: these layers (repeatable).
+        #[arg(long = "scope")]
+        scopes: Vec<String>,
     },
     /// Memory health statistics.
     Stats {
         /// Memory bundle directory.
         bundle: String,
     },
-    /// Print configuration that wires the memory into an agent harness.
+    /// Move a memory to a broader layer (`@` only): copy with derived-from, tombstone the original.
+    Promote {
+        /// `@`.
+        bundle: String,
+        /// Memory ref.
+        id: String,
+        /// Target: agent, user, global or parent.
+        #[arg(long)]
+        to: String,
+        /// Why.
+        #[arg(long)]
+        reason: Option<String>,
+        /// Actor.
+        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
+        actor: String,
+        /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
+        #[arg(long)]
+        if_match: Option<String>,
+    },
+    /// Session lifecycle.
+    Session {
+        /// Subcommand.
+        #[command(subcommand)]
+        cmd: SessionCmd,
+    },
+    /// The resolved scoped layers (scope, namespace, path, writable).
+    Layers,
+    /// Run the per-user memory daemon in the foreground (`akb mcp` starts it on demand).
+    Serve {
+        /// Exit after this many seconds with no connections.
+        #[arg(long, default_value_t = 900)]
+        idle_secs: u64,
+        /// Archive a session this many seconds after its last connection closes.
+        #[arg(long, default_value_t = 600)]
+        session_grace_secs: u64,
+        /// Never archive sessions automatically.
+        #[arg(long)]
+        keep_sessions: bool,
+        /// How often to check layers for changes, in milliseconds.
+        #[arg(long, default_value_t = 1000)]
+        poll_ms: u64,
+    },
+    /// Inspect or stop the memory daemon.
+    Daemon {
+        /// Subcommand.
+        #[command(subcommand)]
+        cmd: DaemonCmd,
+    },
+    /// Check a memory setup (`@` for the scoped layers, or a bundle path): protocol, locks,
+    /// git-ignore, leftover temp files, network filesystems, ids and the daemon.
+    Doctor {
+        /// `@` or a memory bundle directory.
+        #[arg(default_value = "@")]
+        bundle: String,
+    },
+    /// Print configuration that wires the memory into an agent harness (`@` for scoped layers).
     Install {
         /// Memory bundle directory.
         bundle: String,
@@ -509,6 +645,28 @@ pub enum MemoryCmd {
         #[arg(long, value_parser = ["claude-code", "codex", "cursor", "gemini-cli", "pi", "generic"])]
         harness: String,
     },
+}
+
+/// `akb memory session`.
+#[derive(Debug, Subcommand)]
+pub enum SessionCmd {
+    /// Archive the session layer (moved, never deleted) and list promotion candidates.
+    End {
+        /// Actor.
+        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
+        actor: String,
+    },
+}
+
+/// `akb memory daemon`.
+#[derive(Debug, Subcommand)]
+pub enum DaemonCmd {
+    /// Connections, sessions, cache and version of the running daemon.
+    Status,
+    /// Start the daemon in the background unless one is running, then print its status.
+    Start,
+    /// Ask the daemon to finish its connections and exit.
+    Stop,
 }
 
 /// `akb mcp`.
@@ -542,6 +700,23 @@ pub struct McpArgs {
     /// Print the tool catalog as JSON and exit.
     #[arg(long)]
     pub list_tools: bool,
+    /// Run one tool in this process and print its JSON result (or error envelope), then exit.
+    /// Used by clients without MCP, such as the pi-akb-memory extension's CLI transport.
+    #[arg(long, value_name = "TOOL")]
+    pub call: Option<String>,
+    /// Arguments for --call as a JSON object.
+    #[arg(long, value_name = "JSON", default_value = "{}")]
+    pub args: String,
+    /// Print the resolved server configuration (what a proxy sends the daemon) and exit.
+    #[arg(long)]
+    pub print_config: bool,
+    /// Serve the scoped layers (session, agent, user, global) to memory_* tools. Implied when
+    /// neither --memory nor --bundle is given, or with --memory-config.
+    #[arg(long)]
+    pub scoped: bool,
+    /// Scoped-layer options.
+    #[command(flatten)]
+    pub scope: ScopeArgs,
 }
 
 /// Registry flags shared by the OCI commands.

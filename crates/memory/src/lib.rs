@@ -15,9 +15,12 @@
 //! changes are rewritten.
 #![warn(missing_docs)]
 
+pub mod cache;
+pub mod doctor;
+pub mod federation;
 pub mod harness;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use akb_okf::envelope::OkfError;
@@ -25,6 +28,9 @@ use akb_okf::model::{list_items, scalar_str};
 use akb_okf::{Bundle, Concept, Instant, TrustTier, edit, fs as okffs, graph, paths, search};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+
+/// `.gitignore` for memory bundles: coordination state and temp files.
+const GITIGNORE: &str = ".akb/\n*.okf-tmp\n";
 
 /// Default directory for memory files inside the bundle.
 pub const MEMORY_DIR: &str = "memories";
@@ -37,6 +43,52 @@ pub struct MemoryStore {
     pub actor: String,
     /// Directory (bundle-relative) for new memories.
     pub dir: String,
+    /// Expected `etag` of the memory the next write targets (`if_match`).
+    pub if_match: Option<String>,
+    /// How long to wait for the bundle lock (default: `AKB_LOCK_TIMEOUT_MS` or 5 s).
+    pub lock_timeout: Option<std::time::Duration>,
+    /// Filters for `recall` and `context`.
+    pub view: View,
+}
+
+/// Memory write protocol implemented by this crate (manifest `x-akb-memory.protocol`).
+pub const PROTOCOL: u64 = 1;
+
+/// Default wait for the bundle lock; override with `AKB_LOCK_TIMEOUT_MS`.
+pub const DEFAULT_LOCK_TIMEOUT_MS: u64 = 5000;
+
+fn lock_timeout() -> std::time::Duration {
+    std::time::Duration::from_millis(
+        std::env::var("AKB_LOCK_TIMEOUT_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(DEFAULT_LOCK_TIMEOUT_MS),
+    )
+}
+
+fn lock(
+    root: &Path,
+    holder: &str,
+    timeout: Option<std::time::Duration>,
+) -> Result<okffs::BundleLock, OkfError> {
+    okffs::BundleLock::acquire(root, holder, timeout.unwrap_or_else(lock_timeout)).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::WouldBlock {
+            OkfError::busy(e.to_string()).with_hint("another writer holds the bundle lock; retry")
+        } else {
+            io(e)
+        }
+    })
+}
+
+/// The `etag` of a memory file: its AI-XF canonical content hash (Appendix D), or a hash of
+/// the raw text when it does not parse.
+pub fn etag(text: &str) -> String {
+    akb_aixf::canonical::content_hash_text(text).unwrap_or_else(|_| {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut h);
+        format!("raw:{:016x}", h.finish())
+    })
 }
 
 /// A request to store a memory.
@@ -73,6 +125,65 @@ pub struct Remember {
     /// Lifecycle status (default stable).
     #[serde(default)]
     pub status: Option<String>,
+    /// Where the memory applies (`x-akb-applies-to`), e.g. `project:github.com/o/r`, `lang:rust`.
+    #[serde(default)]
+    pub applies_to: Vec<String>,
+    /// Extra frontmatter keys (extension keys such as `x-akb-shared`).
+    #[serde(default)]
+    pub extra: Map<String, Value>,
+}
+
+/// Frontmatter key: where a memory applies (ADR 0001 §2).
+pub const APPLIES_TO: &str = "x-akb-applies-to";
+/// Frontmatter key: an agent-scope memory other agents may read (ADR 0001 §1).
+pub const SHARED: &str = "x-akb-shared";
+
+/// Which memories a read operation admits (scoped federation filters).
+#[derive(Debug, Clone, Default)]
+pub struct View {
+    /// The caller's applicability (`project:…`, `lang:…`). `None` or `*` admits everything;
+    /// otherwise a memory with `x-akb-applies-to` is admitted only when the lists intersect.
+    pub applies_to: Option<Vec<String>>,
+    /// Admit only memories marked `x-akb-shared: true`.
+    pub shared_only: bool,
+    /// Memory ids hidden because a more specific layer supersedes them.
+    pub hidden: HashSet<String>,
+}
+
+impl View {
+    /// Does this view admit the memory?
+    pub fn admits(&self, c: &Concept) -> bool {
+        if self.hidden.contains(&MemoryStore::memory_id(c)) {
+            return false;
+        }
+        if self.shared_only && c.frontmatter.get(SHARED).and_then(Value::as_bool) != Some(true) {
+            return false;
+        }
+        match &self.applies_to {
+            Some(want) if !want.iter().any(|w| w == "*") => {
+                let has: Vec<String> = list_items(c.frontmatter.get(APPLIES_TO))
+                    .into_iter()
+                    .filter_map(scalar_str)
+                    .collect();
+                has.is_empty() || has.iter().any(|h| want.contains(h))
+            }
+            _ => true,
+        }
+    }
+}
+
+/// A link or successor target: a memory in this bundle or a qualified reference to another
+/// bundle of the federation (`namespace/id`, AI-XF §9.2).
+enum Target<'a> {
+    Local(&'a Concept),
+    External(String),
+}
+
+/// Split `ai-xf://ns/id` or `ns/id` into `(ns, id)`.
+pub fn split_qualified(r: &str) -> Option<(&str, &str)> {
+    let r = r.strip_prefix("ai-xf://").unwrap_or(r);
+    let (ns, id) = r.split_once('/')?;
+    (!ns.is_empty() && !id.is_empty() && !id.contains('/')).then_some((ns, id))
 }
 
 /// A typed link to create.
@@ -162,6 +273,8 @@ pub struct Record {
     pub trust_tier: TrustTier,
     /// Effective status.
     pub status: String,
+    /// Content hash of the file; pass it back as `if_match` to detect concurrent edits.
+    pub etag: String,
 }
 
 fn io(e: impl std::fmt::Display) -> OkfError {
@@ -264,6 +377,9 @@ impl MemoryStore {
             root,
             actor: actor.into(),
             dir: MEMORY_DIR.into(),
+            if_match: None,
+            lock_timeout: None,
+            view: View::default(),
         })
     }
 
@@ -288,6 +404,8 @@ impl MemoryStore {
         now: Instant,
     ) -> Result<Vec<String>, OkfError> {
         std::fs::create_dir_all(root.join(MEMORY_DIR)).map_err(io)?;
+        // Concurrent first use converges: reserved files are created exclusively under the lock.
+        let _lock = lock(root, "memory init", None)?;
         let ns = namespace.map(str::to_string).unwrap_or_else(|| {
             slugify(
                 &root
@@ -298,10 +416,10 @@ impl MemoryStore {
         });
         let mut written = vec![];
         let mut put = |rel: &str, text: String| -> Result<(), OkfError> {
-            let p = root.join(rel);
-            if !p.exists() {
-                okffs::write_file(root, rel, &text).map_err(io)?;
-                written.push(rel.to_string());
+            match okffs::create_file(root, rel, &text) {
+                Ok(_) => written.push(rel.to_string()),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(io(e)),
             }
             Ok(())
         };
@@ -315,7 +433,7 @@ impl MemoryStore {
         put(
             "manifest.ai-xf.yaml",
             format!(
-                "ai-xf: \"0.6\"\nname: {ns}\nnamespace: {ns}\ndescription: Agent memory.\nproducer: akb-memory/{}\ngenerated: \"{}\"\nconformance: 2\n",
+                "ai-xf: \"0.6\"\nname: {ns}\nnamespace: {ns}\ndescription: Agent memory.\nproducer: akb-memory/{}\ngenerated: \"{}\"\nconformance: 2\nx-akb-memory:\n  protocol: {PROTOCOL}\n",
                 env!("CARGO_PKG_VERSION"),
                 now.to_rfc3339()
             ),
@@ -327,7 +445,7 @@ impl MemoryStore {
                 now.to_date_string()
             ),
         )?;
-        put(".gitignore", "*.md.tmp\n".into())?;
+        put(".gitignore", GITIGNORE.into())?;
         Ok(written)
     }
 
@@ -338,13 +456,15 @@ impl MemoryStore {
 
     /// Load the bundle.
     pub fn bundle(&self) -> Result<Bundle, OkfError> {
-        okffs::load_with(
-            &self.root,
-            &okffs::LoadOptions {
-                nested_bundle_marker: Some("manifest.ai-xf.yaml".into()),
-            },
-        )
-        .map_err(io)
+        cache::load(&self.root, || {
+            okffs::load_with(
+                &self.root,
+                &okffs::LoadOptions {
+                    nested_bundle_marker: Some("manifest.ai-xf.yaml".into()),
+                },
+            )
+            .map_err(io)
+        })
     }
 
     /// Namespace from the manifest, else the directory name.
@@ -368,7 +488,8 @@ impl MemoryStore {
             })
     }
 
-    fn memory_id(c: &Concept) -> String {
+    /// A memory's AI-XF id (frontmatter `id`, else the concept ID).
+    pub fn memory_id(c: &Concept) -> String {
         c.frontmatter.str("id").unwrap_or_else(|| c.id.clone())
     }
 
@@ -398,9 +519,48 @@ impl MemoryStore {
         })
     }
 
+    /// Find a memory or fail with "memory not found".
+    pub fn require_pub<'a>(&self, b: &'a Bundle, r: &str) -> Result<&'a Concept, OkfError> {
+        self.require(b, r)
+    }
+
+    /// Append a `log.md` entry under the bundle lock (AI-XF §10.2 leading word).
+    pub fn log_event(&self, now: Instant, word: &str, text: &str) -> Result<(), OkfError> {
+        self.write("log", |s| s.log(now, word, text))
+    }
+
+    fn target<'a>(&self, b: &'a Bundle, r: &str) -> Result<Target<'a>, OkfError> {
+        if let Some(c) = self.find(b, r) {
+            return Ok(Target::Local(c));
+        }
+        match split_qualified(r) {
+            Some((ns, id)) if ns != self.namespace() => Ok(Target::External(format!("{ns}/{id}"))),
+            _ => self.require(b, r).map(Target::Local),
+        }
+    }
+
+    fn target_id(&self, t: &Target) -> String {
+        match t {
+            Target::Local(c) => Self::memory_id(c),
+            Target::External(q) => q.clone(),
+        }
+    }
+
+    fn target_md(&self, from_path: &str, t: &Target) -> String {
+        match t {
+            Target::Local(c) => format!(
+                "[{}]({})",
+                c.display_title().replace(['[', ']'], ""),
+                relative_path(from_path, &c.path)
+            ),
+            Target::External(q) => format!("[{q}](ai-xf://{q})"),
+        }
+    }
+
     fn record(&self, c: &Concept) -> Record {
         let id = Self::memory_id(c);
         Record {
+            etag: etag(&std::fs::read_to_string(self.root.join(&c.path)).unwrap_or_default()),
             reference: format!("{}/{id}", self.namespace()),
             id,
             path: c.path.clone(),
@@ -409,6 +569,104 @@ impl MemoryStore {
             trust_tier: c.frontmatter.trust_tier(),
             status: c.frontmatter.effective_status(),
         }
+    }
+
+    /// Expect the next write's target memory to have this `etag` (optimistic concurrency).
+    pub fn with_if_match(mut self, etag: Option<String>) -> Self {
+        self.if_match = etag.filter(|e| !e.trim().is_empty());
+        self
+    }
+
+    /// Filter reads through `view`.
+    pub fn with_view(mut self, view: View) -> Self {
+        self.view = view;
+        self
+    }
+
+    /// Wait at most `timeout` for the bundle lock before failing with `busy`.
+    pub fn with_lock_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.lock_timeout = Some(timeout);
+        self
+    }
+
+    /// Fail with a conflict when `if_match` is set and the memory's file changed.
+    fn check_if_match(&self, c: &Concept) -> Result<(), OkfError> {
+        let Some(want) = &self.if_match else {
+            return Ok(());
+        };
+        let have = etag(&self.read_doc(c)?);
+        if &have != want {
+            return Err(OkfError::conflict(format!(
+                "memory {} changed since it was read (etag {have}, expected {want})",
+                Self::memory_id(c)
+            ))
+            .with_hint("memory_get it again, reapply your change, and pass the new etag"));
+        }
+        Ok(())
+    }
+
+    /// Run one write operation under the bundle lock: check the protocol, apply, bump the
+    /// generation. Every public mutation goes through here; inner steps never re-lock.
+    fn write<T>(
+        &self,
+        op: &str,
+        f: impl FnOnce(&Self) -> Result<T, OkfError>,
+    ) -> Result<T, OkfError> {
+        let l = lock(
+            &self.root,
+            &format!("memory {op} by {}", self.actor),
+            self.lock_timeout,
+        )?;
+        self.check_protocol()?;
+        let out = f(self)?;
+        l.bump().map_err(io)?;
+        Ok(out)
+    }
+
+    /// The bundle's declared memory protocol (`x-akb-memory.protocol`), if any.
+    pub fn protocol(&self) -> Option<u64> {
+        std::fs::read_to_string(self.root.join("manifest.ai-xf.yaml"))
+            .ok()
+            .and_then(|t| akb_okf::yaml::parse_value(&t).ok())
+            .and_then(|v| v.get("x-akb-memory")?.get("protocol")?.as_u64())
+    }
+
+    /// Refuse bundles from a newer protocol; upgrade older ones in place (under the lock).
+    fn check_protocol(&self) -> Result<(), OkfError> {
+        match self.protocol() {
+            Some(p) if p > PROTOCOL => {
+                return Err(OkfError::usage(format!(
+                    "memory bundle {} uses write protocol {p}; this akb implements {PROTOCOL}",
+                    self.root.display()
+                ))
+                .with_hint("upgrade akb before writing to this bundle"));
+            }
+            Some(_) => {}
+            None => {
+                let m = self.root.join("manifest.ai-xf.yaml");
+                if let Ok(text) = std::fs::read_to_string(&m) {
+                    let mut text = text.trim_end().to_string();
+                    text.push_str(&format!("\nx-akb-memory:\n  protocol: {PROTOCOL}\n"));
+                    atomic_write(&self.root, "manifest.ai-xf.yaml", &text)?;
+                }
+            }
+        }
+        let gi = self.root.join(".gitignore");
+        let cur = std::fs::read_to_string(&gi).unwrap_or_default();
+        let missing: Vec<&str> = GITIGNORE
+            .lines()
+            .filter(|l| !cur.lines().any(|c| c.trim() == *l))
+            .collect();
+        if !missing.is_empty() {
+            let mut t = cur.trim_end().to_string();
+            if !t.is_empty() {
+                t.push('\n');
+            }
+            t.push_str(&missing.join("\n"));
+            t.push('\n');
+            atomic_write(&self.root, ".gitignore", &t)?;
+        }
+        Ok(())
     }
 
     fn read_doc(&self, c: &Concept) -> Result<String, OkfError> {
@@ -434,11 +692,6 @@ impl MemoryStore {
             "log.md",
             &append_log(&existing, &now.to_date_string(), word, text),
         )
-    }
-
-    fn link_md(&self, from: &Concept, to: &Concept) -> String {
-        let rel = relative_path(&from.path, &to.path);
-        format!("[{}]({})", to.display_title().replace(['[', ']'], ""), rel)
     }
 
     /// Similar existing memories (search before writing).
@@ -493,6 +746,14 @@ impl MemoryStore {
         if req.title.trim().is_empty() {
             return Err(OkfError::usage("title is required"));
         }
+        self.write("remember", |s| s.remember_locked(req, now))
+    }
+
+    fn remember_locked(
+        &self,
+        req: &Remember,
+        now: Instant,
+    ) -> Result<(Record, Vec<Hit>), OkfError> {
         let b = self.bundle()?;
         let similar = self.similar(&b, &format!("{} {}", req.title, req.content), now, 5);
         let base = req
@@ -502,9 +763,12 @@ impl MemoryStore {
             .unwrap_or_else(|| slugify(&req.title));
         let mut id = base.clone();
         let mut n = 2;
-        while self.find(&b, &id).is_some()
-            || self.root.join(&self.dir).join(format!("{id}.md")).exists()
-        {
+        loop {
+            let taken = self.find(&b, &id).is_some()
+                || self.root.join(&self.dir).join(format!("{id}.md")).exists();
+            if !taken {
+                break;
+            }
             if req.id.is_some() {
                 return Err(OkfError::validation(format!(
                     "memory id {id} already exists; use memory_update"
@@ -566,6 +830,12 @@ impl MemoryStore {
             }),
         );
         fm.insert("provenance".into(), Value::Object(prov));
+        if !req.applies_to.is_empty() {
+            fm.insert(APPLIES_TO.into(), json!(req.applies_to));
+        }
+        for (k, v) in &req.extra {
+            fm.entry(k.clone()).or_insert_with(|| v.clone());
+        }
         let mut body = req.content.trim().to_string();
         if !req.sources.is_empty() {
             body.push_str("\n\n");
@@ -581,10 +851,10 @@ impl MemoryStore {
         let mut links = vec![];
         let mut mirrors = vec![];
         for l in &req.links {
-            let target = self.require(&b, &l.to)?;
+            let target = self.target(&b, &l.to)?;
             let mut e = Map::new();
             e.insert("rel".into(), json!(l.rel));
-            e.insert("to".into(), json!(Self::memory_id(target)));
+            e.insert("to".into(), json!(self.target_id(&target)));
             if let Some(n) = &l.note {
                 e.insert("note".into(), json!(n));
             }
@@ -594,22 +864,25 @@ impl MemoryStore {
                 e.insert("state".into(), json!("open"));
             }
             links.push(Value::Object(e));
-            mirrors.push(format!(
-                "- {}: [{}]({})",
-                l.rel,
-                target.display_title().replace(['[', ']'], ""),
-                relative_path(&path, &target.path)
-            ));
+            mirrors.push(format!("- {}: {}", l.rel, self.target_md(&path, &target)));
         }
         if !links.is_empty() {
             fm.insert("links".into(), Value::Array(links));
             body.push_str(&format!("\n\n## Related\n\n{}\n", mirrors.join("\n")));
         }
-        atomic_write(
+        // Exclusive creation: a writer outside the lock protocol cannot be overwritten.
+        okffs::create_file(
             &self.root,
             &path,
             &edit::render(&edit::emit_mapping(&fm), &body),
-        )?;
+        )
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                OkfError::conflict(format!("{path} was created concurrently; retry"))
+            } else {
+                io(e)
+            }
+        })?;
         self.log(
             now,
             "Creation",
@@ -634,7 +907,14 @@ impl MemoryStore {
             current: !all,
             ..Default::default()
         };
-        Ok(self.hits(&b, &search::rank(&b, query, &f, now, limit), now))
+        // Over-fetch, then apply the view (applicability, sharing, cross-layer supersession).
+        let ranked: Vec<search::Hit> =
+            search::rank(&b, query, &f, now, limit.saturating_mul(4) + 10)
+                .into_iter()
+                .filter(|h| b.get(&h.id).is_some_and(|c| self.view.admits(c)))
+                .take(limit)
+                .collect();
+        Ok(self.hits(&b, &ranked, now))
     }
 
     /// Read one memory.
@@ -645,8 +925,13 @@ impl MemoryStore {
 
     /// Change content or metadata. Moves `generated.at`, so earlier verifications stop counting (OKF §5.3).
     pub fn update(&self, r: &str, u: &Update, now: Instant) -> Result<Record, OkfError> {
+        self.write("update", |s| s.update_locked(r, u, now))
+    }
+
+    fn update_locked(&self, r: &str, u: &Update, now: Instant) -> Result<Record, OkfError> {
         let b = self.bundle()?;
         let c = self.require(&b, r)?;
+        self.check_if_match(c)?;
         let mut doc = self.read_doc(c)?;
         let ed = |e: edit::EditError| OkfError::validation(e.to_string());
         if let Some(t) = &u.title {
@@ -699,8 +984,15 @@ impl MemoryStore {
                 "{by:?} is not an actor: use <producer>/<version> or <scheme>:<id> such as human:<id> (OKF §7)"
             )));
         }
-        let b = self.bundle()?;
-        let c = self.require(&b, r)?;
+        self.write("verify", |s| {
+            let b = s.bundle()?;
+            let c = s.require(&b, r)?;
+            s.check_if_match(c)?;
+            s.verify_locked(c, by, now)
+        })
+    }
+
+    fn verify_locked(&self, c: &Concept, by: &str, now: Instant) -> Result<Record, OkfError> {
         let mut events: Vec<Value> = list_items(c.frontmatter.get("verified"))
             .into_iter()
             .cloned()
@@ -714,13 +1006,10 @@ impl MemoryStore {
 
     fn add_link(
         &self,
-        b: &Bundle,
         from: &Concept,
-        to: &Concept,
+        to: &Target,
         entry: Map<String, Value>,
-        now: Instant,
     ) -> Result<(), OkfError> {
-        let _ = now;
         let mut links: Vec<Value> = list_items(from.frontmatter.get("links"))
             .into_iter()
             .cloned()
@@ -733,7 +1022,7 @@ impl MemoryStore {
             .get("rel")
             .and_then(Value::as_str)
             .unwrap_or("relates-to");
-        let line = format!("- {rel}: {}", self.link_md(from, to));
+        let line = format!("- {rel}: {}", self.target_md(&from.path, to));
         let (prose, related) = split_related(&from.body);
         let related = match related {
             Some(r) => format!("{}\n{line}\n", r.trim_end()),
@@ -741,12 +1030,22 @@ impl MemoryStore {
         };
         let body = join_related(prose.trim_end(), Some(&related));
         doc = edit::set_body(&doc, &body).map_err(|e| OkfError::validation(e.to_string()))?;
-        let _ = b;
         atomic_write(&self.root, &from.path, &doc)
     }
 
     /// Add a typed relationship with its body mirror.
     pub fn link(
+        &self,
+        from: &str,
+        rel: &str,
+        to: &str,
+        note: Option<&str>,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
+        self.write("link", |s| s.link_locked(from, rel, to, note, now))
+    }
+
+    fn link_locked(
         &self,
         from: &str,
         rel: &str,
@@ -762,10 +1061,11 @@ impl MemoryStore {
         }
         let b = self.bundle()?;
         let f = self.require(&b, from)?;
-        let t = self.require(&b, to)?;
+        self.check_if_match(f)?;
+        let t = self.target(&b, to)?;
         let mut e = Map::new();
         e.insert("rel".into(), json!(rel));
-        e.insert("to".into(), json!(Self::memory_id(t)));
+        e.insert("to".into(), json!(self.target_id(&t)));
         if let Some(n) = note {
             e.insert("note".into(), json!(n));
         }
@@ -774,7 +1074,7 @@ impl MemoryStore {
         if rel == "contradicts" {
             e.insert("state".into(), json!("open"));
         }
-        self.add_link(&b, f, t, e, now)?;
+        self.add_link(f, &t, e)?;
         self.reload(&f.path)
     }
 
@@ -786,16 +1086,26 @@ impl MemoryStore {
         note: Option<&str>,
         now: Instant,
     ) -> Result<Record, OkfError> {
-        let rec = self.link(a, "contradicts", b_ref, note, now)?;
+        self.write("contradict", |s| s.contradict_locked(a, b_ref, note, now))
+    }
+
+    fn contradict_locked(
+        &self,
+        a: &str,
+        b_ref: &str,
+        note: Option<&str>,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
+        let rec = self.link_locked(a, "contradicts", b_ref, note, now)?;
         let b = self.bundle()?;
-        let other = self.require(&b, b_ref)?;
+        let other = self.target(&b, b_ref)?;
         self.log(
             now,
             "Contradiction",
             &format!(
                 "`{}` contradicts `{}`{}",
                 rec.id,
-                Self::memory_id(other),
+                self.target_id(&other),
                 note.map(|n| format!(": {n}")).unwrap_or_default()
             ),
         )?;
@@ -816,11 +1126,26 @@ impl MemoryStore {
                 "outcome must be superseded, reconciled or both-stand",
             ));
         }
+        self.write("resolve", |s| s.resolve_locked(a, b_ref, outcome, by, now))
+    }
+
+    fn resolve_locked(
+        &self,
+        a: &str,
+        b_ref: &str,
+        outcome: &str,
+        by: &str,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
         let b = self.bundle()?;
         let ca = self.require(&b, a)?;
-        let cb = self.require(&b, b_ref)?;
-        for (decl, other) in [(ca, cb), (cb, ca)] {
-            let other_id = Self::memory_id(other);
+        self.check_if_match(ca)?;
+        let cb = self.target(&b, b_ref)?;
+        let mut pairs = vec![(ca, self.target_id(&cb))];
+        if let Target::Local(cb) = cb {
+            pairs.push((cb, Self::memory_id(ca)));
+        }
+        for (decl, other_id) in pairs {
             let mut links: Vec<Value> = list_items(decl.frontmatter.get("links"))
                 .into_iter()
                 .cloned()
@@ -866,8 +1191,22 @@ impl MemoryStore {
         merged: bool,
         now: Instant,
     ) -> Result<Record, OkfError> {
+        self.write("forget", |s| {
+            s.forget_locked(r, reason, successor, merged, now)
+        })
+    }
+
+    fn forget_locked(
+        &self,
+        r: &str,
+        reason: Option<&str>,
+        successor: Option<&str>,
+        merged: bool,
+        now: Instant,
+    ) -> Result<Record, OkfError> {
         let b = self.bundle()?;
         let c = self.require(&b, r)?;
+        self.check_if_match(c)?;
         let ed = |e: edit::EditError| OkfError::validation(e.to_string());
         let mut doc =
             edit::set_key(&self.read_doc(c)?, "status", &json!("deprecated")).map_err(ed)?;
@@ -877,23 +1216,30 @@ impl MemoryStore {
             reason.map(|r| format!(": {r}")).unwrap_or_default()
         );
         if let Some(s) = successor {
-            let t = self.require(&b, s)?;
-            if t.id == c.id {
-                return Err(OkfError::usage("a memory cannot succeed itself"));
+            let t = self.target(&b, s)?;
+            match &t {
+                Target::Local(t) if t.id == c.id => {
+                    return Err(OkfError::usage("a memory cannot succeed itself"));
+                }
+                // superseded_by is a path (AI-XF §6.6), so only a local successor sets it; a
+                // successor in another bundle is named by the qualified edge alone.
+                Target::Local(t) => {
+                    doc = edit::set_key(
+                        &doc,
+                        "superseded_by",
+                        &json!(relative_path(&c.path, &t.path)),
+                    )
+                    .map_err(ed)?;
+                }
+                Target::External(_) => {}
             }
-            doc = edit::set_key(
-                &doc,
-                "superseded_by",
-                &json!(relative_path(&c.path, &t.path)),
-            )
-            .map_err(ed)?;
             let mut links: Vec<Value> = list_items(c.frontmatter.get("links"))
                 .into_iter()
                 .cloned()
                 .collect();
-            links.push(json!({"rel": if merged { "merged-into" } else { "superseded-by" }, "to": Self::memory_id(t), "by": self.actor, "at": now.to_rfc3339()}));
+            links.push(json!({"rel": if merged { "merged-into" } else { "superseded-by" }, "to": self.target_id(&t), "by": self.actor, "at": now.to_rfc3339()}));
             doc = edit::set_key(&doc, "links", &Value::Array(links)).map_err(ed)?;
-            note.push_str(&format!(" See {}.", self.link_md(c, t)));
+            note.push_str(&format!(" See {}.", self.target_md(&c.path, &t)));
         }
         doc = edit::set_body(&doc, &format!("{note}\n\n{}", c.body.trim())).map_err(ed)?;
         atomic_write(&self.root, &c.path, &doc)?;
@@ -955,12 +1301,13 @@ impl MemoryStore {
             )
             .iter()
             .filter_map(|h| b.get(&h.id))
+            .filter(|c| self.view.admits(c))
             .collect(),
             _ => {
                 let mut v: Vec<&Concept> = b
                     .concepts
                     .iter()
-                    .filter(|c| c.frontmatter.is_current())
+                    .filter(|c| c.frontmatter.is_current() && self.view.admits(c))
                     .collect();
                 v.sort_by(|x, y| {
                     let k = |c: &Concept| {
@@ -1143,6 +1490,7 @@ fn percent_encode_spaces(p: &str) -> String {
 }
 
 fn snippet(body: &str, n: usize) -> String {
+    let (body, _) = split_related(body);
     let text: String = body
         .lines()
         .filter(|l| {
