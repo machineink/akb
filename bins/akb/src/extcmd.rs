@@ -1020,6 +1020,40 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
         }
     }
 }
+/// `akb prime`: a re-orientation briefing for the working directory.
+pub fn prime(a: PrimeArgs, now: Instant) -> CmdResult {
+    use akb_memory::prime;
+    // Resolve memory first: with --hook-stdin it reads the hook payload and moves to its cwd.
+    let memory = if a.no_memory {
+        None
+    } else {
+        memory_layers(&a.scope, "akb-prime").ok()
+    };
+    let cwd = std::env::current_dir().map_err(|e| OkfError::io(e.to_string()))?;
+    let bundles = (!a.bundles.is_empty()).then(|| {
+        a.bundles
+            .iter()
+            .map(|b| std::fs::canonicalize(b).unwrap_or_else(|_| std::path::PathBuf::from(b)))
+            .collect()
+    });
+    let b = prime::brief(
+        &cwd,
+        prime::PrimeOptions {
+            query: a.query,
+            bundles,
+            memory,
+            limit: a.limit,
+        },
+        now,
+    )?;
+    if a.json {
+        let mut v = serde_json::to_value(&b).map_err(|e| OkfError::internal(e.to_string()))?;
+        v["command"] = serde_json::json!("prime");
+        return crate::out::json(&v);
+    }
+    crate::out::text(&prime::render(&b, a.budget))
+}
+
 /// The daemon's state for `akb memory doctor`.
 fn daemon_check() -> akb_memory::doctor::Check {
     use akb_mcp::remote::{ConnectError, PROTOCOL, RemoteClient, read_token, runtime_dir};

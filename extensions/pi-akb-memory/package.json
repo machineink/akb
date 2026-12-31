@@ -37,7 +37,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --test test/*.test.ts",
+    "test": "node --test --test-timeout=120000 --test-force-exit test/*.test.ts",
     "prepack": "node scripts/prepack.mjs"
   },
   "peerDependencies": {

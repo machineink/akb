@@ -12,12 +12,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { loadSettings, type Settings } from "./config.ts";
-import { render, retrieve } from "./context.ts";
+import { prime, render, retrieve } from "./context.ts";
 import { type Exec, type Identity, openTransport, type Transport } from "./transport.ts";
 
 export { DEFAULTS, loadSettings, type Settings } from "./config.ts";
 export { discoverBundles, isKnowledgeBundle } from "./discover.ts";
-export { render, retrieve } from "./context.ts";
+export { prime, render, retrieve } from "./context.ts";
 export * from "./transport.ts";
 
 const S = Type.String;
@@ -163,6 +163,20 @@ export function createExtension(deps: Deps = {}) {
       },
     });
 
+    pi.registerTool({
+      name: "akb_prime",
+      label: "akb prime",
+      description: "A short briefing to re-orient after a lost or compacted session: the knowledge bundles here (what each holds, where to start, recent changes, open contradictions) and the memory layers (recent memories, the last archived session). Pass query (the task) for the most relevant concepts and memories.",
+      promptSnippet: "Get a briefing on the knowledge bundles and memory in this project",
+      parameters: Type.Object({ query: O(S()), budget: O(Type.Number()) }),
+      async execute(_id, params, _signal, _update, ctx) {
+        const s = conf(ctx.cwd);
+        const md = await prime(exec, s, { query: params.query, budget: params.budget ?? 6000, session: ctx.sessionManager.getSessionId(), cwd });
+        if (!md) throw new Error("akb prime failed (is akb on PATH?)");
+        return { content: [{ type: "text" as const, text: md }], details: { markdown: md } };
+      },
+    });
+
     pi.registerCommand("akb-memory", {
       description: "Show akb memory transport, layers and settings",
       handler: async (_args, ctx) => {
@@ -174,24 +188,50 @@ export function createExtension(deps: Deps = {}) {
       },
     });
 
-    pi.on("session_start", async (_event, ctx) => {
+    // A briefing is due on the first prompt after the session starts, is resumed or forked,
+    // or is compacted: the moments the agent has lost (part of) its context.
+    let briefingDue = false;
+
+    pi.on("session_start", async (event, ctx) => {
       await reset();
       conf(ctx.cwd);
+      briefingDue = event.reason !== "reload";
+    });
+
+    pi.on("session_compact", async () => {
+      briefingDue = true;
     });
 
     pi.on("before_agent_start", async (event, ctx) => {
       const s = conf(ctx.cwd);
-      if (!s.inject || event.messageType !== "user") return;
-      const t = await connect(ctx).catch(() => undefined);
-      const hits = await retrieve(t, exec, s, event.prompt);
-      const content = render(hits, s.budget);
-      if (!content) return;
+      if (event.messageType !== "user") return;
+      const parts: string[] = [];
+      let refs: string[] = [];
+      let primed = false;
+      if (s.prime && briefingDue) {
+        briefingDue = false;
+        const md = await prime(exec, s, { query: event.prompt, session: ctx.sessionManager.getSessionId(), cwd }).catch(() => undefined);
+        if (md) {
+          parts.push(md.trim());
+          primed = true;
+        }
+      }
+      if (s.inject) {
+        const t = await connect(ctx).catch(() => undefined);
+        const hits = await retrieve(t, exec, s, event.prompt);
+        const content = render(hits, s.budget);
+        if (content) {
+          parts.push(content);
+          refs = hits.map((h) => h.ref);
+        }
+      }
+      if (parts.length === 0) return;
       return {
         message: {
           customType: "akb-context",
-          content,
+          content: parts.join("\n\n"),
           display: false,
-          details: { refs: hits.map((h) => h.ref) },
+          details: { refs, primed },
         },
       };
     });

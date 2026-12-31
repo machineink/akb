@@ -146,6 +146,7 @@ These conventions come from okfcli:
 | `akb ontology list\|import\|remove\|show\|terms\|map\|unmap\|suggest\|check\|export\|diff` | Ontology management |
 | `akb memory init\|remember\|recall\|get\|update\|verify\|link\|contradict\|resolve\|forget\|promote\|context\|stats\|layers\|doctor\|install` | Agent memory (a bundle path, or `@` for the scoped layers) |
 | `akb memory session end`, `akb memory serve`, `akb memory daemon status\|start\|stop` | Session archive and the optional per-user memory daemon |
+| `akb prime [-q TASK] [--bundle B] [--budget N] [--json]` | Briefing for an agent that lost its session: bundles here, where to start, recent changes, contradictions, memory |
 | `akb mcp [--bundle B] [--memory M \| --scoped] [--read-only]` | MCP server on stdio (proxies memory calls to the daemon when available) |
 | `akb push <bundle> <ref> [--attach-report]` / `akb pull <ref> <dir> [--force]` | OCI push/pull of bundles with sha512 digests (`host/repo:tag[@digest]` or `ai-xf://namespace:tag`); `--force` mirrors exactly |
 | `akb attach <ref> --artifact-type T <file>…` / `akb discover <ref>` | OCI referrers (reports, signatures, SBOMs), with referrers-tag fallback |

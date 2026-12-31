@@ -19,6 +19,7 @@ pub mod cache;
 pub mod doctor;
 pub mod federation;
 pub mod harness;
+pub mod prime;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
