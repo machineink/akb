@@ -41,6 +41,10 @@ export interface Settings {
   actor: string;
   /** End the session layer when the pi session ends. */
   endSession: boolean;
+  /** Inject an `akb prime` briefing on the first prompt of a new, resumed or compacted session. */
+  prime: boolean;
+  /** Character budget for the briefing. */
+  primeBudget: number;
 }
 
 export const DEFAULTS: Settings = {
@@ -57,6 +61,8 @@ export const DEFAULTS: Settings = {
   agent: "pi",
   actor: "pi/agent",
   endSession: true,
+  prime: true,
+  primeBudget: 3000,
 };
 
 function readJson(path: string): any {
@@ -110,6 +116,8 @@ export function loadSettings(cwd: string, env: NodeJS.ProcessEnv = process.env, 
     agent: env.AKB_AGENT || undefined,
     actor: env.PI_AKB_ACTOR || undefined,
     endSession: bool(env.PI_AKB_END_SESSION),
+    prime: bool(env.PI_AKB_PRIME),
+    primeBudget: num(env.PI_AKB_PRIME_BUDGET),
   };
   for (const [k, v] of Object.entries(e)) if (v !== undefined) (s as any)[k] = v;
   if (!["auto", "socket", "cli"].includes(s.transport)) s.transport = "auto";

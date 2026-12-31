@@ -863,6 +863,33 @@ pub enum FederationCmd {
     },
 }
 
+/// `akb prime`.
+#[derive(Debug, Args)]
+pub struct PrimeArgs {
+    /// Knowledge bundle to describe (repeatable; default: the bundles found in the working
+    /// directory, its subdirectories and the repository root).
+    #[arg(long = "bundle")]
+    pub bundles: Vec<String>,
+    /// Focus: also list the concepts and memories most relevant to this.
+    #[arg(long, short = 'q')]
+    pub query: Option<String>,
+    /// Character budget for the Markdown briefing.
+    #[arg(long, default_value_t = 6000)]
+    pub budget: usize,
+    /// Items per list.
+    #[arg(long, default_value_t = 5)]
+    pub limit: usize,
+    /// Leave out the scoped memory section.
+    #[arg(long)]
+    pub no_memory: bool,
+    /// Print JSON instead of Markdown.
+    #[arg(long)]
+    pub json: bool,
+    /// Scoped-layer options.
+    #[command(flatten)]
+    pub scope: ScopeArgs,
+}
+
 /// `akb get`.
 #[derive(Debug, Args)]
 pub struct GetArgs {

@@ -15,7 +15,7 @@ git and validated.
 |---|---|---|
 | **MCP server** (preferred) | Interactive tool use by an agent | `akb mcp` over stdio |
 | **CLI** | Scripts, hooks, CI, harnesses without MCP | `akb <command>`; JSON on stdout |
-| **Session-start hook** | Putting memory into context before the first turn | `akb memory context <bundle> --raw` |
+| **Session-start hook** | Putting memory into context before the first turn | `akb prime` (briefing) or `akb memory context <bundle> --raw` |
 
 All three run the same code. Pick by what the harness supports; mixing them is fine.
 
@@ -197,7 +197,20 @@ the `index.md` files.
 next rebuild drops it. Check by rebuilding into a temporary directory and comparing with
 `diff -r`.
 
-### 4.3 Use memory during a session
+### 4.3 Re-orient after a lost or compacted session
+
+`akb prime` (MCP and pi: `akb_prime`) prints a short Markdown briefing for the working
+directory:
+- the knowledge bundles found here, with what each holds, its most linked concepts (where to
+  start), recent log entries and open contradictions;
+- the memory layers, the most recent memories and the last archived session;
+- with `-q "<task>"`, the concepts and memories most relevant to the task.
+
+It never fails because memory is unset. Use `--budget`, `--bundle`, `--no-memory` and `--json`
+to adjust it. The pi package injects it automatically on the first prompt of a new, resumed or
+compacted session.
+
+### 4.4 Use memory during a session
 
 1. **Session start:** inject `akb memory context <bundle> --raw` from a hook, or call
    `memory_context` (with `query` set to the task) on the first turn.
@@ -323,6 +336,7 @@ A project's `.pi` cannot set `bin`.
 ## 9. Quick reference
 
 ```sh
+akb prime [-q "<task>"]                       # briefing after a lost session
 akb schema                                    # full CLI surface as JSON
 akb mcp --list-tools                          # MCP tool catalog as JSON
 akb describe <bundle>                         # what a bundle contains

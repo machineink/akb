@@ -37,6 +37,7 @@ You have a persistent memory stored as an OKF knowledge bundle (tools memory_* a
 /// Extra rules for scoped memory (session, agent, user, global layers).
 pub const SCOPED_INSTRUCTIONS: &str = "\
 Your memory has layers, most specific first: session (this conversation), agent (what you have learned), user (the person's preferences), global (organization policy, read-only to you). Refs are namespace/id.
+Lost track (new, resumed or compacted session)? Call akb_prime (or run `akb prime`) for a briefing on the knowledge bundles and memory here.
 9. Write narrow: memory_remember defaults to the session layer. Use scope agent for lessons about how you work and scope user for the person's preferences.
 10. Promote deliberately: when a session memory has proved true and useful beyond this session, call memory_promote (to agent or user). Never try to write global.
 11. Override, do not edit, broader layers: to contradict a user or global memory, remember the narrower one and memory_link it with rel supersedes.
@@ -109,7 +110,7 @@ pub fn install_with(harness: &str, bundle: &str, pi_source: Option<String>) -> O
         shell_quote(bundle)
     };
     let context_cmd = if scoped {
-        format!("AKB_AGENT={harness} akb memory context @ --raw")
+        format!("AKB_AGENT={harness} akb prime")
     } else {
         format!("akb memory context {target} --raw")
     };
@@ -129,7 +130,7 @@ pub fn install_with(harness: &str, bundle: &str, pi_source: Option<String>) -> O
             // Hooks get the session id on stdin; the MCP server has none, so its writes default
             // to the agent layer unless the person exports AKB_SESSION.
             let start = if scoped {
-                format!("AKB_AGENT={harness} akb memory context @ --raw --hook-stdin")
+                format!("AKB_AGENT={harness} akb prime --hook-stdin")
             } else {
                 context_cmd.clone()
             };

@@ -1235,3 +1235,30 @@ fn mcp_call_and_print_config() {
     assert_eq!(code, 0);
     assert_eq!(v["memory"], m.as_str());
 }
+
+#[test]
+fn prime_briefs_the_working_directory() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_akb"))
+            .args(args)
+            .current_dir(&repo)
+            .env("AKB_NOW", NOW)
+            .env("AKB_DAEMON", "off")
+            .env_remove("PI_SESSION_ID")
+            .env_remove("AKB_SESSION")
+            .output()
+            .unwrap()
+    };
+    let out = run(&["prime", "--no-memory", "-q", "tombstone never deleted"]);
+    assert!(out.status.success());
+    let md = String::from_utf8_lossy(&out.stdout);
+    assert!(md.starts_with("# akb briefing"), "{md}");
+    assert!(md.contains("(`akb`, knowledge/)"), "{md}");
+    assert!(md.contains("akb/memory-never-deletes"), "{md}");
+    let out = run(&["prime", "--no-memory", "--json", "--budget", "800"]);
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["bundles"][0]["namespace"], "akb");
+    let out = run(&["prime", "--no-memory", "--budget", "800"]);
+    assert!(out.stdout.len() <= 800, "{}", out.stdout.len());
+}

@@ -175,6 +175,52 @@ pub(crate) fn tools() -> Vec<Entry> {
         },
         Entry {
             spec: ToolSpec {
+                name: "akb_prime",
+                title: "Briefing",
+                description: "A short Markdown briefing for re-orienting after a lost or compacted session: the knowledge bundles in the working directory (what each holds, where to start, recent changes, open contradictions), the memory layers with recent memories and the last archived session, and with query the most relevant concepts and memories. Call it first when you do not know what is here.",
+                input_schema: obj(
+                    json!({"query": {"type": "string", "description": "the task, to list the most relevant concepts and memories"}, "bundles": {"type": "array", "items": {"type": "string"}, "description": "knowledge bundles (default: discovered in the working directory)"}, "budget": {"type": "integer", "minimum": 500, "default": 6000}, "limit": {"type": "integer", "minimum": 1, "default": 5}}),
+                    &[],
+                ),
+                read_only: true,
+            },
+            handler: |tb, a| {
+                let cwd = tb
+                    .config
+                    .cwd
+                    .clone()
+                    .or_else(|| std::env::current_dir().ok())
+                    .unwrap_or_else(|| std::path::PathBuf::from("."));
+                let bundles = {
+                    let v = list(a, "bundles");
+                    if v.is_empty() {
+                        tb.config.bundle.clone().map(|b| vec![b])
+                    } else {
+                        Some(
+                            v.iter()
+                                .map(|p| tb.check_path(std::path::Path::new(p)))
+                                .collect::<Result<Vec<_>, _>>()?,
+                        )
+                    }
+                };
+                let memory = tb.federation(&actor(tb, a)?).ok().flatten();
+                let b = akb_memory::prime::brief(
+                    &cwd,
+                    akb_memory::prime::PrimeOptions {
+                        query: s(a, "query"),
+                        bundles,
+                        memory,
+                        limit: num(a, "limit", 5),
+                    },
+                    now(a)?,
+                )?;
+                Ok(
+                    json!({"markdown": akb_memory::prime::render(&b, num(a, "budget", 6000)), "briefing": b}),
+                )
+            },
+        },
+        Entry {
+            spec: ToolSpec {
                 name: "memory_scopes",
                 title: "Memory layers",
                 description: "Scoped servers: the configured layers (scope, namespace, path, writable), the default write scope, agent and session ids, and the detected applicability.",
