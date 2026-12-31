@@ -184,6 +184,18 @@ fn tool_list_applies_through_the_daemon() {
     assert!(e.message.contains("read-only"), "{}", e.message);
 }
 
+/// `s` without the hash after each `sha256:`. Etags hash the write timestamp, so they differ
+/// between two stores written in different seconds.
+fn mask_etags(s: &str) -> String {
+    let mut parts = s.split("sha256:");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        out.push_str("sha256:…");
+        out.push_str(p.trim_start_matches(|c: char| c.is_ascii_hexdigit()));
+    }
+    out
+}
+
 /// The same calls in direct mode and through the daemon give the same answers.
 #[test]
 fn proxy_and_direct_agree() {
@@ -250,7 +262,11 @@ fn proxy_and_direct_agree() {
         let y = proxied.call(tool, &args(a));
         match (x, y) {
             (Ok(x), Ok(y)) => assert_eq!(norm(&x), norm(&y), "{tool}"),
-            (Err(x), Err(y)) => assert_eq!((x.kind, x.message), (y.kind, y.message), "{tool}"),
+            (Err(x), Err(y)) => assert_eq!(
+                (x.kind, mask_etags(&x.message)),
+                (y.kind, mask_etags(&y.message)),
+                "{tool}"
+            ),
             (x, y) => panic!("{tool}: direct {x:?} vs proxied {y:?}"),
         }
     }
