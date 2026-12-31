@@ -27,7 +27,9 @@ pub fn aixf_checks(
 fn aixf_bundle(b: &Bundle) -> akb_aixf::identity::AixfBundle {
     let manifest =
         std::fs::read_to_string(std::path::Path::new(&b.root).join(akb_aixf::MANIFEST_FILE)).ok();
-    akb_aixf::identity::AixfBundle::new(b.clone(), manifest.as_deref())
+    let mut ab = akb_aixf::identity::AixfBundle::new(b.clone(), manifest.as_deref());
+    ab.read_local_rels(&b.root);
+    ab
 }
 
 fn aixf_tools() -> Vec<Entry> {
@@ -200,8 +202,9 @@ fn linkml_tools() -> Vec<Entry> {
                         "okf".into()
                     }
                 });
-                let mut r =
-                    akb_linkml::validate_bundle(&view_checked(tb, &spec)?, &b, b.spec_version());
+                let mut view = view_checked(tb, &spec)?;
+                view.add_declared_rels(aixf_bundle(&b).declared_rels);
+                let mut r = akb_linkml::validate_bundle(&view, &b, b.spec_version());
                 r.sort();
                 Ok(
                     json!({"schema": spec, "valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}),
@@ -326,7 +329,7 @@ fn rdf_tools() -> Vec<Entry> {
                 let p = projection(tb, &b, now(a)?, false, s(a, "schema").as_deref())?;
                 let shapes = match s(a, "shapes") {
                     Some(t) => t,
-                    None => akb_rdf::shacl::shapes_for(&p)
+                    None => akb_rdf::shacl::shapes_with_rels(&p, aixf_bundle(&b).declared_rels)
                         .map_err(|e| OkfError::internal(e.to_string()))?,
                 };
                 let r = akb_rdf::shacl::validate(&p, &shapes)

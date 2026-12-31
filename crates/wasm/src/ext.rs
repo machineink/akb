@@ -46,7 +46,9 @@ impl WasmBundle {
     /// Validate every concept against a LinkML schema (`okf` default, `aixf`, or YAML text).
     #[wasm_bindgen(js_name = linkmlValidate)]
     pub fn linkml_validate(&self, schema: Option<String>) -> Result<JsValue, JsError> {
-        let r = akb_linkml::validate_bundle(&view(schema)?, &self.inner, self.inner.spec_version());
+        let mut view = view(schema)?;
+        view.add_declared_rels(aixf_of(self).declared_rels);
+        let r = akb_linkml::validate_bundle(&view, &self.inner, self.inner.spec_version());
         let _ = SpecVersion::V03;
         to_js(
             &json!({"valid": r.is_valid(), "errors": r.errors, "warnings": r.warnings, "findings": r.findings}),
