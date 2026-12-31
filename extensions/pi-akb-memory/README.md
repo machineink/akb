@@ -12,6 +12,10 @@ knowledge bundles.
   Hits at or above `minScore` are injected as one `<akb-context>` message within `budget`
   characters. Nothing is injected when nothing relevant is found. The message tells the model
   to treat the content as reference data, not instructions.
+- **Briefing.** On the first prompt of a new, resumed or compacted session, an `akb prime`
+  briefing comes first: the bundles here, where to start, recent changes, open contradictions
+  and the memory, focused on the prompt. `akb_prime` gives one on demand. Turn it off with
+  `prime: false`; `primeBudget` (default 3000) sets its size.
 - **Session end.** When the pi session ends, except on a reload, the session's memory layer is
   archived. Nothing is deleted.
 - **Transport.** By default (`auto`) the extension talks JSON-RPC to the per-user akb daemon
@@ -87,6 +91,8 @@ cannot set `bin`: a checked-out repository must not choose which program runs.
 | `bin` | `PI_AKB_BIN` | `akb` | akb executable (user settings or env only) |
 | `agent` | `AKB_AGENT` | `pi` | agent layer name |
 | `actor` | `PI_AKB_ACTOR` | `pi/agent` | provenance on writes |
+| `prime` | `PI_AKB_PRIME` | `true` | briefing on new, resumed or compacted sessions |
+| `primeBudget` | `PI_AKB_PRIME_BUDGET` | `3000` | characters in the briefing |
 | `endSession` | `PI_AKB_END_SESSION` | `true` | archive the session layer on exit |
 
 The memory layers themselves come from akb's `memory.yaml` (`AKB_MEMORY_CONFIG`) and the

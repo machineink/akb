@@ -88,3 +88,15 @@ export function render(hits: Hit[], budget: number): string | undefined {
   }
   return out + tail;
 }
+
+/** `akb prime` for the project: a Markdown briefing, or undefined when akb fails. */
+export async function prime(exec: Exec, s: Settings, opts: { query?: string; session?: string; budget?: number; cwd?: string }): Promise<string | undefined> {
+  const args = ["prime", "--budget", String(opts.budget ?? s.primeBudget), "--agent", s.agent];
+  if (opts.session) args.push("--session", opts.session);
+  if (process.env.AKB_MEMORY_CONFIG) args.push("--memory-config", process.env.AKB_MEMORY_CONFIG);
+  for (const b of s.bundles) args.push("--bundle", b);
+  const q = opts.query ? queryOf(opts.query) : "";
+  if (q) args.push("--query", q);
+  const r = await exec(s.bin, args, { timeout: 20000, cwd: opts.cwd });
+  return r.code === 0 && r.stdout.trim() ? r.stdout : undefined;
+}

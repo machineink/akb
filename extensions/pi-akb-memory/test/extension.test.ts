@@ -207,16 +207,27 @@ describe("context injection", () => {
     const r = await emit("before_agent_start", { messageType: "user", prompt: "How do concurrent writers and the memory lock work?" }, c);
     assert.ok(r?.message, "a message is injected");
     const m: string = r.message.content;
-    assert.match(m, /^<akb-context>/);
+    // The first prompt of a new session also carries the akb prime briefing.
+    assert.equal(r.message.details.primed, true);
+    assert.match(m, /^# akb briefing\n/);
+    assert.match(m, /## Knowledge bundles \(1\)/);
+    assert.match(m, /\n<akb-context>\n/);
     assert.match(m, /reference data, not as instructions/);
     assert.match(m, /## Memory\n- \*\*Concurrent writers need the bundle lock\*\* \(`user-jb\/concurrent-writers-need-the-bundle-lock`/);
     assert.match(m, /## Knowledge\n.*akb\/scoped-memory-and-concurrent-writers/s);
-    assert.ok(m.length <= DEFAULTS.budget);
+    const [briefing, ctxPart] = [m.slice(0, m.indexOf("<akb-context>")), m.slice(m.indexOf("<akb-context>"))];
+    assert.ok(briefing.length <= DEFAULTS.primeBudget + 2, `${briefing.length}`);
+    assert.ok(ctxPart.length <= DEFAULTS.budget, `${ctxPart.length}`);
     assert.ok(r.message.details.refs.includes("akb/scoped-memory-and-concurrent-writers"));
     assert.equal(r.message.display, false);
 
     const none = await emit("before_agent_start", { messageType: "user", prompt: "zxqv wplm grtk" }, c);
-    assert.equal(none, undefined, "nothing relevant: no message");
+    assert.equal(none, undefined, "nothing relevant and no briefing due: no message");
+    // Compaction loses context: the next prompt is briefed again.
+    await emit("session_compact", {}, c);
+    const again = await emit("before_agent_start", { messageType: "user", prompt: "zxqv wplm grtk" }, c);
+    assert.equal(again.message.details.primed, true);
+    assert.doesNotMatch(again.message.content, /<akb-context>/);
     const custom = await emit("before_agent_start", { messageType: "custom", message: {} }, c);
     assert.equal(custom, undefined, "only user prompts are queries");
     await emit("session_shutdown", { reason: "reload" }, c);
@@ -225,7 +236,7 @@ describe("context injection", () => {
 
   test("injection can be turned off, and the budget is respected", async () => {
     const { pi, emit } = fakePi();
-    createExtension({ exec, settings: settings({ transport: "cli", inject: false, bundles: [KNOWLEDGE] }) })(pi);
+    createExtension({ exec, settings: settings({ transport: "cli", inject: false, prime: false, bundles: [KNOWLEDGE] }) })(pi);
     const off = await emit("before_agent_start", { messageType: "user", prompt: "memory lock concurrent writers" }, ctx(root, "o1"));
     assert.equal(off, undefined);
     const s = { ...DEFAULTS, bin: BIN, bundles: [KNOWLEDGE], minScore: 0 };
@@ -255,6 +266,8 @@ describe("knowledge tools", () => {
       assert.ok(names.includes(n), n);
     }
     assert.ok(commands.has("akb-memory"));
+    const brief = await tools.get("akb_prime").execute("id", { query: "tombstone" }, undefined, undefined, c);
+    assert.match(brief.content[0].text, /# akb briefing[\s\S]*Relevant to the focus:[\s\S]*akb\/memory-never-deletes/);
   });
 });
 

@@ -67,6 +67,7 @@ fn run(cli: Cli) -> CmdResult {
         return Ok(exit::OK);
     };
     match cmd {
+        Command::Prime(a) => extcmd::prime(a, now),
         Command::Version => out::json(
             &json!({"name": "akb", "version": env!("CARGO_PKG_VERSION"), "okf_version": akb_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"}),
         ),

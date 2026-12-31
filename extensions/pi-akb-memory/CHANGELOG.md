@@ -11,4 +11,6 @@
 - Context injection: before each prompt, relevant memory and knowledge are injected within a
   budget, and nothing is injected when nothing is relevant.
 - Transport: the per-user akb daemon's socket, with the `akb` CLI as fallback.
+- `akb_prime` and an automatic briefing on the first prompt of a new, resumed or compacted
+  session.
 - The session's memory layer is archived when pi exits.

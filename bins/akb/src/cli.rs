@@ -316,6 +316,9 @@ pub enum Command {
     Federation(crate::ext::FederationCmd),
     /// Fetch one concept from an akb-server by `ai-xf://<namespace>/<id>` (AI-XF §9.8).
     Get(crate::ext::GetArgs),
+    /// A short briefing for an agent that lost its session: the knowledge bundles here, where
+    /// to start, recent changes and open contradictions, and the scoped memory (Markdown).
+    Prime(crate::ext::PrimeArgs),
     /// Print version information.
     Version,
 }
