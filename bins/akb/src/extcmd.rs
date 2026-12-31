@@ -1172,9 +1172,19 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         actor: a.actor,
         allow_human_actor: a.allow_human_actor,
         unrestricted: a.unrestricted,
+        tools: a.tools,
+        deny_tools: a.deny_tools,
         scopes,
         cwd: std::env::current_dir().ok(),
     };
+    let probe = akb_mcp::Toolbox::new(cfg.clone());
+    let unknown = probe.unknown_tools();
+    if !unknown.is_empty() {
+        return Err(OkfError::usage(format!(
+            "--tools/--deny-tools: no such tool: {} (see `akb mcp --list-tools`)",
+            unknown.join(", ")
+        )));
+    }
     if a.print_config {
         return crate::out::json(&serde_json::to_value(&cfg).unwrap_or_default());
     }

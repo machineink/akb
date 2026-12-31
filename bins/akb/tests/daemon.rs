@@ -150,6 +150,52 @@ fn handshake_version_and_auth() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("already running"));
 }
 
+/// The proxy refuses tools outside its list, and so does the daemon if asked directly.
+#[test]
+fn tool_list_applies_through_the_daemon() {
+    let d = tempfile::tempdir().unwrap();
+    let run = d.path().join("run");
+    let _dm = start(&run, &[]);
+    let mut cfg = config(d.path(), "s1");
+    cfg.deny_tools = vec!["memory_remember".into()];
+    let mut tb = akb_mcp::Toolbox::new(cfg);
+    let remote = std::sync::Arc::new(RemoteClient::connect(&run, &tb.config).unwrap());
+    tb.remote = Some(std::sync::Arc::clone(&remote));
+    let note = args(json!({"title": "t", "content": "c"}));
+    let refused = "not enabled on this server";
+    let e = tb.call("memory_remember", &note).unwrap_err();
+    assert!(e.message.contains(refused), "{}", e.message);
+    let e = remote.call("memory_remember", &note).unwrap_err();
+    assert!(e.message.contains(refused), "{}", e.message);
+    tb.call("memory_scopes", &Map::new()).unwrap();
+
+    // A client that predates the tool lists sends neither field; the rest still applies.
+    let mut old = config(d.path(), "s1");
+    old.read_only = true;
+    let mut old = serde_json::to_value(&old).unwrap();
+    old.as_object_mut().unwrap().remove("tools");
+    old.as_object_mut().unwrap().remove("deny_tools");
+    let c = RemoteClient::connect_raw(
+        &run,
+        json!({"protocol": PROTOCOL, "token": read_token(&run).unwrap(), "config": old}),
+    )
+    .unwrap();
+    let e = c.call("memory_remember", &note).unwrap_err();
+    assert!(e.message.contains("read-only"), "{}", e.message);
+}
+
+/// `s` without the hash after each `sha256:`. Etags hash the write timestamp, so they differ
+/// between two stores written in different seconds.
+fn mask_etags(s: &str) -> String {
+    let mut parts = s.split("sha256:");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for p in parts {
+        out.push_str("sha256:…");
+        out.push_str(p.trim_start_matches(|c: char| c.is_ascii_hexdigit()));
+    }
+    out
+}
+
 /// The same calls in direct mode and through the daemon give the same answers.
 #[test]
 fn proxy_and_direct_agree() {
@@ -216,7 +262,11 @@ fn proxy_and_direct_agree() {
         let y = proxied.call(tool, &args(a));
         match (x, y) {
             (Ok(x), Ok(y)) => assert_eq!(norm(&x), norm(&y), "{tool}"),
-            (Err(x), Err(y)) => assert_eq!((x.kind, x.message), (y.kind, y.message), "{tool}"),
+            (Err(x), Err(y)) => assert_eq!(
+                (x.kind, mask_etags(&x.message)),
+                (y.kind, mask_etags(&y.message)),
+                "{tool}"
+            ),
             (x, y) => panic!("{tool}: direct {x:?} vs proxied {y:?}"),
         }
     }

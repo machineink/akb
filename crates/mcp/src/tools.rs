@@ -29,11 +29,32 @@ pub struct Config {
     pub allow_human_actor: bool,
     /// Allow `bundle`/`schema`/`federation` arguments outside the configured roots.
     pub unrestricted: bool,
+    /// Offer only these tools: names, or prefixes ending in `*` (`memory_*`). `None` offers all.
+    pub tools: Option<Vec<String>>,
+    /// Never offer these tools (same patterns). Wins over `tools`. Optional on the wire: daemon
+    /// clients that predate it leave it out.
+    #[serde(default)]
+    pub deny_tools: Vec<String>,
     /// Scoped memory (ADR 0001): when set, `memory_*` calls without a `bundle` argument use
     /// the session/agent/user/global layers instead of one bundle.
     pub scopes: Option<akb_memory::federation::MemoryConfig>,
     /// Working directory for project detection (default: the process's).
     pub cwd: Option<PathBuf>,
+}
+
+/// Whether `pattern`, a tool name or a prefix ending in `*`, matches `name`.
+fn matches_tool(pattern: &str, name: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => pattern == name,
+    }
+}
+
+impl Config {
+    fn offers(&self, name: &str) -> bool {
+        let any = |list: &[String]| list.iter().any(|p| matches_tool(p, name));
+        self.tools.as_deref().is_none_or(any) && !any(&self.deny_tools)
+    }
 }
 
 /// A tool description.
@@ -90,12 +111,26 @@ impl Toolbox {
         tb
     }
 
+    /// Entries of [`Config::tools`] and [`Config::deny_tools`] that match no tool. Callers
+    /// should refuse to start on any: a misspelt deny entry would leave its tool enabled.
+    pub fn unknown_tools(&self) -> Vec<&str> {
+        let c = &self.config;
+        c.tools
+            .iter()
+            .flatten()
+            .chain(&c.deny_tools)
+            .filter(|p| !self.entries.iter().any(|e| matches_tool(p, e.spec.name)))
+            .map(String::as_str)
+            .collect()
+    }
+
     /// Tool specs visible under the configuration.
     pub fn list(&self) -> Vec<&ToolSpec> {
         self.entries
             .iter()
             .map(|e| &e.spec)
             .filter(|s| s.read_only || !self.config.read_only)
+            .filter(|s| self.config.offers(s.name))
             .collect()
     }
 
@@ -119,6 +154,11 @@ impl Toolbox {
             .iter()
             .find(|e| e.spec.name == name)
             .ok_or_else(|| OkfError::usage(format!("unknown tool {name:?}")))?;
+        if !self.config.offers(name) {
+            return Err(OkfError::usage(format!(
+                "tool {name} is not enabled on this server"
+            )));
+        }
         if !e.spec.read_only && self.config.read_only {
             return Err(OkfError::usage(format!(
                 "tool {name} writes files and the server is read-only"

@@ -86,6 +86,8 @@ akb never edits harness configuration. The person or the installer applies the s
 | | `AKB_LOCK_TIMEOUT_MS` | Wait for a bundle lock (default 5000) before failing with `busy` |
 | `--actor <actor>` | `AKB_ACTOR` | Provenance recorded on writes (`generated.by`) |
 | `--read-only` | | Hide and refuse every tool that writes files |
+| `--tools <list>` | | Offer only these tools: comma-separated names, or prefixes ending in `*` (`okf_*`) |
+| `--deny-tools <list>` | | Hide and refuse these tools (same patterns; wins over `--tools`) |
 | `--allow-human-actor` | | Let tool calls record `human:` actors. **Leave off for agents.** |
 | `--unrestricted` | | Allow tool arguments to name paths outside `--bundle`/`--memory` |
 | `--now <instant>` | `AKB_NOW` | Pin the clock |

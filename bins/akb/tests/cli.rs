@@ -528,6 +528,33 @@ fn mcp_stdio_roundtrip() {
 }
 
 #[test]
+fn mcp_tool_lists() {
+    let (code, v, _) = akb(&[
+        "mcp",
+        "--tools",
+        "okf_get,memory_*",
+        "--deny-tools",
+        "memory_forget",
+        "--list-tools",
+    ]);
+    assert_eq!(code, 0, "{v}");
+    let names: Vec<&str> = v["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"okf_get") && names.contains(&"memory_recall"));
+    assert!(!names.contains(&"memory_forget") && !names.contains(&"sparql_query"));
+
+    // A misspelt name stops the server instead of leaving the tool on.
+    for flag in ["--tools", "--deny-tools"] {
+        let (code, _, _) = akb(&["mcp", flag, "sparql_qurey"]);
+        assert_eq!(code, 4);
+    }
+}
+
+#[test]
 fn mcp_security_guards() {
     use std::io::{BufRead, BufReader, Write};
     let d = tempfile::tempdir().unwrap();
