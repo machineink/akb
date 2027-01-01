@@ -1148,6 +1148,8 @@ impl MemoryStore {
         if let Target::Local(cb) = cb {
             pairs.push((cb, Self::memory_id(ca)));
         }
+        // Both memories may declare the edge; resolve every declaration, then log once.
+        let mut resolved: Vec<(&Concept, String)> = vec![];
         for (decl, other_id) in pairs {
             let mut links: Vec<Value> = list_items(decl.frontmatter.get("links"))
                 .into_iter()
@@ -1167,21 +1169,35 @@ impl MemoryStore {
                 let doc = edit::set_key(&self.read_doc(decl)?, "links", &Value::Array(links))
                     .map_err(|e| OkfError::validation(e.to_string()))?;
                 atomic_write(&self.root, &decl.path, &doc)?;
-                self.log(
-                    now,
-                    "Resolution",
-                    &format!(
-                        "`{}` vs `{}`: {outcome} (by {by})",
-                        Self::memory_id(decl),
-                        other_id
-                    ),
-                )?;
-                return self.reload(&decl.path);
+                resolved.push((decl, other_id));
             }
         }
-        Err(OkfError::validation(format!(
-            "no contradicts edge between {a} and {b_ref}"
-        )))
+        let Some((decl, other_id)) = resolved.first() else {
+            return Err(OkfError::validation(format!(
+                "no contradicts edge between {a} and {b_ref}"
+            )));
+        };
+        self.log(
+            now,
+            "Resolution",
+            &format!(
+                "`{}` vs `{}`: {outcome} (by {by})",
+                Self::memory_id(decl),
+                other_id
+            ),
+        )?;
+        self.reload(&decl.path)
+    }
+
+    /// Whether memory `from` has a `rel` edge to `to` (a memory here or a qualified ref).
+    pub fn declares(&self, from: &str, rel: &str, to: &str) -> Result<bool, OkfError> {
+        let b = self.bundle()?;
+        let f = self.require(&b, from)?;
+        let to = self.target_id(&self.target(&b, to)?);
+        Ok(list_items(f.frontmatter.get("links")).iter().any(|l| {
+            l.get("rel").and_then(Value::as_str) == Some(rel)
+                && l.get("to").and_then(Value::as_str) == Some(to.as_str())
+        }))
     }
 
     /// Retire a memory as a tombstone: `status: deprecated`, optional successor

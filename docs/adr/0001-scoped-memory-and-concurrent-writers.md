@@ -343,7 +343,9 @@ Changes made while implementing this ADR:
 - **Lock implementation.** The lock uses `std::fs::File::lock`/`try_lock` (flock on Unix,
   LockFileEx on Windows), so no new dependency. `AKB_LOCK_TIMEOUT_MS` overrides the 5 s wait.
 - **`if_match`.** The CLI and MCP tools take `if_match` per call. On `link`/`contradict` it
-  applies to the source memory, and on `resolve` to the first memory.
+  applies to the source memory, and on `resolve` to the first memory. `resolve` finds the edge
+  whichever memory declares it (a cross-layer edge lives in its source's layer, so the order of
+  the two refs does not matter) and resolves every declaration when both sides declared it.
 - **Choosing a mode.** `akb mcp` serves the scoped layers in three cases: with `--scoped`, with
   `--memory-config`, or when neither `--memory` nor `--bundle` is given. `--memory <dir>`
   always keeps single-bundle mode. A tool call that passes `bundle` also uses that one bundle.

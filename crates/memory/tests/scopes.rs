@@ -555,3 +555,51 @@ fn promote_copies_footnote_like_text_verbatim() {
     let body = out["promoted"]["body"].as_str().unwrap();
     assert!(body.starts_with("A [^n1]\n\n[^n1]: x\n\nMore."), "{body}");
 }
+
+#[test]
+fn resolve_finds_cross_layer_edges_in_either_order() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    f.remember(&rem("Builds use nextest", "a"), None, t())
+        .unwrap();
+    f.remember(&rem("Builds use cargo test", "g"), Some(Scope::Agent), t())
+        .unwrap();
+    f.contradict(
+        "session-s1/builds-use-nextest",
+        "agent-pi/builds-use-cargo-test",
+        None,
+        t(),
+    )
+    .unwrap();
+    // The edge lives in the session layer; naming the agent memory first still finds it.
+    let r = f
+        .resolve(
+            "agent-pi/builds-use-cargo-test",
+            "session-s1/builds-use-nextest",
+            "both-stand",
+            "process:review",
+            t(),
+        )
+        .unwrap();
+    assert_eq!(r.scope, Scope::Session);
+    let links = r.record.frontmatter["links"].as_array().unwrap();
+    assert_eq!(links[0]["state"], "resolved");
+    // Without an edge, the error names both qualified refs.
+    f.remember(&rem("Unrelated", "u"), Some(Scope::Agent), t())
+        .unwrap();
+    let e = f
+        .resolve(
+            "agent-pi/unrelated",
+            "session-s1/builds-use-nextest",
+            "both-stand",
+            "process:review",
+            t(),
+        )
+        .unwrap_err();
+    assert!(
+        e.message
+            .contains("agent-pi/unrelated and session-s1/builds-use-nextest"),
+        "{}",
+        e.message
+    );
+}

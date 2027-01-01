@@ -1031,7 +1031,9 @@ impl MemoryFederation {
         Ok(self.scoped(&l, self.store(&l)?.contradict(&id, &b, note, now)?))
     }
 
-    /// Resolve a contradiction declared on `a` (or on `b` when both share a layer).
+    /// Resolve a contradiction between `a` and `b`, whichever of them declares it (a cross-layer
+    /// edge lives in its source's layer). Every declaration is resolved. `if_match` applies to
+    /// `a`.
     pub fn resolve(
         &self,
         a: &str,
@@ -1040,9 +1042,45 @@ impl MemoryFederation {
         by: &str,
         now: Instant,
     ) -> Result<ScopedRecord, OkfError> {
-        let (l, id) = self.edit_layer(a)?;
-        let b = self.ref_from(&l, b)?;
-        Ok(self.scoped(&l, self.store(&l)?.resolve(&id, &b, outcome, by, now)?))
+        let (la, ida) = self.route(a)?;
+        let (lb, idb) = self.route(b)?;
+        let same = la.namespace == lb.namespace;
+        let (sa, sb) = (self.store(&la)?, self.store(&lb)?);
+        let b_from_a = self.ref_from(&la, b)?;
+        let a_from_b = self.ref_from(&lb, a)?;
+        let a_side = sa.declares(&ida, "contradicts", &b_from_a)?;
+        let b_side = sb.declares(&idb, "contradicts", &a_from_b)?;
+        let mut out = None;
+        if a_side || (same && b_side) {
+            // In one layer the store resolves both declarations.
+            self.check_writable(&la)?;
+            out = Some(self.scoped(&la, sa.resolve(&ida, &b_from_a, outcome, by, now)?));
+        }
+        if !same && b_side && (out.is_none() || self.check_writable(&lb).is_ok()) {
+            self.check_writable(&lb)?;
+            if out.is_none()
+                && let Some(want) = &self.if_match
+            {
+                let have = self.store(&la)?.get(&ida)?.etag;
+                if &have != want {
+                    return Err(OkfError::conflict(format!(
+                        "memory {}/{ida} changed since it was read (etag {have}, expected {want})",
+                        la.namespace
+                    )));
+                }
+            }
+            let r = sb
+                .with_if_match(None)
+                .resolve(&idb, &a_from_b, outcome, by, now)?;
+            out.get_or_insert(self.scoped(&lb, r));
+        }
+        out.ok_or_else(|| {
+            OkfError::validation(format!(
+                "no contradicts edge between {}/{ida} and {}/{idb}",
+                la.namespace, lb.namespace
+            ))
+            .with_hint("record one with memory_contradict first")
+        })
     }
 
     /// Tombstone a memory in its layer.

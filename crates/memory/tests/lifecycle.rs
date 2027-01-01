@@ -211,3 +211,37 @@ fn same_second_edit_resets_trust_and_keeps_mirrors() {
     let e = store.link(&y.id, "references", &x.id, None, now).unwrap();
     assert_eq!(e.body.matches("## Related").count(), 1, "{}", e.body);
 }
+
+fn store_with(titles: &[&str]) -> (tempfile::TempDir, MemoryStore) {
+    let dir = tempfile::tempdir().unwrap();
+    let now = t("2026-07-01T10:00:00Z");
+    let store = MemoryStore::open_or_init(dir.path().join("m"), "a/1", Some("m"), now).unwrap();
+    for title in titles {
+        store
+            .remember(
+                &Remember {
+                    title: title.to_string(),
+                    content: "x".into(),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+    }
+    (dir, store)
+}
+
+#[test]
+fn resolve_closes_contradictions_declared_by_both_sides() {
+    let now = t("2026-07-01T10:00:00Z");
+    let (_d, store) = store_with(&["A", "B"]);
+    store.contradict("a", "b", None, now).unwrap();
+    store.contradict("b", "a", None, now).unwrap();
+    store
+        .resolve("a", "b", "both-stand", "process:review", now)
+        .unwrap();
+    let b = store.bundle().unwrap();
+    assert!(store.open_contradictions(&b).is_empty());
+    let log = std::fs::read_to_string(store.root().join("log.md")).unwrap();
+    assert_eq!(log.matches("**Resolution**").count(), 1, "{log}");
+}
