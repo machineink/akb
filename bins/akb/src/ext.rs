@@ -41,7 +41,8 @@ pub enum AixfCmd {
         /// Concept ID or AI-XF id.
         concept: Option<String>,
     },
-    /// Explain how a reference resolves across a federation (AI-XF §9.2).
+    /// Explain how a reference resolves across a federation (AI-XF §9.2); exit 1 when it does
+    /// not resolve.
     Resolve {
         /// federation.ai-xf.yaml, a directory to scan for bundles, or an akb-server URL
         /// (`http(s)://host`), which resolves with `/akb/v1/resolve`.
@@ -52,9 +53,10 @@ pub enum AixfCmd {
         /// The reference (`id`, `namespace/id`, `ai-xf://namespace/id` or a path).
         reference: String,
     },
-    /// Validate a federation manifest and the bundles it holds.
+    /// Validate a federation manifest and the bundles it holds: manifest and loading issues,
+    /// bundles not held locally, and each held bundle's level (exit 1 on an error issue).
     Federation {
-        /// federation.ai-xf.yaml.
+        /// federation.ai-xf.yaml, or a directory to scan for bundles.
         manifest: String,
     },
     /// List contradictions and their state.

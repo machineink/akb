@@ -90,6 +90,81 @@ fn help_hint_and_version_say_akb() {
 }
 
 #[test]
+fn aixf_federation_reports_issues_and_not_held() {
+    let fed = repo("testdata/aixf-federation/federation.ai-xf.yaml");
+    let r = akb(&["aixf", "federation", &fed]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.json["valid"], true);
+    assert!(
+        r.json["not_held"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["namespace"] == "example-payments"),
+        "{}",
+        r.json
+    );
+    // A directory is scanned for bundles, as in `aixf resolve`.
+    let r = akb(&["aixf", "federation", &repo("testdata/aixf-federation")]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.json["order"].as_array().unwrap().len(), 2);
+
+    let d = tempfile::tempdir().unwrap();
+    let bad = d.path().join("federation.ai-xf.yaml");
+    std::fs::write(
+        &bad,
+        "ai-xf: \"0.6\"\nfederation: f\nbundles:\n  - namespace: a\n    source: path\n    path: ./missing\n  - namespace: a\n    source: path\n  - namespace: c\n    source: bogus\n",
+    )
+    .unwrap();
+    let r = akb(&["aixf", "federation", &bad.display().to_string()]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert_eq!(r.json["valid"], false);
+    assert!(r.json["errors"].as_u64().unwrap() >= 3, "{}", r.json);
+    let issues = r.json["issues"].to_string();
+    assert!(
+        issues.contains("missing") && issues.contains("bogus") && issues.contains("duplicate"),
+        "{issues}"
+    );
+    assert!(!r.json["not_held"].as_array().unwrap().is_empty());
+
+    // A YAML syntax error is a validation error; a missing file is an I/O error.
+    let syntax = d.path().join("bad.yaml");
+    std::fs::write(&syntax, "bundles: [\n").unwrap();
+    let r = akb(&["aixf", "federation", &syntax.display().to_string()]);
+    assert_eq!(
+        (r.code, r.json["error"]["kind"].as_str()),
+        (1, Some("validation")),
+        "{}",
+        r.stdout
+    );
+    let r = akb(&[
+        "aixf",
+        "resolve",
+        &syntax.display().to_string(),
+        "--from",
+        "a",
+        "x",
+    ]);
+    assert_eq!(
+        (r.code, r.json["error"]["kind"].as_str()),
+        (1, Some("validation"))
+    );
+    let missing = d.path().join("nope.yaml").display().to_string();
+    let r = akb(&["aixf", "federation", &missing]);
+    assert_eq!((r.code, r.json["error"]["kind"].as_str()), (2, Some("io")));
+}
+
+#[test]
+fn aixf_resolve_exits_1_when_the_reference_does_not_resolve() {
+    let fed = repo("testdata/aixf-federation/federation.ai-xf.yaml");
+    let r = akb(&["aixf", "resolve", &fed, "--from", "household", "customers"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    let r = akb(&["aixf", "resolve", &fed, "--from", "nope", "customers"]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert!(r.json["resolution"]["error"].is_string(), "{}", r.json);
+}
+
+#[test]
 fn linkml_help_names_the_okf_schema() {
     for args in [
         vec!["linkml", "schema", "--help"],

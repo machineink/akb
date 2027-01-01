@@ -1,6 +1,6 @@
 //! Extension command implementations.
 
-use akb_okf::envelope::OkfError;
+use akb_okf::envelope::{OkfError, exit};
 use akb_okf::{Bundle, Instant, validate};
 use serde_json::Value;
 
@@ -97,6 +97,23 @@ fn load_aixf(path: &str) -> Result<akb_aixf::identity::AixfBundle, OkfError> {
         .map_err(|e| OkfError::io(format!("load bundle {path}: {e}")))
 }
 
+/// A federation from a `federation.ai-xf.yaml` or, for a directory, the bundles found under it.
+/// An unreadable file is an I/O error (exit 2); a manifest that does not parse is a validation
+/// error (exit 1).
+fn load_federation(path: &str) -> Result<akb_aixf::federation::Federation, OkfError> {
+    use akb_aixf::{AixfError, federation::Federation};
+    let p = std::path::Path::new(path);
+    let fed = if p.is_dir() {
+        Federation::discover(p)
+    } else {
+        Federation::load(p)
+    };
+    fed.map_err(|e| match e {
+        AixfError::Manifest { .. } => OkfError::validation(e.to_string()),
+        _ => OkfError::io(e.to_string()),
+    })
+}
+
 fn find_concept<'a>(
     ab: &'a akb_aixf::identity::AixfBundle,
     r: &str,
@@ -178,7 +195,7 @@ pub fn typed_edges(b: &Bundle) -> Result<Vec<Value>, OkfError> {
 }
 
 pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
-    use akb_aixf::{canonical, conformance, contradictions, federation::Federation, stats};
+    use akb_aixf::{canonical, conformance, contradictions, stats};
     use serde_json::json;
     let out = crate::out::json;
     match c {
@@ -264,28 +281,34 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
             if is_http_url(&federation) {
                 return resolve_remote(&federation, &from, &reference);
             }
-            let p = std::path::Path::new(&federation);
-            let fed = if p.is_dir() {
-                Federation::discover(p)
-            } else {
-                Federation::load(p)
-            }
-            .map_err(|e| OkfError::io(e.to_string()))?;
+            let fed = load_federation(&federation)?;
             let r = fed.resolve(&from, "", &reference);
             let explain = fed.explain(&from, "", &reference);
+            let failed = r.error.is_some();
             out(
                 &json!({"command": "aixf resolve", "order": fed.federation_order(Some(&from)), "resolution": r, "explain": explain}),
-            )
+            )?;
+            Ok(if failed { exit::VALIDATION } else { exit::OK })
         }
         AixfCmd::Federation { manifest } => {
-            let fed = Federation::load(&manifest).map_err(|e| OkfError::io(e.to_string()))?;
+            let fed = load_federation(&manifest)?;
             let mut bundles = vec![];
             for ns in fed.federation_order(None) {
                 bundles.push(json!({"namespace": ns, "level": akb_aixf::conformance::conformance_level_federated(&fed, ns)}));
             }
+            let errors = fed
+                .issues
+                .iter()
+                .filter(|i| i.severity == akb_okf::rules::Severity::Error)
+                .count();
             out(
-                &json!({"command": "aixf federation", "manifest": manifest, "order": fed.federation_order(None), "bundles": bundles}),
-            )
+                &json!({"command": "aixf federation", "manifest": manifest, "order": fed.federation_order(None), "bundles": bundles, "issues": fed.issues, "not_held": fed.not_held, "errors": errors, "valid": errors == 0}),
+            )?;
+            Ok(if errors > 0 {
+                exit::VALIDATION
+            } else {
+                exit::OK
+            })
         }
         AixfCmd::Contradictions {
             bundle,
