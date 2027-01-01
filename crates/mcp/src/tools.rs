@@ -116,8 +116,9 @@ impl Toolbox {
         tb
     }
 
-    /// Entries of [`Config::tools`] and [`Config::deny_tools`] that match no tool. Callers
-    /// should refuse to start on any: a misspelt deny entry would leave its tool enabled.
+    /// Entries of [`Config::tools`] and [`Config::deny_tools`] that match no tool. `akb mcp`
+    /// refuses to start on an unknown `tools` entry (a typo would hide a tool) and warns on an
+    /// unknown `deny_tools` entry (it may name a tool of a newer akb).
     pub fn unknown_tools(&self) -> Vec<&str> {
         let c = &self.config;
         c.tools

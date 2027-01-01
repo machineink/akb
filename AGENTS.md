@@ -38,9 +38,9 @@ All three run the same code. Pick by what the harness supports; mixing them is f
   format, file write and exit code. `akb mcp --list-tools` prints the MCP tool catalog with
   input schemas. Read these instead of scraping `--help`.
 - **Time is injectable.** `--now <RFC3339>` / `AKB_NOW` pins the clock for staleness and for
-  `generated.at`. Use it in tests and reproducible builds. MCP tools that only read also take
-  an optional `now` argument (RFC 3339) that pins staleness for that call; tools that write
-  never take the time from arguments, so a caller cannot back-date provenance.
+  `generated.at`. Use it in tests and reproducible builds. MCP tools never take the time from
+  their arguments (`akb mcp --now` pins it for the whole server), so a caller cannot back-date
+  provenance.
 - **Version:** `akb --version` (or `-V`) prints `akb <version>`; `akb version` prints JSON.
 
 ## 2. Wiring a harness

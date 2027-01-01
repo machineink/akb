@@ -653,6 +653,26 @@ fn validate_warns_about_an_empty_directory() {
 }
 
 #[test]
+fn docs_match_the_mcp_now_and_deny_tools_behaviour() {
+    // No tool takes a `now` argument, so the docs must not offer one.
+    let r = akb(&["mcp", "--list-tools"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    for t in r.json["tools"].as_array().unwrap() {
+        let props = t["input_schema"]["properties"].as_object().unwrap();
+        assert!(!props.contains_key("now"), "{} declares now", t["name"]);
+    }
+    let agents = std::fs::read_to_string(repo("AGENTS.md")).unwrap();
+    assert!(!agents.contains("optional `now` argument"), "AGENTS.md");
+    // An unknown --deny-tools name is a warning (see mcp_tool_filters_and_memory_settings).
+    let readme = std::fs::read_to_string(repo("README.md")).unwrap();
+    assert!(
+        !readme.contains("An unknown name stops the server from starting"),
+        "README.md"
+    );
+    assert!(readme.contains("unknown `--deny-tools` name"), "README.md");
+}
+
+#[test]
 fn mcp_tool_filters_and_memory_settings() {
     let r = akb(&["mcp", "--tools", " okf_get , okf_list ", "--list-tools"]);
     assert_eq!(
