@@ -464,3 +464,24 @@ fn outputs_name_the_command_and_bundle() {
     assert_eq!(r.json["report"]["unmet"][0][1], unmet[0]["reason"]);
     assert_eq!(r.json["level"], r.json["report"]["level"]);
 }
+
+#[test]
+fn validate_warns_about_an_empty_directory() {
+    let d = tempfile::tempdir().unwrap();
+    let empty = d.path().display().to_string();
+    let r = akb(&["validate", &empty]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(
+        r.json["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["rule"] == "okf/bundle/empty" && f["severity"] == "WARN"),
+        "{}",
+        r.json
+    );
+    let r = akb(&["validate", &empty, "--promote", "okf/bundle/empty"]);
+    assert_eq!(r.code, 1);
+    let r = akb(&["validate", &repo("testdata/okfcli-valid")]);
+    assert!(!r.stdout.contains("okf/bundle/empty"));
+}
