@@ -204,7 +204,21 @@ export async function prime(
 
 /** The refs (`namespace/id`) a briefing lists. */
 export function briefingRefs(markdown: string): string[] {
-  return [...markdown.matchAll(/^- \*\*.*?\*\* \(`([^`\s]+\/[^`\s]+)`/gm)].map((m) => m[1]);
+  // Parsed by hand, not with a regular expression: briefing text comes from bundles, and a
+  // backtracking pattern could be made slow by crafted titles.
+  const refs: string[] = [];
+  for (const line of markdown.split("\n")) {
+    if (!line.startsWith("- **")) continue;
+    const open = line.indexOf("** (`", 4);
+    if (open < 0) continue;
+    const start = open + 5;
+    const end = line.indexOf("`", start);
+    if (end < 0) continue;
+    const ref = line.slice(start, end);
+    const slash = ref.indexOf("/");
+    if (slash > 0 && slash < ref.length - 1 && !/\s/.test(ref)) refs.push(ref);
+  }
+  return refs;
 }
 
 /**

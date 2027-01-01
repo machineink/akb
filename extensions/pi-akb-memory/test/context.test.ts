@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { AkbError, clean, createExtension, DEFAULTS, type Exec, frameBriefing, type Hit, prime, render, retrieve, searchQuery, type Settings } from "../src/index.ts";
+import { AkbError, briefingRefs, clean, createExtension, DEFAULTS, type Exec, frameBriefing, type Hit, prime, render, retrieve, searchQuery, type Settings } from "../src/index.ts";
 import { ctx, fakePi, run } from "./helpers.ts";
 
 type Call = { command: string; args: string[]; options?: { cwd?: string } };
@@ -267,4 +267,20 @@ test("F23: /akb-memory prints to stderr without a UI", async () => {
   const v = JSON.parse(out.join(""));
   assert.equal(v.transport, "cli");
   assert.deepEqual(v.invalid, ["x: y: bad"]);
+});
+
+test("briefingRefs lists the refs a briefing names, in linear time on crafted text", () => {
+  const md = [
+    "# akb briefing",
+    "- **Trust tier** (`akb/trust-tier`, Term): x",
+    "- **Memory** (`session-r1@2027-01-r1/flaky`): y",
+    "- **No ref** (Term)",
+    "- plain line (`not/a-ref`)",
+  ].join("\n");
+  assert.deepEqual(briefingRefs(md), ["akb/trust-tier", "session-r1@2027-01-r1/flaky"]);
+  // CodeQL js/polynomial-redos: a long line of `!/` repetitions must not be slow.
+  const evil = "- **** (`" + "!/".repeat(200_000);
+  const t0 = Date.now();
+  assert.deepEqual(briefingRefs(evil), []);
+  assert.ok(Date.now() - t0 < 500, `${Date.now() - t0} ms`);
 });
