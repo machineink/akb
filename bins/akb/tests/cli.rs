@@ -1289,3 +1289,36 @@ fn mcp_uses_the_pinned_clock() {
     assert_eq!(stale("2029-01-01T00:00:00Z"), true);
     assert_eq!(stale("2027-01-01T00:00:00Z"), false);
 }
+
+#[test]
+fn memory_refuses_a_blank_if_match() {
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    akb(&["memory", "init", &m]);
+    akb(&[
+        "memory",
+        "remember",
+        &m,
+        "--title",
+        "A claim",
+        "--content",
+        "x",
+    ]);
+    for blank in ["", " "] {
+        let (code, v, _) = akb(&[
+            "memory",
+            "update",
+            &m,
+            "a-claim",
+            "--append",
+            "y",
+            "--if-match",
+            blank,
+        ]);
+        assert_eq!(
+            (code, v["error"]["kind"].as_str()),
+            (4, Some("usage")),
+            "{v}"
+        );
+    }
+}

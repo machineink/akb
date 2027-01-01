@@ -18,6 +18,16 @@ fn actor(tb: &Toolbox, a: &Map<String, Value>) -> Result<String, OkfError> {
     Ok(actor)
 }
 
+/// `if_match`, refusing a blank etag: it would silently turn the check off.
+fn if_match(a: &Map<String, Value>) -> Result<Option<String>, OkfError> {
+    match a.get("if_match").and_then(Value::as_str) {
+        Some(e) if e.trim().is_empty() => Err(OkfError::usage(
+            "if_match is empty; pass the etag from memory_get, or leave if_match out",
+        )),
+        e => Ok(e.map(str::to_string)),
+    }
+}
+
 fn store(tb: &Toolbox, a: &Map<String, Value>, create: bool) -> Result<MemoryStore, OkfError> {
     let root = tb.memory_path(a)?;
     let actor = actor(tb, a)?;
@@ -26,7 +36,7 @@ fn store(tb: &Toolbox, a: &Map<String, Value>, create: bool) -> Result<MemorySto
     } else {
         MemoryStore::open(root, actor)
     }?;
-    Ok(st.with_if_match(s(a, "if_match")))
+    Ok(st.with_if_match(if_match(a)?))
 }
 
 /// Scoped mode for this call: the server has scopes and the call names no `bundle`. A `bundle`
@@ -48,9 +58,8 @@ fn fed(tb: &Toolbox, a: &Map<String, Value>) -> Result<Option<MemoryFederation>,
         return Ok(None);
     }
     let actor = actor(tb, a)?;
-    Ok(tb
-        .federation(&actor)?
-        .map(|f| f.with_if_match(s(a, "if_match"))))
+    let etag = if_match(a)?;
+    Ok(tb.federation(&actor)?.map(|f| f.with_if_match(etag)))
 }
 
 fn scopes(a: &Map<String, Value>) -> Result<Option<Vec<Scope>>, OkfError> {

@@ -141,19 +141,34 @@ impl Toolbox {
 
     /// Call a tool: `memory_*` through the daemon in proxy mode, everything else here.
     pub fn call(&self, name: &str, args: &Map<String, Value>) -> Result<Value, OkfError> {
+        let (e, args) = self.admit(name, args)?;
         if let Some(r) = &self.remote
             && name.starts_with("memory_")
         {
-            if !self.list().iter().any(|t| t.name == name) {
-                return self.call_local(name, args);
-            }
-            return r.call(name, args);
+            return r.call(name, &args);
         }
-        self.call_local(name, args)
+        (e.handler)(self, &args)
     }
 
     /// Call a tool in this process.
     pub fn call_local(&self, name: &str, args: &Map<String, Value>) -> Result<Value, OkfError> {
+        let (e, args) = self.admit(name, args)?;
+        (e.handler)(self, &args)
+    }
+
+    /// Whether `name` is a tool offered by this server (what MCP `tools/list` shows).
+    pub fn offers(&self, name: &str) -> bool {
+        self.list().iter().any(|t| t.name == name)
+    }
+
+    /// Check that the tool exists and is enabled, and that the arguments match its input
+    /// schema. Returns the entry and the arguments without `null` values (an absent optional
+    /// argument).
+    fn admit(
+        &self,
+        name: &str,
+        args: &Map<String, Value>,
+    ) -> Result<(&Entry, Map<String, Value>), OkfError> {
         let e = self
             .entries
             .iter()
@@ -169,7 +184,13 @@ impl Toolbox {
                 "tool {name} writes files and the server is read-only"
             )));
         }
-        (e.handler)(self, args)
+        let args: Map<String, Value> = args
+            .iter()
+            .filter(|(_, v)| !v.is_null())
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        check_args(name, &e.spec.input_schema, &args)?;
+        Ok((e, args))
     }
 
     /// Confine a caller-supplied path to the configured roots (`--bundle`, `--memory` and the
@@ -293,6 +314,122 @@ impl Toolbox {
         let p = self.bundle_path(args)?;
         akb_okf::fs::load(&p).map_err(|e| OkfError::io(format!("load bundle {}: {e}", p.display())))
     }
+}
+
+/// Check tool arguments against the subset of JSON Schema the tool schemas use: `type`
+/// (`string`, `integer`, `number`, `boolean`, `array`, `object`), `enum`, `minimum`, `items`,
+/// `properties`, `required` and `additionalProperties: false`.
+pub fn check_args(tool: &str, schema: &Value, args: &Map<String, Value>) -> Result<(), OkfError> {
+    check_object(tool, schema, args, "")
+}
+
+fn check_object(
+    tool: &str,
+    schema: &Value,
+    obj: &Map<String, Value>,
+    at: &str,
+) -> Result<(), OkfError> {
+    let empty = Map::new();
+    let props = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let path = |k: &str| {
+        if at.is_empty() {
+            k.to_string()
+        } else {
+            format!("{at}.{k}")
+        }
+    };
+    if schema.get("additionalProperties") == Some(&Value::Bool(false))
+        && let Some(k) = obj.keys().find(|k| !props.contains_key(*k))
+    {
+        let mut known: Vec<&str> = props.keys().map(String::as_str).collect();
+        known.sort_unstable();
+        return Err(OkfError::usage(format!(
+            "{tool}: unknown argument {:?}; expected {}",
+            path(k),
+            if known.is_empty() {
+                "no arguments".to_string()
+            } else {
+                format!("one of {}", known.join(", "))
+            }
+        )));
+    }
+    for k in schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if !obj.contains_key(k) {
+            return Err(OkfError::usage(format!(
+                "{tool}: argument {:?} is required",
+                path(k)
+            )));
+        }
+    }
+    for (k, v) in obj {
+        if let Some(s) = props.get(k) {
+            check_value(tool, s, v, &path(k))?;
+        }
+    }
+    Ok(())
+}
+
+fn check_value(tool: &str, schema: &Value, v: &Value, at: &str) -> Result<(), OkfError> {
+    let kind = |v: &Value| match v {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(n) if n.is_i64() || n.is_u64() => "an integer",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "an array",
+        Value::Object(_) => "an object",
+    };
+    let bad = |want: &str| {
+        OkfError::usage(format!(
+            "{tool}: argument {at:?} must be {want}, got {}",
+            kind(v)
+        ))
+    };
+    match schema.get("type").and_then(Value::as_str) {
+        Some("string") if !v.is_string() => return Err(bad("a string")),
+        Some("integer") if !(v.is_i64() || v.is_u64()) => return Err(bad("an integer")),
+        Some("number") if !v.is_number() => return Err(bad("a number")),
+        Some("boolean") if !v.is_boolean() => return Err(bad("a boolean")),
+        Some("array") if !v.is_array() => return Err(bad("an array")),
+        Some("object") if !v.is_object() => return Err(bad("an object")),
+        _ => {}
+    }
+    if let Some(allowed) = schema.get("enum").and_then(Value::as_array)
+        && !allowed.contains(v)
+    {
+        let names: Vec<String> = allowed.iter().map(Value::to_string).collect();
+        return Err(OkfError::usage(format!(
+            "{tool}: argument {at:?} must be one of {}, got {v}",
+            names.join(", ")
+        )));
+    }
+    if let (Some(min), Some(n)) = (schema.get("minimum").and_then(Value::as_f64), v.as_f64())
+        && n < min
+    {
+        return Err(OkfError::usage(format!(
+            "{tool}: argument {at:?} must be at least {min}, got {v}"
+        )));
+    }
+    if let (Some(items), Value::Array(a)) = (schema.get("items"), v) {
+        for (i, x) in a.iter().enumerate() {
+            check_value(tool, items, x, &format!("{at}[{i}]"))?;
+        }
+    }
+    if let Value::Object(o) = v
+        && schema.get("properties").is_some()
+    {
+        check_object(tool, schema, o, at)?;
+    }
+    Ok(())
 }
 
 /// `p` made absolute and canonical without requiring it to exist: the nearest existing ancestor

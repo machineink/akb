@@ -272,6 +272,7 @@ Safety defaults:
 - **Memory layers keep their rules.** `okf_write_concept` refuses paths inside memory layers and the `--memory` bundle. On a scoped server a `memory_*` call cannot pass a layer as `bundle`; it uses `scope` or a qualified ref, so the global layer, archives and the parent session stay read-only.
 - **No back-dating.** Tools use the server's clock, never a time from tool arguments. `--now`/`AKB_NOW` pins that clock for the whole server (staleness, `generated.at`, verifications, log dates and session archives), for tests and reproducible runs.
 - **Safe writes.** Every write goes through `okf::fs::safe_path`: no symlinks, nothing outside the root, and a unique fsync'd temp file plus rename. Memory writes also hold the bundle lock (`.akb/lock`), and edits take `if_match`.
+- **Checked arguments.** Arguments must match each tool's input schema. Unknown names (a typo such as `scop`), wrong types and a blank `if_match` are usage errors instead of being ignored.
 - **Read-only mode.** `--read-only` hides the tools that write.
 - **Only the tools an agent needs.** `--tools 'okf_*,memory_recall'` offers just those tools, and `--deny-tools sparql_query` removes some. Other tools are hidden and refused. An unknown name stops the server from starting. The limit applies to one server process, so start one per agent when agents need different tools.
 

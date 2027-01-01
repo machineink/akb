@@ -23,6 +23,9 @@ All three run the same code. Pick by what the harness supports; mixing them is f
 
 - **Output is JSON on stdout.** Diagnostics go to stderr. Commands that take `--raw` print
   plain Markdown instead.
+- **Arguments are checked.** Tool arguments must match the tool's input schema: an unknown
+  argument, a wrong type or a blank `if_match` is a usage error, never silently ignored.
+  `null` counts as an absent optional argument.
 - **Errors are envelopes:** `{"error": {"kind", "code", "reason", "message", "hint"?}}`.
   Branch on `kind`; never parse `message`.
 - **Exit codes:** `0` success, `1` validation error, concept not found or promoted warning,
