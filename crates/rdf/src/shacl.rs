@@ -96,8 +96,9 @@ pub struct ShaclResult {
     pub message: Option<String>,
     /// Source constraint component IRI.
     pub constraint: String,
-    /// Source shape: an IRI or `_:<label>`.
-    pub source_shape: String,
+    /// Source shape IRI; `null` for an anonymous (blank-node) shape, whose label the shapes
+    /// parser picks anew on every run.
+    pub source_shape: Option<String>,
     /// The concept the focus node belongs to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub concept_id: Option<String>,
@@ -284,9 +285,28 @@ pub fn validate(projection: &Projection, shapes_turtle: &str) -> Result<ShaclRep
             severity,
             message: r.message.clone(),
             constraint: r.source_constraint_component.clone(),
-            source_shape: term_str(&r.source_shape),
+            source_shape: match &r.source_shape {
+                grafeo::rdf::Term::BlankNode(_) => None,
+                t => Some(term_str(t)),
+            },
         });
     }
+    // The engine returns results in no fixed order; sort them so equal input gives equal output.
+    out.results.sort_by(|a, b| {
+        let key = |r: &ShaclResult| {
+            (
+                r.concept_id.clone(),
+                r.path.clone(),
+                r.constraint.clone(),
+                r.message.clone(),
+                r.value.clone(),
+                r.focus_node.clone(),
+                r.severity,
+                r.source_shape.clone(),
+            )
+        };
+        key(a).cmp(&key(b))
+    });
     Ok(out)
 }
 

@@ -28,15 +28,8 @@ fn main() {
                     std::process::exit(exit::OK);
                 }
                 _ => {
-                    let msg = e.to_string();
-                    let first = msg
-                        .lines()
-                        .next()
-                        .unwrap_or("usage error")
-                        .trim_start_matches("error: ")
-                        .to_string();
-                    let err = OkfError::usage(first).with_hint(
-                        "run akb schema for the machine-readable command surface, or okf --help",
+                    let err = OkfError::usage(usage_message(&e.to_string())).with_hint(
+                        "run akb schema for the machine-readable command surface, or akb --help",
                     );
                     std::process::exit(out::fail(&err));
                 }
@@ -48,6 +41,39 @@ fn main() {
         Err(e) => out::fail(&e),
     };
     std::process::exit(code);
+}
+
+/// One line from clap's error text: the `error:` line plus the indented lines under it (the
+/// missing arguments, possible values, tips), without the `Usage:` and `For more
+/// information` trailer.
+fn usage_message(rendered: &str) -> String {
+    let mut lines = rendered.lines();
+    let first = lines
+        .next()
+        .unwrap_or("usage error")
+        .trim_start_matches("error: ")
+        .trim_end();
+    let details: Vec<&str> = lines
+        .take_while(|l| !l.is_empty())
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if details.is_empty() {
+        return first.to_string();
+    }
+    let sep = if first.ends_with(':') { ", " } else { " " };
+    format!("{first} {}", details.join(sep))
+}
+
+/// `AKB_LOCK_TIMEOUT_MS` must be a whole number of milliseconds; the memory store would
+/// otherwise fall back to its default without a word.
+fn check_lock_timeout() -> Result<(), OkfError> {
+    match std::env::var("AKB_LOCK_TIMEOUT_MS") {
+        Ok(v) if v.parse::<u64>().is_err() => Err(OkfError::usage(format!(
+            "AKB_LOCK_TIMEOUT_MS={v:?}: expected a whole number of milliseconds"
+        ))),
+        _ => Ok(()),
+    }
 }
 
 fn now(cli_now: Option<&str>) -> Result<Instant, OkfError> {
@@ -70,7 +96,7 @@ fn run(cli: Cli) -> CmdResult {
     match cmd {
         Command::Prime(a) => extcmd::prime(a, now),
         Command::Version => out::json(
-            &json!({"name": "akb", "version": env!("CARGO_PKG_VERSION"), "okf_version": akb_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"}),
+            &json!({"command": "version", "name": "akb", "version": env!("CARGO_PKG_VERSION"), "okf_version": akb_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"}),
         ),
         Command::Schema { topic, okf_version } => {
             extcmd::register_extension_rules();
@@ -191,8 +217,14 @@ fn run(cli: Cli) -> CmdResult {
         Command::Sparql(a) => extcmd::sparql(a, now),
         Command::Shacl(a) => extcmd::shacl(a, now),
         Command::Ontology(c) => extcmd::ontology(c, now),
-        Command::Memory(c) => extcmd::memory(c, now),
-        Command::Mcp(a) => extcmd::mcp(a, pinned.then_some(now)),
+        Command::Memory(c) => {
+            check_lock_timeout()?;
+            extcmd::memory(c, now)
+        }
+        Command::Mcp(a) => {
+            check_lock_timeout()?;
+            extcmd::mcp(a, pinned.then_some(now))
+        }
         Command::Push(a) => extcmd::push(a, now),
         Command::Pull(a) => extcmd::pull(a),
         Command::Attach(a) => extcmd::attach(a),

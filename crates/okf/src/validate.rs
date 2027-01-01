@@ -229,6 +229,15 @@ fn bundle_checks(cx: &mut Ctx<'_>) {
             );
         }
     }
+    if b.concepts.is_empty() && b.non_concepts.is_empty() && b.reserved_file("index.md").is_none() {
+        cx.add(
+            "index",
+            "index.md",
+            r::BUNDLE_EMPTY,
+            "the directory holds no concepts and no root index.md; is this the bundle root?".into(),
+            None,
+        );
+    }
     if b.reserved_file("index.md")
         .and_then(|r| r.frontmatter.as_ref())
         .is_none_or(|f| !f.raw.contains_key("okf_version"))
@@ -898,6 +907,22 @@ mod tests {
                 .trust_tier(),
             crate::model::TrustTier::HumanReviewed
         );
+    }
+
+    #[test]
+    fn empty_directory_warns_bundle_empty() {
+        let empty = validate(&Bundle::from_files("m", []), Options::at(now()));
+        assert!(rules_of(&empty).contains(&r::BUNDLE_EMPTY), "{empty:#?}");
+        assert_eq!(empty.warnings, 1);
+        let with_index = Bundle::from_files(
+            "m",
+            [InputFile::text(
+                "index.md",
+                "---\nokf_version: \"0.3\"\n---\n# Index\n",
+            )],
+        );
+        let rep = validate(&with_index, Options::at(now()));
+        assert!(!rules_of(&rep).contains(&r::BUNDLE_EMPTY), "{rep:#?}");
     }
 
     #[test]

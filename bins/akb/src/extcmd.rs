@@ -1,6 +1,6 @@
 //! Extension command implementations.
 
-use akb_okf::envelope::OkfError;
+use akb_okf::envelope::{OkfError, exit};
 use akb_okf::{Bundle, Instant, validate};
 use serde_json::Value;
 
@@ -97,17 +97,70 @@ fn load_aixf(path: &str) -> Result<akb_aixf::identity::AixfBundle, OkfError> {
         .map_err(|e| OkfError::io(format!("load bundle {path}: {e}")))
 }
 
+/// A federation from a `federation.ai-xf.yaml` or, for a directory, the bundles found under it.
+/// An unreadable file is an I/O error (exit 2); a manifest that does not parse is a validation
+/// error (exit 1).
+fn load_federation(path: &str) -> Result<akb_aixf::federation::Federation, OkfError> {
+    use akb_aixf::{AixfError, federation::Federation};
+    let p = std::path::Path::new(path);
+    let fed = if p.is_dir() {
+        Federation::discover(p)
+    } else {
+        Federation::load(p)
+    };
+    fed.map_err(|e| match e {
+        AixfError::Manifest { .. } => OkfError::validation(e.to_string()),
+        _ => OkfError::io(e.to_string()),
+    })
+}
+
+/// The concept `r` names in one bundle: a concept ID (the path, with or without `.md`), an
+/// AI-XF id or alias, or either qualified with the bundle's own namespace (`namespace/id`,
+/// `ai-xf://namespace/id`), the form `akb prime` and the MCP tools print.
+fn lookup_concept<'a>(
+    ab: &'a akb_aixf::identity::AixfBundle,
+    r: &str,
+) -> Option<&'a akb_okf::Concept> {
+    let r = r.trim();
+    let r = r.strip_prefix("ai-xf://").unwrap_or(r);
+    let direct = |r: &str| {
+        ab.okf
+            .get(r)
+            .or_else(|| r.strip_suffix(".md").and_then(|p| ab.okf.get(p)))
+            .or_else(|| ab.concept_by_ref(r).map(|h| h.concept))
+    };
+    direct(r).or_else(|| {
+        let rest = r
+            .strip_prefix(ab.namespace.as_deref()?)?
+            .strip_prefix('/')?;
+        direct(rest)
+    })
+}
+
+/// The error for a reference that names no concept (exit 1).
+pub fn concept_not_found(r: &str) -> OkfError {
+    OkfError::validation(format!("concept not found: {r}"))
+        .with_hint("list concept IDs with akb list <bundle>")
+}
+
+/// The concept ID (path without `.md`) that `r` names in `b`; see [`lookup_concept`].
+pub fn concept_id(b: &Bundle, r: &str) -> Result<String, OkfError> {
+    if b.get(r).is_some() {
+        return Ok(r.to_string());
+    }
+    lookup_concept(&aixf_bundle(b), r)
+        .map(|c| c.id.clone())
+        .ok_or_else(|| concept_not_found(r))
+}
+
 fn find_concept<'a>(
     ab: &'a akb_aixf::identity::AixfBundle,
     r: &str,
 ) -> Result<&'a akb_okf::Concept, OkfError> {
-    ab.concept_by_ref(r)
-        .map(|h| h.concept)
-        .or_else(|| ab.okf.get(r))
-        .ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))
+    lookup_concept(ab, r).ok_or_else(|| concept_not_found(r))
 }
 
-/// Load a LinkML view from `akb`, `aixf` or a file path.
+/// Load a LinkML view from `okf`, `aixf` or a file path.
 pub fn linkml_view(spec: &str) -> Result<akb_linkml::SchemaView, OkfError> {
     let text = match spec {
         "okf" | "aixf" | "ai-xf" => spec.to_string(),
@@ -178,7 +231,7 @@ pub fn typed_edges(b: &Bundle) -> Result<Vec<Value>, OkfError> {
 }
 
 pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
-    use akb_aixf::{canonical, conformance, contradictions, federation::Federation, stats};
+    use akb_aixf::{canonical, conformance, contradictions, stats};
     use serde_json::json;
     let out = crate::out::json;
     match c {
@@ -199,8 +252,15 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
                     .map_err(|e| OkfError::io(e.to_string()))?;
             }
             let ab = load_aixf(&bundle)?;
+            let report = conformance::conformance_level(&ab);
+            // `report.unmet` keeps its `[level, reason]` pairs; `unmet` has the same as objects.
+            let unmet: Vec<Value> = report
+                .unmet
+                .iter()
+                .map(|(level, reason)| json!({"level": level, "reason": reason}))
+                .collect();
             out(
-                &json!({"command": "aixf level", "bundle": ab.okf.root, "namespace": ab.namespace, "report": conformance::conformance_level(&ab)}),
+                &json!({"command": "aixf level", "bundle": ab.okf.root, "namespace": ab.namespace, "level": report.level, "unmet": unmet, "report": report}),
             )
         }
         AixfCmd::Validate {
@@ -242,7 +302,7 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
                     .map_err(|e| OkfError::io(e.to_string()))?;
             }
             out(
-                &json!({"command": "aixf canon", "concept_id": cpt.id, "hash": hash, "canonical": !changed, "written": write && changed, "text": text}),
+                &json!({"command": "aixf canon", "bundle": ab.okf.root, "concept_id": cpt.id, "hash": hash, "canonical": !changed, "written": write && changed, "text": text}),
             )
         }
         AixfCmd::Hash { bundle, concept } => {
@@ -254,7 +314,9 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
             .into_iter()
             .map(|c| json!({"concept_id": c.id, "id": akb_aixf::identity::identity(c), "hash": canonical::concept_hash(c)}))
             .collect();
-            out(&json!({"command": "aixf hash", "hashes": items, "count": items.len()}))
+            out(
+                &json!({"command": "aixf hash", "bundle": ab.okf.root, "hashes": items, "count": items.len()}),
+            )
         }
         AixfCmd::Resolve {
             federation,
@@ -264,28 +326,34 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
             if is_http_url(&federation) {
                 return resolve_remote(&federation, &from, &reference);
             }
-            let p = std::path::Path::new(&federation);
-            let fed = if p.is_dir() {
-                Federation::discover(p)
-            } else {
-                Federation::load(p)
-            }
-            .map_err(|e| OkfError::io(e.to_string()))?;
+            let fed = load_federation(&federation)?;
             let r = fed.resolve(&from, "", &reference);
             let explain = fed.explain(&from, "", &reference);
+            let failed = r.error.is_some();
             out(
                 &json!({"command": "aixf resolve", "order": fed.federation_order(Some(&from)), "resolution": r, "explain": explain}),
-            )
+            )?;
+            Ok(if failed { exit::VALIDATION } else { exit::OK })
         }
         AixfCmd::Federation { manifest } => {
-            let fed = Federation::load(&manifest).map_err(|e| OkfError::io(e.to_string()))?;
+            let fed = load_federation(&manifest)?;
             let mut bundles = vec![];
             for ns in fed.federation_order(None) {
                 bundles.push(json!({"namespace": ns, "level": akb_aixf::conformance::conformance_level_federated(&fed, ns)}));
             }
+            let errors = fed
+                .issues
+                .iter()
+                .filter(|i| i.severity == akb_okf::rules::Severity::Error)
+                .count();
             out(
-                &json!({"command": "aixf federation", "manifest": manifest, "order": fed.federation_order(None), "bundles": bundles}),
-            )
+                &json!({"command": "aixf federation", "manifest": manifest, "order": fed.federation_order(None), "bundles": bundles, "issues": fed.issues, "not_held": fed.not_held, "errors": errors, "valid": errors == 0}),
+            )?;
+            Ok(if errors > 0 {
+                exit::VALIDATION
+            } else {
+                exit::OK
+            })
         }
         AixfCmd::Contradictions {
             bundle,
@@ -308,13 +376,19 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
                 });
             }
             out(
-                &json!({"command": "aixf contradictions", "contradictions": list, "count": list.len()}),
+                &json!({"command": "aixf contradictions", "bundle": ab.okf.root, "contradictions": list, "count": list.len()}),
             )
         }
-        AixfCmd::Vocab { bundle, write } => aixf_vocab(&bundle, write),
+        AixfCmd::Vocab {
+            bundle,
+            write,
+            force,
+        } => aixf_vocab(&bundle, write, force),
         AixfCmd::Stats { bundle } => {
             let ab = load_aixf(&bundle)?;
-            out(&json!({"command": "aixf stats", "stats": stats::stats(&ab, now)}))
+            out(
+                &json!({"command": "aixf stats", "bundle": ab.okf.root, "stats": stats::stats(&ab, now)}),
+            )
         }
     }
 }
@@ -453,7 +527,7 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
     let open = |b: &str| OntologyManager::open(b).map_err(rdf_err);
     match c {
         OntologyCmd::List { bundle } => out(
-            &json!({"command": "ontology list", "ontologies": open(&bundle)?.list(), "type_map": open(&bundle)?.config().type_map}),
+            &json!({"command": "ontology list", "bundle": bundle, "ontologies": open(&bundle)?.list(), "type_map": open(&bundle)?.config().type_map}),
         ),
         OntologyCmd::Import {
             bundle,
@@ -465,16 +539,16 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
             let s = m
                 .import_at(&source, prefix.as_deref(), iri.as_deref(), now)
                 .map_err(rdf_err)?;
-            out(&json!({"command": "ontology import", "ontology": s}))
+            out(&json!({"command": "ontology import", "bundle": bundle, "ontology": s}))
         }
         OntologyCmd::Remove { bundle, prefix } => {
             let mut m = open(&bundle)?;
             out(
-                &json!({"command": "ontology remove", "result": m.remove(&prefix).map_err(rdf_err)?}),
+                &json!({"command": "ontology remove", "bundle": bundle, "result": m.remove(&prefix).map_err(rdf_err)?}),
             )
         }
         OntologyCmd::Show { bundle, prefix } => out(
-            &json!({"command": "ontology show", "ontology": open(&bundle)?.show(&prefix).map_err(rdf_err)?}),
+            &json!({"command": "ontology show", "bundle": bundle, "ontology": open(&bundle)?.show(&prefix).map_err(rdf_err)?}),
         ),
         OntologyCmd::Terms {
             bundle,
@@ -486,22 +560,36 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
             let t = open(&bundle)?
                 .terms(prefix.as_deref(), search.as_deref(), classes, limit)
                 .map_err(rdf_err)?;
-            out(&json!({"command": "ontology terms", "terms": t, "count": t.len()}))
+            out(
+                &json!({"command": "ontology terms", "bundle": bundle, "terms": t, "count": t.len()}),
+            )
         }
         OntologyCmd::Map {
             bundle,
             type_name,
             class,
+            force,
         } => {
             let mut m = open(&bundle)?;
-            out(
-                &json!({"command": "ontology map", "mapping": m.map(&type_name, &class, false).map_err(rdf_err)?}),
-            )
+            let mapping = m.map(&type_name, &class, force).map_err(|e| {
+                let hint = match &e {
+                    akb_ontology::OntologyError::UnknownPrefix(_) => Some(format!(
+                        "register the ontology first, e.g. akb ontology import {bundle} schema (built-ins: skos, dcterms, dcat, prov, schema, okf, aixf)"
+                    )),
+                    _ => None,
+                };
+                let err = rdf_err(e);
+                match hint {
+                    Some(h) => err.with_hint(h),
+                    None => err,
+                }
+            })?;
+            out(&json!({"command": "ontology map", "bundle": bundle, "mapping": mapping}))
         }
         OntologyCmd::Unmap { bundle, type_name } => {
             let mut m = open(&bundle)?;
             out(
-                &json!({"command": "ontology unmap", "type": type_name, "removed": m.unmap(&type_name).map_err(rdf_err)?}),
+                &json!({"command": "ontology unmap", "bundle": bundle, "type": type_name, "removed": m.unmap(&type_name).map_err(rdf_err)?}),
             )
         }
         OntologyCmd::Suggest {
@@ -511,14 +599,16 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
         } => {
             let b = crate::core::load(&bundle)?;
             out(
-                &json!({"command": "ontology suggest", "suggestions": open(&bundle)?.suggest(&b, type_name.as_deref(), limit)}),
+                &json!({"command": "ontology suggest", "bundle": bundle, "suggestions": open(&bundle)?.suggest(&b, type_name.as_deref(), limit)}),
             )
         }
         OntologyCmd::Check { bundle } => {
             register_extension_rules();
             let b = crate::core::load(&bundle)?;
             let rep = open(&bundle)?.check(&b);
-            out(&json!({"command": "ontology check", "coverage": rep, "findings": rep.findings()}))
+            out(
+                &json!({"command": "ontology check", "bundle": bundle, "coverage": rep, "findings": rep.findings()}),
+            )
         }
         OntologyCmd::Export { bundle, format } => {
             let b = crate::core::load(&bundle)?;
@@ -712,12 +802,14 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             if let Some(scope) = at_scope(&bundle)? {
                 let (rec, similar) = fed(&actor, None)?.remember(&req, scope, now)?;
                 return out(
-                    &json!({"command": "memory remember", "memory": rec, "similar": similar}),
+                    &json!({"command": "memory remember", "bundle": bundle, "memory": rec, "similar": similar}),
                 );
             }
             let store = MemoryStore::open_or_init(&bundle, actor, None, now)?;
             let (rec, similar) = store.remember(&req, now)?;
-            out(&json!({"command": "memory remember", "memory": rec, "similar": similar}))
+            out(
+                &json!({"command": "memory remember", "bundle": bundle, "memory": rec, "similar": similar}),
+            )
         }
         MemoryCmd::Recall {
             bundle,
@@ -759,7 +851,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             };
             let count = hits.as_array().map_or(0, Vec::len);
             out(
-                &json!({"command": "memory recall", "query": query, "results": hits, "count": count}),
+                &json!({"command": "memory recall", "bundle": bundle, "query": query, "results": hits, "count": count}),
             )
         }
         MemoryCmd::Get {
@@ -772,7 +864,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             } else {
                 json!(open(&bundle, "akb/0.1.0")?.get(&id)?)
             };
-            out(&json!({"command": "memory get", "memory": m}))
+            out(&json!({"command": "memory get", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Update {
             bundle,
@@ -800,7 +892,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         .update(&id, &u, now)?
                 )
             };
-            out(&json!({"command": "memory update", "memory": m}))
+            out(&json!({"command": "memory update", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Verify {
             bundle,
@@ -817,7 +909,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         .verify(&id, &by, now)?
                 )
             };
-            out(&json!({"command": "memory verify", "memory": m}))
+            out(&json!({"command": "memory verify", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Link {
             bundle,
@@ -843,7 +935,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         .link(&from, &rel, &to, note.as_deref(), now)?
                 )
             };
-            out(&json!({"command": "memory link", "memory": m}))
+            out(&json!({"command": "memory link", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Contradict {
             bundle,
@@ -867,7 +959,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         .contradict(&a, &b, note.as_deref(), now)?
                 )
             };
-            out(&json!({"command": "memory contradict", "memory": m}))
+            out(&json!({"command": "memory contradict", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Resolve {
             bundle,
@@ -886,7 +978,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         .resolve(&a, &b, &outcome, &by, now)?
                 )
             };
-            out(&json!({"command": "memory resolve", "memory": m}))
+            out(&json!({"command": "memory resolve", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Forget {
             bundle,
@@ -912,7 +1004,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         .forget(&id, reason.as_deref(), successor.as_deref(), merged, now)?
                 )
             };
-            out(&json!({"command": "memory forget", "memory": m}))
+            out(&json!({"command": "memory forget", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Context {
             bundle,
@@ -934,7 +1026,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             if raw {
                 crate::out::text(&md)
             } else {
-                out(&json!({"command": "memory context", "markdown": md}))
+                out(&json!({"command": "memory context", "bundle": bundle, "markdown": md}))
             }
         }
         MemoryCmd::Stats { bundle } => {
@@ -946,9 +1038,14 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                     v["scope"] = json!(l.scope);
                     layers.push(v);
                 }
-                return out(&json!({"command": "memory stats", "layers": layers}));
+                return out(
+                    &json!({"command": "memory stats", "bundle": bundle, "layers": layers}),
+                );
             }
-            out(&open(&bundle, "akb/0.1.0")?.stats(now)?)
+            let mut v = open(&bundle, "akb/0.1.0")?.stats(now)?;
+            v["command"] = json!("memory stats");
+            v["bundle"] = json!(bundle);
+            out(&v)
         }
         MemoryCmd::Promote {
             bundle,
@@ -963,7 +1060,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             }
             let v = fed(&actor, non_blank(if_match)?)?.promote(&id, &to, reason.as_deref(), now)?;
             out(
-                &json!({"command": "memory promote", "promoted": v["promoted"], "retired": v["retired"]}),
+                &json!({"command": "memory promote", "bundle": bundle, "promoted": v["promoted"], "retired": v["retired"]}),
             )
         }
         MemoryCmd::Session {
@@ -1042,6 +1139,15 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         message: e.message,
                     }),
                 }
+            } else if !std::path::Path::new(&bundle).is_dir() {
+                // A named bundle must exist; only scoped layers are created on first write.
+                checks.push(doctor::Check {
+                    name: format!("{bundle}: exists"),
+                    status: doctor::Status::Error,
+                    message: format!(
+                        "{bundle} is not a directory; create it with akb memory init {bundle}"
+                    ),
+                });
             } else {
                 checks.extend(doctor::check_bundle(
                     &bundle,
@@ -1233,6 +1339,13 @@ pub fn mcp(a: McpArgs, now: Option<Instant>) -> CmdResult {
     } else {
         None
     };
+    // `--tools ' okf_get , okf_list '`: names around the commas may carry spaces.
+    let trim = |v: Vec<String>| -> Vec<String> {
+        v.into_iter()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect()
+    };
     let cfg = akb_mcp::Config {
         bundle: a.bundle.map(Into::into),
         memory: a.memory.map(Into::into),
@@ -1240,19 +1353,30 @@ pub fn mcp(a: McpArgs, now: Option<Instant>) -> CmdResult {
         actor: a.actor,
         allow_human_actor: a.allow_human_actor,
         unrestricted: a.unrestricted,
-        tools: a.tools,
-        deny_tools: a.deny_tools,
+        tools: a.tools.map(trim),
+        deny_tools: trim(a.deny_tools),
         scopes,
         cwd: std::env::current_dir().ok(),
         now,
     };
+    // A misspelt --tools entry would silently hide a tool, so it is an error. A --deny-tools
+    // entry may name a tool of a newer akb, so it is a warning.
     let probe = akb_mcp::Toolbox::new(cfg.clone());
-    let unknown = probe.unknown_tools();
-    if !unknown.is_empty() {
+    let (unknown_allow, unknown_deny): (Vec<&str>, Vec<&str>) = probe
+        .unknown_tools()
+        .into_iter()
+        .partition(|t| cfg.tools.iter().flatten().any(|a| a == t));
+    if !unknown_allow.is_empty() {
         return Err(OkfError::usage(format!(
-            "--tools/--deny-tools: no such tool: {} (see `akb mcp --list-tools`)",
-            unknown.join(", ")
+            "--tools: no such tool: {} (see `akb mcp --list-tools`)",
+            unknown_allow.join(", ")
         )));
+    }
+    if !unknown_deny.is_empty() {
+        eprintln!(
+            "akb mcp: --deny-tools: no such tool: {} (ignored; see `akb mcp --list-tools`)",
+            unknown_deny.join(", ")
+        );
     }
     if a.print_config {
         return crate::out::json(&serde_json::to_value(&cfg).unwrap_or_default());
@@ -1321,15 +1445,21 @@ fn template_body(type_name: &str) -> Result<String, OkfError> {
 /// `akb new`: create a concept in canonical AI-XF form and report findings for it.
 pub fn new_concept(a: NewArgs, now: Instant) -> CmdResult {
     use serde_json::{Map, json};
-    let path = a
+    let mut path = a
         .path
         .trim_start_matches("./")
         .trim_start_matches('/')
         .to_string();
     if !path.ends_with(".md") {
-        return Err(OkfError::usage(format!(
-            "{path}: a concept path ends in .md"
-        )));
+        path.push_str(".md");
+    }
+    if let Some(i) = &a.id {
+        let i = i.trim();
+        if i.is_empty() || i.contains('/') || i.chars().any(char::is_whitespace) {
+            return Err(OkfError::usage(format!(
+                "--id {i:?}: an AI-XF id is one word or kebab-case words without `/` or spaces (AI-XF §5.2)"
+            )));
+        }
     }
     let name = path.rsplit('/').next().unwrap_or(&path).to_lowercase();
     if akb_okf::bundle::RESERVED.contains(&name.as_str()) {
@@ -1358,14 +1488,16 @@ pub fn new_concept(a: NewArgs, now: Instant) -> CmdResult {
         .trim_end_matches(".md")
         .to_string();
     let id =
-        a.id.clone()
+        a.id.as_deref()
+            .map(|i| i.trim().to_string())
             .or_else(|| ab.manifest.is_some().then(|| akb_memory::slugify(&stem)));
     if let Some(i) = &id
         && ab.concept_by_ref(i).is_some_and(|h| h.concept.path != path)
     {
         return Err(OkfError::validation(format!(
             "id {i} is already used in this bundle (AI-XF §5.2)"
-        )));
+        ))
+        .with_hint("pass --id with another id; by default the id is the file name"));
     }
     let title = a
         .title
@@ -1508,9 +1640,19 @@ pub fn new_concept(a: NewArgs, now: Instant) -> CmdResult {
         r.extend(akb_aixf::validate::validate(&aixf_bundle(&b), opts));
     }
     let findings: Vec<_> = r.findings.into_iter().filter(|f| f.path == path).collect();
+    let errors = findings
+        .iter()
+        .filter(|f| f.severity == akb_okf::rules::Severity::Error)
+        .count();
     crate::out::json(
-        &json!({"command": "new", "bundle": b.root, "path": path, "id": id, "hash": akb_aixf::canonical::content_hash(&fm, &body), "findings": findings}),
-    )
+        &json!({"command": "new", "bundle": b.root, "path": path, "id": id, "hash": akb_aixf::canonical::content_hash(&fm, &body), "findings": findings, "errors": errors, "valid": errors == 0}),
+    )?;
+    // The file stays written, like a file `validate` reports on; exit 1 flags the errors.
+    Ok(if errors > 0 {
+        exit::VALIDATION
+    } else {
+        exit::OK
+    })
 }
 
 /// One-line definitions of the AI-XF core and registered rels (§6.2).
@@ -1549,7 +1691,7 @@ fn rel_definition(rel: &str) -> &'static str {
 }
 
 /// `akb aixf vocab`.
-pub fn aixf_vocab(bundle: &str, write: bool) -> CmdResult {
+pub fn aixf_vocab(bundle: &str, write: bool, force: bool) -> CmdResult {
     use serde_json::json;
     use std::collections::BTreeMap;
     let b = crate::core::load(bundle)?;
@@ -1612,29 +1754,46 @@ pub fn aixf_vocab(bundle: &str, write: bool) -> CmdResult {
         .collect();
     let types_doc = json!({"version": 1, "values": type_values});
     let rels_doc = json!({"version": 1, "values": rel_values});
+    let generated = json!({"types": VOCAB_TYPES, "rels": VOCAB_RELS});
+    // The manifest's current `vocabularies`, when it points anywhere but the generated files.
+    let replaced = ab
+        .manifest
+        .as_ref()
+        .and_then(|m| m.vocabularies.as_ref())
+        .map(|v| json!(v))
+        .filter(|v| *v != generated && *v != json!({}));
+    let mut files = vec![];
     if write {
+        if let Some(old) = replaced.as_ref().filter(|_| !force) {
+            return Err(OkfError::validation(format!(
+                "{} already declares vocabularies {old}; --write would replace them",
+                akb_aixf::MANIFEST_FILE
+            ))
+            .with_hint("pass --force to replace them, or run without --write to preview"));
+        }
         let io = |e: std::io::Error| OkfError::io(e.to_string());
         let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
-        akb_okf::fs::write_file(&b.root, "vocab/types.json", &pretty(&types_doc)).map_err(io)?;
-        akb_okf::fs::write_file(&b.root, "vocab/rels.json", &pretty(&rels_doc)).map_err(io)?;
         let m = akb_okf::fs::read_file(&b.root, akb_aixf::MANIFEST_FILE).map_err(|e| {
             OkfError::io(format!(
                 "{}: {e} (create it with akb init --aixf)",
                 akb_aixf::MANIFEST_FILE
             ))
         })?;
-        let m = akb_okf::edit::set_in_front(
-            &m,
-            "vocabularies",
-            &json!({"types": "vocab/types.json", "rels": "vocab/rels.json"}),
-        )
-        .map_err(|e| OkfError::validation(e.to_string()))?;
+        let m = akb_okf::edit::set_in_front(&m, "vocabularies", &generated)
+            .map_err(|e| OkfError::validation(e.to_string()))?;
+        akb_okf::fs::write_file(&b.root, VOCAB_TYPES, &pretty(&types_doc)).map_err(io)?;
+        akb_okf::fs::write_file(&b.root, VOCAB_RELS, &pretty(&rels_doc)).map_err(io)?;
         akb_okf::fs::write_file(&b.root, akb_aixf::MANIFEST_FILE, &m).map_err(io)?;
+        files = vec![VOCAB_TYPES, VOCAB_RELS, akb_aixf::MANIFEST_FILE];
     }
     crate::out::json(
-        &json!({"command": "aixf vocab", "written": write, "types": types_doc, "rels": rels_doc}),
+        &json!({"command": "aixf vocab", "bundle": b.root, "written": write, "files": files, "vocabularies": generated, "replaced": replaced, "types": types_doc, "rels": rels_doc}),
     )
 }
+
+/// Where `akb aixf vocab --write` puts the vocabularies (bundle-relative).
+const VOCAB_TYPES: &str = "vocab/types.json";
+const VOCAB_RELS: &str = "vocab/rels.json";
 
 // ---------------------------------------------------------------------------------------------
 // OCI distribution: push, pull, federation pull, get (akb-oci; AI-XF Appendix C, §9.5, §9.8).

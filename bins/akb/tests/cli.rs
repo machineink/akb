@@ -199,7 +199,11 @@ fn init_template_and_index() {
     let (code, v, _) = akb(&["init", &p, "--title", "KB", "--log", "--aixf", "kb"]);
     assert_eq!(code, 0, "{v}");
     let (code, v, _) = akb(&["init", &p]);
-    assert_eq!(code, 2, "existing dir: {v}");
+    assert_eq!(
+        (code, v["error"]["kind"].as_str()),
+        (1, Some("validation")),
+        "existing dir: {v}"
+    );
     let (_, v, _) = akb(&["template", "--type", "Table"]);
     let md = v["markdown"].as_str().unwrap();
     std::fs::write(d.path().join("kb/tables/orders.md"), md).unwrap();
@@ -547,11 +551,12 @@ fn mcp_tool_lists() {
     assert!(names.contains(&"okf_get") && names.contains(&"memory_recall"));
     assert!(!names.contains(&"memory_forget") && !names.contains(&"sparql_query"));
 
-    // A misspelt name stops the server instead of leaving the tool on.
-    for flag in ["--tools", "--deny-tools"] {
-        let (code, _, _) = akb(&["mcp", flag, "sparql_qurey"]);
-        assert_eq!(code, 4);
-    }
+    // A misspelt --tools name stops the server instead of hiding the tool; an unknown
+    // --deny-tools name (perhaps a newer akb's tool) is only a warning.
+    let (code, _, _) = akb(&["mcp", "--tools", "sparql_qurey"]);
+    assert_eq!(code, 4);
+    let (code, _, _) = akb(&["mcp", "--deny-tools", "sparql_qurey", "--list-tools"]);
+    assert_eq!(code, 0);
 }
 
 #[test]

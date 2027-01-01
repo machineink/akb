@@ -107,9 +107,9 @@ akb graph knowledge --typed --format mermaid
 
 Authoring commands used by the build:
 
-- `akb new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set key=<yaml> --body]` writes a concept in AI-XF canonical form, mirrors typed links in the body, logs a `Creation` entry and reports findings.
+- `akb new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set key=<yaml> --body]` writes a concept in AI-XF canonical form, mirrors typed links in the body, logs a `Creation` entry and reports findings. `.md` is added to the path when missing; an `--id` with `/` or spaces is a usage error, and the command exits 1 when the written concept has error findings.
 - `akb init --bundle-version X.Y.Z` records the bundle's release version.
-- `akb aixf vocab --write` generates the type and rel vocabularies from the bundle and its ontology mappings.
+- `akb aixf vocab --write` generates the type and rel vocabularies from the bundle and its ontology mappings, and lists the files it wrote. It refuses to replace `vocabularies` the manifest already declares elsewhere unless you pass `--force`; the output shows them under `replaced`.
 - `akb aixf level --write-manifest` records the achieved conformance level.
 
 ## Agentic-first CLI
@@ -123,10 +123,10 @@ These conventions come from okfcli:
   - `2` I/O error
   - `3` internal error
   - `4` usage error
-  - `5` conflict (`if_match` mismatch)
-  - `6` busy (bundle lock held; retry)
+  - `5` conflict (`--if-match` mismatch)
+  - `6` busy (a bundle lock is held; retry)
   - `7` auth: a registry or akb-server refused the credentials or the operation (`kind: auth`, HTTP 401, 403 or 405)
-- **Self-description.** `akb schema` describes every command, flag, argument, output format, file side effect and exit code. It is generated from the clap definition, so it cannot drift. `akb schema concept` gives the authoring conventions and `akb schema rules` the rule catalog.
+- **Self-description.** `akb schema` describes every command, flag, argument, output format, file side effect and exit code. Commands, flags and their types come from the clap definition; output formats, exit codes and file effects come from tables that a test checks against the commands' behaviour. `akb schema concept` gives the authoring conventions and `akb schema rules` the rule catalog.
 - **Stable rule IDs.** Every finding carries an ID of the form `okf/<family>/<check>`.
   - `--promote <rule-id>` makes a warning fail CI without changing the report.
   - `--exit-zero` and `--format sarif` support code-scanning uploads.
@@ -142,7 +142,7 @@ These conventions come from okfcli:
 | `akb validate <bundle> [--strict-citations] [--promote ID]… [--format json\|sarif] [--exit-zero] [--okf-version 0.2\|0.3] [--aixf] [--linkml SCHEMA] [--shacl [SHAPES]]` | Spec validation |
 | `akb lint <bundle> …` | Warnings only |
 | `akb index <bundle> [--dry-run]` | Generate index.md files (§8); root frontmatter is kept byte for byte |
-| `akb list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph |
+| `akb list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph. `show` and `backlinks` take a concept ID, an AI-XF id or `namespace/id` |
 | `akb aixf level\|validate\|canon\|hash\|resolve\|federation\|contradictions\|vocab\|stats` | AI-XF |
 | `akb linkml schema\|classes\|validate` | LinkML schemas, generators, validation |
 | `akb rdf export [--format turtle\|ntriples\|jsonld]`, `akb sparql`, `akb shacl` | RDF and JSON-LD (extension keys under `okfx:`), SPARQL (`--engine oxigraph\|grafeo`), SHACL. `--linkml SCHEMA` projects with your own schema, so its keys use its IRIs and the generated shapes match |

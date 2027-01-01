@@ -41,7 +41,8 @@ pub enum AixfCmd {
         /// Concept ID or AI-XF id.
         concept: Option<String>,
     },
-    /// Explain how a reference resolves across a federation (AI-XF §9.2).
+    /// Explain how a reference resolves across a federation (AI-XF §9.2); exit 1 when it does
+    /// not resolve.
     Resolve {
         /// federation.ai-xf.yaml, a directory to scan for bundles, or an akb-server URL
         /// (`http(s)://host`), which resolves with `/akb/v1/resolve`.
@@ -52,9 +53,10 @@ pub enum AixfCmd {
         /// The reference (`id`, `namespace/id`, `ai-xf://namespace/id` or a path).
         reference: String,
     },
-    /// Validate a federation manifest and the bundles it holds.
+    /// Validate a federation manifest and the bundles it holds: manifest and loading issues,
+    /// bundles not held locally, and each held bundle's level (exit 1 on an error issue).
     Federation {
-        /// federation.ai-xf.yaml.
+        /// federation.ai-xf.yaml, or a directory to scan for bundles.
         manifest: String,
     },
     /// List contradictions and their state.
@@ -76,6 +78,9 @@ pub enum AixfCmd {
         /// Write vocab/types.json, vocab/rels.json and the manifest `vocabularies` key.
         #[arg(long)]
         write: bool,
+        /// With --write: replace `vocabularies` the manifest already declares elsewhere.
+        #[arg(long, requires = "write")]
+        force: bool,
     },
     /// Curation health: link and contradiction counts, trust and confidence distributions, log ratios.
     Stats {
@@ -104,9 +109,9 @@ pub enum SchemaFormat {
 /// LinkML commands.
 #[derive(Debug, Subcommand)]
 pub enum LinkmlCmd {
-    /// Print a schema (`akb`, `aixf`, or a LinkML file) or a generated artifact.
+    /// Print a schema (`okf`, `aixf`, or a LinkML file) or a generated artifact.
     Schema {
-        /// `akb`, `aixf` or a path to a LinkML YAML file.
+        /// `okf`, `aixf` or a path to a LinkML YAML file.
         #[arg(default_value = "okf")]
         schema: String,
         /// Output format.
@@ -118,7 +123,7 @@ pub enum LinkmlCmd {
     },
     /// List classes, slots and enums of a schema.
     Classes {
-        /// `akb`, `aixf` or a path.
+        /// `okf`, `aixf` or a path.
         #[arg(default_value = "okf")]
         schema: String,
     },
@@ -126,7 +131,7 @@ pub enum LinkmlCmd {
     Validate {
         /// Bundle directory.
         bundle: String,
-        /// `akb`, `aixf` or a path (default: `aixf` when the bundle has a manifest, else `akb`).
+        /// `okf`, `aixf` or a path (default: `aixf` when the bundle has a manifest, else `okf`).
         #[arg(long)]
         schema: Option<String>,
     },
@@ -283,6 +288,9 @@ pub enum OntologyCmd {
         type_name: String,
         /// Class CURIE or IRI.
         class: String,
+        /// Map even when no registered ontology defines the class, or the term is a property.
+        #[arg(long)]
+        force: bool,
     },
     /// Remove a type mapping.
     Unmap {

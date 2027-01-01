@@ -76,6 +76,7 @@ macro_rules! rules {
 rules! {
     BODY_EMPTY = "okf/body/empty", W, W, "body is empty, structural markdown is recommended (OKF §4.2)", "Add headings such as # Schema or # Examples.";
 
+    BUNDLE_EMPTY = "okf/bundle/empty", W, W, "the directory holds no concepts and no root index.md, so it is probably not the bundle root (OKF §3)", "Check the path, or create a bundle with akb init.";
     BUNDLE_NOT_A_CONCEPT = "okf/bundle/not-a-concept", E, W, ".md file has no frontmatter, so it is not a concept and consumers skip it (OKF §3.2)", "Add a frontmatter block with a type, or move the file out of the bundle if it is a README.";
     BUNDLE_NOT_UTF8 = "okf/bundle/not-utf8", E, E, "concept documents must be UTF-8 (OKF §4)";
     BUNDLE_SYMLINK_OUTSIDE = "okf/bundle/symlink-outside", W, W, "symbolic link leaves the bundle root and is not followed (OKF §3.2)";
