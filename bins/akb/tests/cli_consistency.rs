@@ -342,3 +342,37 @@ fn ontology_map_force_and_import_hint() {
     assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
     assert_eq!(r.json["mapping"]["class"], "schema:AlsoMissing");
 }
+
+#[test]
+fn shacl_output_is_the_same_on_every_run() {
+    let d = tempfile::tempdir().unwrap();
+    let shapes = d.path().join("shapes.ttl");
+    std::fs::write(
+        &shapes,
+        "@prefix sh: <http://www.w3.org/ns/shacl#> .\n@prefix okf: <https://w3id.org/okf/ns#> .\n@prefix ex: <https://example.com/> .\nex:ConceptShape a sh:NodeShape ;\n  sh:targetClass okf:Concept ;\n  sh:property [ sh:path ex:a ; sh:minCount 1 ] ;\n  sh:property [ sh:path ex:b ; sh:minCount 1 ] ;\n  sh:property [ sh:path ex:c ; sh:minCount 1 ] .\n",
+    )
+    .unwrap();
+    let shapes = shapes.display().to_string();
+    let bundle = repo("testdata/aixf-examples");
+    let runs: Vec<Run> = (0..3)
+        .map(|_| akb(&["shacl", &bundle, "--shapes", &shapes, "--exit-zero"]))
+        .collect();
+    assert_eq!(runs[0].code, 0, "{}", runs[0].stdout);
+    let results = runs[0].json["report"]["results"].as_array().unwrap();
+    assert!(results.len() >= 6, "{}", runs[0].json);
+    // Anonymous property shapes have no stable label.
+    assert!(results.iter().all(|r| r["source_shape"].is_null()));
+    let key = |r: &Value| {
+        (
+            r["concept_id"].as_str().unwrap_or("").to_string(),
+            r["path"].as_str().unwrap_or("").to_string(),
+        )
+    };
+    let keys: Vec<_> = results.iter().map(key).collect();
+    let mut sorted = keys.clone();
+    sorted.sort();
+    assert_eq!(keys, sorted, "results are sorted");
+    for r in &runs[1..] {
+        assert_eq!(r.stdout, runs[0].stdout);
+    }
+}
