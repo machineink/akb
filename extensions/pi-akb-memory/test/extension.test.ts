@@ -254,9 +254,14 @@ describe("resumed and forked sessions", () => {
     f = mk();
     await f.emit("session_start", { reason: "resume", previousSessionFile: "/x/y.jsonl" }, c);
     const r = await call(f.tools, c, "akb_memory_recall", { query: "flaky test" });
-    assert.deepEqual(r.results.map((h: any) => h.ref), ["session-r1/flaky-test-is-test-foo"]);
+    // The archive ref is the short form, or `session-r1@<archive>/…` when r1 is live again.
+    const archived = /^session-r1(@[^/]+)?\/flaky-test-is-test-foo$/;
+    assert.equal(r.results.length, 1);
+    assert.match(r.results[0].ref, archived);
+    const got = await call(f.tools, c, "akb_memory_get", { id: r.results[0].ref });
+    assert.match(JSON.stringify(got), /Flaky test is test_foo/);
     const m = await f.emit("before_agent_start", { messageType: "user", prompt: "which test is flaky?" }, c);
-    assert.match(m.message.content, /session-r1\/flaky-test-is-test-foo/);
+    assert.match(m.message.content, /session-r1(@[^/]+)?\/flaky-test-is-test-foo/);
     await f.emit("session_shutdown", { reason: "quit" }, c);
 
     // A fork: its own session id, the previous one as parent.
@@ -268,7 +273,8 @@ describe("resumed and forked sessions", () => {
     const layers = await call(f.tools, fc, "akb_memory_layers", {});
     assert.equal(layers.parent_session, "R1");
     const fr = await call(f.tools, fc, "akb_memory_recall", { query: "flaky test" });
-    assert.deepEqual(fr.results.map((h: any) => h.ref), ["session-r1/flaky-test-is-test-foo"]);
+    assert.equal(fr.results.length, 1);
+    assert.match(fr.results[0].ref, archived);
     // A new session does not see other sessions' archives.
     f = mk();
     const nc = ctx(root, "N1");

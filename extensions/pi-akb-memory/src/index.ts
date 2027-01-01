@@ -198,7 +198,9 @@ export function createExtension(deps: Deps = {}) {
       if (own.size === 0) return r;
       const a = await callMemory(ctx, "memory_recall", { ...args, archived: true, scopes: ["session"] }, signal).catch(() => undefined);
       const seen = new Set(r.results.map((h: any) => h.ref));
-      const extra = (a?.results ?? []).filter((h: any) => own.has(String(h.ref).split("/")[0]) && !seen.has(h.ref));
+      // An archive's ref is `session-<id>/…`, or `session-<id>@<archive>/…` when the same session
+      // id is live again or was archived more than once.
+      const extra = (a?.results ?? []).filter((h: any) => own.has(String(h.ref).split("/")[0].split("@")[0]) && !seen.has(h.ref));
       if (extra.length === 0) return r;
       const results = [...r.results, ...extra].sort((x: any, y: any) => y.score - x.score).slice(0, Number(args.limit ?? 10));
       return { ...r, results, count: results.length };

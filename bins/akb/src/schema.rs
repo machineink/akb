@@ -80,7 +80,7 @@ fn exit_codes(path: &str, has_if_match: bool) -> Vec<i32> {
     let mut codes = match path {
         "version" => vec![exit::OK],
         "schema" | "template" => vec![exit::OK, exit::USAGE],
-                // Commands that talk to a registry or akb-server can be refused (kind `auth`).
+        // Commands that talk to a registry or akb-server can be refused (kind `auth`).
         "push" | "pull" | "attach" | "discover" | "get" | "federation pull" | "aixf resolve" => {
             vec![
                 exit::OK,
