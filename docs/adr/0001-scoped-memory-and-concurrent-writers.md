@@ -365,7 +365,9 @@ Changes made while implementing this ADR:
   A memory that has `x-akb-applies-to` is visible only when its list overlaps the caller's;
   `*` turns the filter off.
 - **Parent sessions.** A subagent reads its parent session's layer (it is a session-scope layer
-  after the subagent's own). It promotes into that layer with `--to parent`.
+  after the subagent's own). It promotes into that layer with `--to parent`, and cannot
+  otherwise write it: edits and tombstones of the parent's memories are refused, and
+  `memory_scopes` reports the layer as not writable.
 - **Namespaces.** Scoped layers always have an explicit namespace: from the config, else the
   layer's manifest, else derived from the scope (`session-<id>`, `agent-<name>`,
   `user-<name>`, `global`). `akb memory init <dir>` without `--namespace` still derives one

@@ -603,3 +603,42 @@ fn resolve_finds_cross_layer_edges_in_either_order() {
         e.message
     );
 }
+
+#[test]
+fn subagent_cannot_edit_the_parent_session() {
+    let d = tempfile::tempdir().unwrap();
+    fed(d.path(), Some("p1"))
+        .remember(&rem("Parent regex", "x"), None, t())
+        .unwrap();
+    let mut c = config(d.path(), Some("c1"));
+    c.parent_session = Some("p1".into());
+    let child = MemoryFederation::open(c, "pi/sub", d.path()).unwrap();
+    let e = child
+        .update(
+            "session-p1/parent-regex",
+            &Update {
+                append: Some("child edit".into()),
+                ..Default::default()
+            },
+            t(),
+        )
+        .unwrap_err();
+    assert_eq!(e.kind, Kind::Usage);
+    assert!(e.message.contains("parent session"), "{}", e.message);
+    let e = child
+        .forget("session-p1/parent-regex", None, None, false, t())
+        .unwrap_err();
+    assert!(e.message.contains("parent session"), "{}", e.message);
+    assert_eq!(
+        child.get("session-p1/parent-regex").unwrap().record.status,
+        "stable"
+    );
+    let layers = child.describe()["layers"].clone();
+    let parent = layers
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["parent"] == true)
+        .unwrap();
+    assert_eq!(parent["writable"], false);
+}

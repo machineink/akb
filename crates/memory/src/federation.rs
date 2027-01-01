@@ -734,7 +734,7 @@ impl MemoryFederation {
         json!({
             "layers": self.layers.iter().map(|l| json!({
                 "scope": l.scope, "namespace": l.namespace, "path": l.path.display().to_string(),
-                "exists": l.exists(), "writable": l.writable && (l.scope != Scope::Global || self.allow_global_writes),
+                "exists": l.exists(), "writable": self.check_writable(l).is_ok(),
                 "shared_only": l.shared_only, "parent": l.parent,
             })).collect::<Vec<_>>(),
             "default_scope": self.default_scope().ok(),
@@ -893,6 +893,15 @@ impl MemoryFederation {
                 "{} is an archived session; it is read-only",
                 l.namespace
             )));
+        }
+        if l.parent {
+            return Err(scope_err(format!(
+                "{} is the parent session's layer; a subagent reads it but does not edit it",
+                l.namespace
+            ))
+            .with_hint(
+                "memory_promote with to: parent moves one of your session memories into it",
+            ));
         }
         if l.scope == Scope::Global && !self.allow_global_writes {
             return Err(scope_err(
