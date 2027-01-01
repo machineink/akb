@@ -211,6 +211,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                         bundles,
                         memory,
                         limit: num(a, "limit", 5),
+                        ..Default::default()
                     },
                     now(a)?,
                 )?;

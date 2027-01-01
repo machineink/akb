@@ -1055,22 +1055,23 @@ pub fn prime(a: PrimeArgs, now: Instant) -> CmdResult {
         memory_layers(&a.scope, "akb-prime").ok()
     };
     let cwd = std::env::current_dir().map_err(|e| OkfError::io(e.to_string()))?;
-    let bundles = (!a.bundles.is_empty()).then(|| {
-        a.bundles
-            .iter()
-            .map(|b| std::fs::canonicalize(b).unwrap_or_else(|_| std::path::PathBuf::from(b)))
-            .collect()
-    });
+    let canonical = |b: &String| std::fs::canonicalize(b).unwrap_or_else(|_| cwd.join(b));
+    let bundles = (!a.bundles.is_empty()).then(|| a.bundles.iter().map(canonical).collect());
     let b = prime::brief(
         &cwd,
         prime::PrimeOptions {
             query: a.query,
             bundles,
+            no_knowledge: a.no_knowledge,
+            exclude: a.exclude.iter().map(canonical).collect(),
             memory,
             limit: a.limit,
         },
         now,
     )?;
+    for w in &b.warnings {
+        eprintln!("warning: could not read bundle {w}");
+    }
     if a.json {
         let mut v = serde_json::to_value(&b).map_err(|e| OkfError::internal(e.to_string()))?;
         v["command"] = serde_json::json!("prime");

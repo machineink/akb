@@ -206,8 +206,11 @@ directory:
 - the memory layers, the most recent memories and the last archived session;
 - with `-q "<task>"`, the concepts and memories most relevant to the task.
 
-It never fails because memory is unset. Use `--budget`, `--bundle`, `--no-memory` and `--json`
-to adjust it. The pi package injects it automatically on the first prompt of a new, resumed or
+It never fails because memory is unset, and a bundle it cannot read is a warning (on stderr and
+in the briefing) unless every `--bundle` fails. Use `--budget`, `--bundle`, `--exclude <dir>`,
+`--no-knowledge`, `--no-memory` and `--json` to adjust it. Titles, descriptions and log entries
+are printed on one line with `<` and `>` replaced (`‹` `›`), so bundle content cannot open or
+close a prompt frame. The pi package injects it automatically on the first prompt of a new, resumed or
 compacted session.
 
 ### 4.4 Use memory during a session
