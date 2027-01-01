@@ -372,9 +372,14 @@ Changes made while implementing this ADR:
 - **LinkML (deferred).** The `x-akb-*` keys are not added to the OKF/AI-XF LinkML schemas,
   because those schemas model the specifications. This matches `x-akb-version`. Extension keys
   already pass OKF, AI-XF and LinkML validation.
-- **Promotion is two writes.** Promotion writes the target layer and then the source layer,
-  each under its own lock. If the second write fails, the copy exists but the original is not
-  yet tombstoned. Retrying the tombstone with `memory_forget` and the successor finishes it.
+- **Promotion is two writes.** Promotion holds the source layer's lock for the whole move: it
+  checks `if_match` and that the memory is current (a retired memory cannot be promoted),
+  writes the copy into the target layer under the target's lock, and then tombstones the
+  original. A failed check writes nothing. Locks are taken narrower layer first. If the
+  tombstone write fails after the copy, the copy exists but the original is not yet
+  tombstoned; retrying the tombstone with `memory_forget` and the successor finishes it.
+  The copy keeps the prose verbatim; only the footnote definitions and cites of the memory's
+  own `sources` are regenerated.
 - **Daemon authentication.** On Unix the daemon checks the peer's uid and keeps its directory at
   mode 0700. On every platform it also requires a per-start token, read from `<dir>/token`
   (mode 0600), in `hello`. Windows pipes refuse remote clients. `AKB_DAEMON_DIR` overrides the

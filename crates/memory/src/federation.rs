@@ -1101,15 +1101,7 @@ impl MemoryFederation {
             l
         };
         let st = self.store(&src)?;
-        let b = st.bundle()?;
-        let c = st.require_pub(&b, &id)?;
-        let tgt_store = self.open_for_write(&tgt, now)?.with_if_match(None);
-        let tb = tgt_store.bundle()?;
-        let keep_id = tgt_store.find(&tb, &id).is_none();
         let qualified_src = format!("{}/{id}", src.namespace);
-        let req = remember_from(c, keep_id.then(|| id.clone()), &qualified_src);
-        let (rec, _) = tgt_store.remember(&req, now)?;
-        let new_ref = rec.reference.clone();
         let reason = format!(
             "promoted to {}{}",
             if tgt.parent {
@@ -1119,7 +1111,17 @@ impl MemoryFederation {
             },
             reason.map(|r| format!(": {r}")).unwrap_or_default()
         );
-        let retired = st.forget(&id, Some(&reason), Some(&new_ref), false, now)?;
+        // The source's lock is held across the copy, so a failed `if_match` or a retired source
+        // leaves the target untouched (locks are taken narrower layer first).
+        let (rec, retired) = st.retire_into(&id, &reason, now, |c| {
+            let tgt_store = self.open_for_write(&tgt, now)?.with_if_match(None);
+            let tb = tgt_store.bundle()?;
+            let keep_id = tgt_store.find(&tb, &id).is_none();
+            let req = remember_from(c, keep_id.then(|| id.clone()), &qualified_src);
+            let (rec, _) = tgt_store.remember(&req, now)?;
+            let new_ref = rec.reference.clone();
+            Ok((rec, new_ref))
+        })?;
         Ok(json!({
             "promoted": self.scoped(&tgt, rec),
             "retired": self.scoped(&src, retired),
@@ -1229,18 +1231,32 @@ fn remember_from(c: &Concept, id: Option<String>, source_ref: &str) -> Remember 
             .collect()
     };
     let (prose, _) = split_related(&c.body);
-    // Footnote definitions and cites are regenerated from `sources`.
-    let mut content: String = prose
+    // Footnote definitions and cites of `sources` are regenerated from them; everything else in
+    // the prose (other footnotes, `[^…]` in code) is copied verbatim.
+    let source_ids: Vec<String> = list_items(fm.get("sources"))
+        .into_iter()
+        .filter_map(|s| s.get("id").and_then(scalar_str))
+        .collect();
+    let content: String = prose
         .lines()
-        .filter(|l| !l.trim_start().starts_with("[^"))
+        .filter(|l| {
+            !source_ids
+                .iter()
+                .any(|id| l.trim_start().starts_with(&format!("[^{id}]:")))
+        })
+        .map(|l| {
+            let mut out = l.to_string();
+            for id in &source_ids {
+                out = out.replace(&format!("[^{id}]"), "");
+            }
+            if out.len() == l.len() {
+                out
+            } else {
+                out.trim_end().to_string()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n");
-    while let Some(i) = content.find("[^") {
-        match content[i..].find(']') {
-            Some(j) => content.replace_range(i..i + j + 1, ""),
-            None => break,
-        }
-    }
     let sources = list_items(fm.get("sources"))
         .into_iter()
         .filter_map(|s| {

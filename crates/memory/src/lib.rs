@@ -1261,6 +1261,35 @@ impl MemoryStore {
         self.reload(&c.path)
     }
 
+    /// Retire memory `r` in favour of a copy written elsewhere (promotion), all under this
+    /// bundle's lock: check `if_match` and that the memory is current, run `copy` (which writes
+    /// the successor and returns it with its qualified ref), then tombstone the memory pointing
+    /// at the successor. Nothing is written when a check or `copy` fails.
+    pub fn retire_into<T>(
+        &self,
+        r: &str,
+        reason: &str,
+        now: Instant,
+        copy: impl FnOnce(&Concept) -> Result<(T, String), OkfError>,
+    ) -> Result<(T, Record), OkfError> {
+        self.write("promote", |s| {
+            let b = s.bundle()?;
+            let c = s.require(&b, r)?;
+            s.check_if_match(c)?;
+            if !c.frontmatter.is_current() {
+                return Err(OkfError::validation(format!(
+                    "memory {} is {}; only current memories can be promoted",
+                    Self::memory_id(c),
+                    c.frontmatter.effective_status()
+                ))
+                .with_hint("promote its successor instead"));
+            }
+            let (out, successor) = copy(c)?;
+            let rec = s.forget_locked(r, Some(reason), Some(&successor), false, now)?;
+            Ok((out, rec))
+        })
+    }
+
     /// Open contradictions as `(declaring id, other id, note)`.
     pub fn open_contradictions(&self, b: &Bundle) -> Vec<Value> {
         let mut out = vec![];

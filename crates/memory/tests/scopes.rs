@@ -468,3 +468,90 @@ fn project_detection() {
         Some("project:github.com/machineink/akb")
     );
 }
+
+#[test]
+fn promote_checks_if_match_before_copying() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    let (r, _) = f.remember(&rem("Regex slugs", "x"), None, t()).unwrap();
+    let e = f
+        .clone()
+        .with_if_match(Some("bogus".into()))
+        .promote(&r.record.reference, "user", None, t())
+        .unwrap_err();
+    assert_eq!(e.kind, Kind::Conflict);
+    // Nothing was copied, and the source stays current.
+    assert!(!d.path().join("user/memories/regex-slugs.md").exists());
+    let hits = f
+        .recall("regex", 10, None, false, None, None, false, t())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].hit.reference, "session-s1/regex-slugs");
+    // With the right etag it goes through.
+    let etag = f.get(&r.record.reference).unwrap().record.etag;
+    f.clone()
+        .with_if_match(Some(etag))
+        .promote(&r.record.reference, "user", None, t())
+        .unwrap();
+}
+
+#[test]
+fn promote_refuses_retired_memories() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    f.remember(&rem("Claim A", "a"), None, t()).unwrap();
+    f.remember(&rem("Claim B", "b"), None, t()).unwrap();
+    f.forget(
+        "session-s1/claim-b",
+        None,
+        Some("session-s1/claim-a"),
+        true,
+        t(),
+    )
+    .unwrap();
+    let e = f
+        .promote("session-s1/claim-b", "user", None, t())
+        .unwrap_err();
+    assert_eq!(e.kind, Kind::Validation);
+    assert!(e.message.contains("deprecated"), "{}", e.message);
+    assert!(!d.path().join("user/memories/claim-b.md").exists());
+}
+
+#[test]
+fn promote_copies_footnote_like_text_verbatim() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    let content = "The slugger uses `[^a-z0-9-]` to strip characters.\n[^x] starts this line.";
+    let (r, _) = f
+        .remember(
+            &Remember {
+                title: "Slugger strips characters".into(),
+                content: content.into(),
+                sources: vec!["crates/memory/src/lib.rs".into()],
+                ..Default::default()
+            },
+            None,
+            t(),
+        )
+        .unwrap();
+    let out = f.promote(&r.record.reference, "user", None, t()).unwrap();
+    let body = out["promoted"]["body"].as_str().unwrap();
+    assert!(
+        body.contains("The slugger uses `[^a-z0-9-]` to strip characters."),
+        "{body}"
+    );
+    assert!(body.contains("[^x] starts this line. [^s1]"), "{body}");
+    assert_eq!(body.matches("[^s1]:").count(), 1, "{body}");
+
+    // Without sources, the body is copied as written, footnotes included.
+    let (r, _) = f
+        .remember(
+            &rem("Own footnotes", "A [^n1]\n\n[^n1]: x\n\nMore."),
+            None,
+            t(),
+        )
+        .unwrap();
+    let out = f.promote(&r.record.reference, "user", None, t()).unwrap();
+    let body = out["promoted"]["body"].as_str().unwrap();
+    assert!(body.starts_with("A [^n1]\n\n[^n1]: x\n\nMore."), "{body}");
+}
