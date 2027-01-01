@@ -73,7 +73,7 @@ akb template --type Table                 # draft concept in JSON, writes nothin
 akb validate ./kb                         # JSON report; exit 1 on errors
 akb validate ./kb --format sarif --exit-zero > akb.sarif
 akb index ./kb --dry-run                  # preview index.md regeneration
-akb search ./kb -q "gross margin"         # ranked, trust- and lifecycle-aware
+akb search ./kb -q "gross margin"         # ranked, trust- and lifecycle-aware; --limit 0 returns none
 akb graph ./kb --format mermaid
 akb schema                                # machine-readable CLI surface
 ```

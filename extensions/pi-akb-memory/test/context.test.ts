@@ -218,6 +218,8 @@ test("F13/F19: bundle names a configured bundle (namespace, name or path from th
 test("F17: stopwords are not queries, and each source has its own thresholds", async () => {
   assert.equal(searchQuery("What is the weather in Paris?"), "weather Paris");
   assert.equal(searchQuery("ok, thanks! a b"), "ok thanks");
+  // Short words that are also terms stay in the query.
+  assert.equal(searchQuery("Is the IT team in the US using CAN bus? No, it will not"), "IT team US using CAN bus No it will");
   const f = fakeExec(() => ({
     stdout: JSON.stringify({ items: [{ ref: "kb/a", score: 10 }, { ref: "kb/b", score: 4 }, { ref: "kb/c", score: 2.5 }, { ref: "kb/d", score: 1.9 }] }),
   }));

@@ -109,15 +109,16 @@ fn tokenize(s: &str) -> Vec<String> {
 }
 
 /// English function words left out of queries: they match almost every concept, so a question
-/// like "what is the weather in paris" would otherwise rank concepts by its stopwords.
+/// like "what is the weather in paris" would otherwise rank concepts by its stopwords. Words that
+/// are also common terms (`it`/IT, `us`/US, `can`/CAN bus, `will`, `no`, `am`, `me`, `he`) are
+/// not stopwords, so a query of them still matches. pi-akb-memory drops the same words.
 const STOPWORDS: &[&str] = &[
-    "about", "after", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "been",
-    "before", "but", "by", "can", "could", "did", "do", "does", "for", "from", "had", "has",
-    "have", "he", "her", "here", "his", "how", "if", "in", "into", "is", "it", "its", "just", "me",
-    "my", "no", "not", "of", "on", "or", "our", "out", "please", "she", "should", "so", "some",
-    "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those",
-    "to", "too", "us", "was", "we", "were", "what", "when", "where", "which", "while", "who",
-    "why", "will", "with", "would", "you", "your",
+    "about", "after", "all", "also", "an", "and", "any", "are", "as", "at", "be", "been", "before",
+    "but", "by", "could", "did", "do", "does", "for", "from", "had", "has", "have", "her", "here",
+    "his", "how", "if", "in", "into", "is", "its", "just", "my", "not", "of", "on", "or", "our",
+    "out", "please", "she", "should", "so", "some", "than", "that", "the", "their", "them", "then",
+    "there", "these", "they", "this", "those", "to", "too", "was", "we", "were", "what", "when",
+    "where", "which", "while", "who", "why", "with", "would", "you", "your",
 ];
 
 /// Query terms: the tokens of `query` without [`STOPWORDS`].
@@ -320,5 +321,14 @@ mod tests {
         let with = rank(&b, "what are the orders", &Filters::default(), now, 10);
         let without = rank(&b, "orders", &Filters::default(), now, 10);
         assert_eq!(with, without, "stopwords change nothing");
+    }
+
+    #[test]
+    fn short_terms_are_not_stopwords() {
+        // "IT", "US", "CAN bus", a will, "no": words with a meaning of their own are searched.
+        for w in ["it", "us", "can", "will", "no", "am", "me", "he"] {
+            assert_eq!(query_terms(&w.to_uppercase()), [w], "{w}");
+        }
+        assert_eq!(query_terms("the CAN bus"), ["can", "bus"]);
     }
 }

@@ -20,7 +20,8 @@
 - Errors: a missing or too old akb is named (and the automatic briefing warns once); non-JSON
   output is an error; one unreadable bundle no longer fails the others; tool errors include
   akb's kind and hint.
-- Injection: stopwords are dropped from the query; `memoryMinScore` (0.5) and `minScore`
+- Injection: stopwords (pure function words; not `it`, `us`, `can`, `will` or `no`) are dropped
+  from the query; `memoryMinScore` (0.5) and `minScore`
   (knowledge, now 2) are separate, with a `relativeScore` cutoff; refs already in the
   conversation are not injected again; the budget is exact and no empty frame is injected.
 - A resumed session recalls its own archived memories; a fork reads its parent's.

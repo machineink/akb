@@ -53,12 +53,12 @@ export function queryOf(prompt: string): string {
 
 /**
  * English function words left out of retrieval queries; they match almost everything (akb's
- * search drops the same words).
+ * search drops the same words). Words that are also terms (IT, US, CAN bus, a will, no) are kept.
  */
 const STOPWORDS = new Set(
-  ("about after all also am an and any are as at be been before but by can could did do does for from had has have he her " +
-    "here his how if in into is it its just me my no not of on or our out please she should so some than that the their them " +
-    "then there these they this those to too us was we were what when where which while who why will with would you your")
+  ("about after all also an and any are as at be been before but by could did do does for from had has have her " +
+    "here his how if in into is its just my not of on or our out please she should so some than that the their them " +
+    "then there these they this those to too was we were what when where which while who why with would you your")
     .split(" "),
 );
 
