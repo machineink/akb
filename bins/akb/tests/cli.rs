@@ -1334,6 +1334,72 @@ fn memory_refuses_a_blank_if_match() {
 }
 
 #[test]
+fn prime_knowledge_flags_and_unreadable_bundles() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_akb"))
+            .args(args)
+            .current_dir(&repo)
+            .env("AKB_NOW", NOW)
+            .env("AKB_DAEMON", "off")
+            .env_remove("PI_SESSION_ID")
+            .env_remove("AKB_SESSION")
+            .output()
+            .unwrap()
+    };
+    let md = |o: &std::process::Output| String::from_utf8_lossy(&o.stdout).to_string();
+    // --no-knowledge: no discovery and no knowledge section (pi-ext F3).
+    let out = run(&["prime", "--no-memory", "--no-knowledge"]);
+    assert!(out.status.success());
+    assert!(!md(&out).contains("## Knowledge bundles"), "{}", md(&out));
+    assert!(!md(&out).contains("akb knowledge base"), "{}", md(&out));
+    let out = run(&["prime", "--no-knowledge", "--bundle", "knowledge"]);
+    assert_eq!(
+        out.status.code(),
+        Some(4),
+        "--no-knowledge conflicts with --bundle"
+    );
+    // --exclude leaves a discovered bundle out.
+    let out = run(&["prime", "--no-memory", "--exclude", "knowledge"]);
+    assert!(out.status.success());
+    assert!(
+        md(&out).contains("## Knowledge bundles (0)"),
+        "{}",
+        md(&out)
+    );
+    // An unreadable bundle is a warning while another loads; exit 2 when none does (cli F15).
+    let out = run(&[
+        "prime",
+        "--no-memory",
+        "--bundle",
+        "knowledge",
+        "--bundle",
+        "/nonexistent/kb",
+    ]);
+    assert!(out.status.success());
+    assert!(
+        md(&out).contains("Could not read /nonexistent/kb"),
+        "{}",
+        md(&out)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("warning: could not read bundle /nonexistent/kb")
+    );
+    let out = run(&["prime", "--no-memory", "--bundle", "/nonexistent/kb"]);
+    assert_eq!(out.status.code(), Some(2));
+    // No header without items at any budget (cli F1).
+    for budget in (600..2600).step_by(100) {
+        let out = run(&["prime", "--no-memory", "--budget", &budget.to_string()]);
+        let s = md(&out);
+        assert!(
+            !s.contains(":\n\n"),
+            "a header without items at {budget}:\n{s}"
+        );
+    }
+}
+
+#[test]
 fn mcp_without_memory_tools_never_needs_the_daemon() {
     use std::io::{BufRead, BufReader, Write};
     let d = tempfile::tempdir().unwrap();
@@ -1451,4 +1517,20 @@ fn mcp_stdio_resources_and_protocol_errors() {
     drop(send);
     drop(stdin);
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn a_closed_stdout_pipe_is_not_a_panic() {
+    // `akb schema | head` (pi-ext F23, cli F18).
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .arg("schema")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let out = child.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!err.contains("panicked"), "{err}");
+    assert_eq!(out.status.code(), Some(0), "{err}");
 }

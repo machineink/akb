@@ -108,13 +108,34 @@ fn tokenize(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// English function words left out of queries: they match almost every concept, so a question
+/// like "what is the weather in paris" would otherwise rank concepts by its stopwords.
+const STOPWORDS: &[&str] = &[
+    "about", "after", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "been",
+    "before", "but", "by", "can", "could", "did", "do", "does", "for", "from", "had", "has",
+    "have", "he", "her", "here", "his", "how", "if", "in", "into", "is", "it", "its", "just", "me",
+    "my", "no", "not", "of", "on", "or", "our", "out", "please", "she", "should", "so", "some",
+    "than", "that", "the", "their", "them", "then", "there", "these", "they", "this", "those",
+    "to", "too", "us", "was", "we", "were", "what", "when", "where", "which", "while", "who",
+    "why", "will", "with", "would", "you", "your",
+];
+
+/// Query terms: the tokens of `query` without [`STOPWORDS`].
+fn query_terms(query: &str) -> Vec<String> {
+    tokenize(query)
+        .into_iter()
+        .filter(|t| !STOPWORDS.contains(&t.as_str()))
+        .collect()
+}
+
 /// BM25 over title (×3), tags (×2), description (×2), type and body, filtered by `f`.
 ///
 /// Results are adjusted by derived signals, as AI-XF §7.2 recommends: human-reviewed
-/// concepts rank above unverified ones, deprecated and stale concepts rank lower. At most
-/// `limit` hits are returned (none for `0`).
+/// concepts rank above unverified ones, deprecated and stale concepts rank lower. Stopwords in
+/// the query are ignored; a query of only stopwords matches nothing. At most `limit` hits are
+/// returned (none for `0`).
 pub fn rank(b: &Bundle, query: &str, f: &Filters, now: Instant, limit: usize) -> Vec<Hit> {
-    let q = tokenize(query);
+    let q = query_terms(query);
     if q.is_empty() {
         return vec![];
     }
@@ -289,5 +310,15 @@ mod tests {
         let now = Instant::from_secs(1_800_000_000);
         assert!(rank(&b(), "orders", &Filters::default(), now, 0).is_empty());
         assert_eq!(rank(&b(), "orders", &Filters::default(), now, 1).len(), 1);
+    }
+
+    #[test]
+    fn stopwords_do_not_match() {
+        let now = Instant::from_secs(1_800_000_000);
+        let b = b();
+        assert!(rank(&b, "what is the", &Filters::default(), now, 10).is_empty());
+        let with = rank(&b, "what are the orders", &Filters::default(), now, 10);
+        let without = rank(&b, "orders", &Filters::default(), now, 10);
+        assert_eq!(with, without, "stopwords change nothing");
     }
 }

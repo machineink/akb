@@ -873,6 +873,13 @@ pub struct PrimeArgs {
     /// directory, its subdirectories and the repository root).
     #[arg(long = "bundle")]
     pub bundles: Vec<String>,
+    /// Leave out the knowledge bundles: no discovery and no knowledge section.
+    #[arg(long, conflicts_with = "bundles")]
+    pub no_knowledge: bool,
+    /// Leave this directory, and the bundles under it, out of the knowledge bundles (repeatable;
+    /// applies to discovered bundles and to --bundle).
+    #[arg(long = "exclude", value_name = "DIR")]
+    pub exclude: Vec<String>,
     /// Focus: also list the concepts and memories most relevant to this.
     #[arg(long, short = 'q')]
     pub query: Option<String>,
