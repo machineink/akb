@@ -5,11 +5,11 @@
 //! headers with mtime 0, uid/gid 0, empty user and group names, and mode 0644 for files
 //! (0755 for directories and for files with any execute bit). Paths with a component starting
 //! with `.` are left out, except the top-level `.okf/` (the ontology registry travels with the
-//! bundle); `.git` is never packed. Symbolic links are skipped and recorded. The gzip stream
-//! carries mtime 0, no file name and a fixed OS byte, so identical content gives an identical
-//! digest on every run and machine.
+//! bundle); `.git` is never packed. Symbolic links and other hidden paths are skipped and
+//! recorded (`.git` is not listed). The gzip stream carries mtime 0, no file name and a fixed
+//! OS byte, so identical content gives an identical digest on every run and machine.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Component, Path};
 
 use flate2::Compression;
@@ -31,6 +31,9 @@ pub struct Packed {
     pub entries: Vec<String>,
     /// Symbolic links that were skipped, bundle-relative.
     pub skipped_symlinks: Vec<String>,
+    /// Hidden paths (a component starting with `.`, other than the top-level `.okf/`) that
+    /// were skipped, bundle-relative; `.git` is not listed.
+    pub skipped_hidden: Vec<String>,
 }
 
 /// Why packing or unpacking failed.
@@ -104,11 +107,18 @@ impl Item {
     }
 }
 
+/// What [`collect`] skipped.
+#[derive(Default)]
+struct Skipped {
+    symlinks: Vec<String>,
+    hidden: Vec<String>,
+}
+
 fn collect(
     dir: &Path,
     rel: &str,
     items: &mut Vec<Item>,
-    links: &mut Vec<String>,
+    skipped: &mut Skipped,
 ) -> Result<(), PackError> {
     for e in std::fs::read_dir(dir).map_err(io_err(dir))? {
         let e = e.map_err(io_err(dir))?;
@@ -119,16 +129,19 @@ fn collect(
             format!("{rel}/{name}")
         };
         if !is_packed_path(&child) {
+            if name != ".git" {
+                skipped.hidden.push(child);
+            }
             continue;
         }
         let path = e.path();
         let meta = std::fs::symlink_metadata(&path).map_err(io_err(&path))?;
         let ft = meta.file_type();
         if ft.is_symlink() {
-            links.push(child);
+            skipped.symlinks.push(child);
         } else if ft.is_dir() {
             items.push(Item::Dir(child.clone()));
-            collect(&path, &child, items, links)?;
+            collect(&path, &child, items, skipped)?;
         } else if ft.is_file() {
             items.push(Item::File {
                 rel: child,
@@ -177,10 +190,11 @@ pub fn pack_bundle_with(dir: impl AsRef<Path>, algorithm: Algorithm) -> Result<P
         return Err(PackError::NotADirectory(root.display().to_string()));
     }
     let mut items = vec![];
-    let mut skipped_symlinks = vec![];
-    collect(root, "", &mut items, &mut skipped_symlinks)?;
+    let mut skipped = Skipped::default();
+    collect(root, "", &mut items, &mut skipped)?;
     items.sort_by_key(Item::key);
-    skipped_symlinks.sort();
+    skipped.symlinks.sort();
+    skipped.hidden.sort();
     let gz = flate2::GzBuilder::new()
         .mtime(0)
         .operating_system(255)
@@ -211,7 +225,8 @@ pub fn pack_bundle_with(dir: impl AsRef<Path>, algorithm: Algorithm) -> Result<P
         size: layer_bytes.len() as u64,
         layer_bytes,
         entries,
-        skipped_symlinks,
+        skipped_symlinks: skipped.symlinks,
+        skipped_hidden: skipped.hidden,
     })
 }
 
@@ -297,6 +312,17 @@ pub fn unpack_bundle(
     unpack_unverified(bytes, Some(dest.as_ref()), opts)
 }
 
+/// Unpack a tar+gzip layer read from `reader` into `dest`, with the checks and limits of
+/// [`unpack_bundle`], streaming every file to disk (memory use does not grow with the layer).
+/// The caller has already verified the layer's digest (for example while spooling it).
+pub fn unpack_bundle_reader(
+    reader: impl Read,
+    dest: impl AsRef<Path>,
+    opts: &UnpackOptions,
+) -> Result<UnpackReport, PackError> {
+    unpack_unverified(reader, Some(dest.as_ref()), opts)
+}
+
 /// The files and directories a layer holds, with the checks and limits of
 /// [`unpack_bundle`], writing nothing.
 pub fn list_bundle(bytes: &[u8], opts: &UnpackOptions) -> Result<UnpackReport, PackError> {
@@ -304,7 +330,7 @@ pub fn list_bundle(bytes: &[u8], opts: &UnpackOptions) -> Result<UnpackReport, P
 }
 
 fn unpack_unverified(
-    bytes: &[u8],
+    reader: impl Read,
     dest: Option<&Path>,
     opts: &UnpackOptions,
 ) -> Result<UnpackReport, PackError> {
@@ -313,7 +339,7 @@ fn unpack_unverified(
         std::fs::create_dir_all(dest).map_err(io_err(dest))?;
     }
     let limits = opts.limits;
-    let gz = GzDecoder::new(bytes);
+    let gz = GzDecoder::new(reader);
     // Bound the decompressed stream: content plus headers and padding.
     let cap = limits
         .max_total_bytes
@@ -369,15 +395,14 @@ fn unpack_unverified(
                         limits.max_total_bytes
                     )));
                 }
-                let mut contents = Vec::with_capacity(size.min(1 << 24) as usize);
-                entry
-                    .read_to_end(&mut contents)
-                    .map_err(io_err(Path::new(&rel)))?;
-                report.bytes += contents.len() as u64;
                 let exec = entry.header().mode().is_ok_and(|m| m & 0o111 != 0);
-                if let Some(dest) = dest {
-                    write_bytes(dest, &rel, &contents, exec)?;
-                }
+                let written = match dest {
+                    Some(dest) => write_reader(dest, &rel, &mut entry, exec)?,
+                    None => {
+                        io::copy(&mut entry, &mut io::sink()).map_err(io_err(Path::new(&rel)))?
+                    }
+                };
+                report.bytes += written;
                 report.files.push(rel);
             }
             tar::EntryType::Symlink => return Err(refuse(&raw, "symbolic link")),
@@ -392,8 +417,14 @@ fn unpack_unverified(
     Ok(report)
 }
 
-/// Write `bytes` to `root/rel` through [`akb_okf::fs::safe_path`] (temp file + rename).
-fn write_bytes(root: &Path, rel: &str, bytes: &[u8], exec: bool) -> Result<(), PackError> {
+/// Stream `reader` to `root/rel` through [`akb_okf::fs::safe_path`] (temp file + rename);
+/// returns the bytes written.
+fn write_reader(
+    root: &Path,
+    rel: &str,
+    reader: &mut impl Read,
+    exec: bool,
+) -> Result<u64, PackError> {
     let err = |source| PackError::Io {
         path: rel.to_string(),
         source,
@@ -409,7 +440,10 @@ fn write_bytes(root: &Path, rel: &str, bytes: &[u8], exec: bool) -> Result<(), P
         .unwrap_or_default();
     let tmp = p.with_file_name(format!(".{name}.akb-tmp"));
     let mut f = std::fs::File::create(&tmp).map_err(err)?;
-    f.write_all(bytes).map_err(err)?;
+    let written = io::copy(reader, &mut f).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        err(e)
+    })?;
     drop(f);
     #[cfg(unix)]
     {
@@ -422,13 +456,15 @@ fn write_bytes(root: &Path, rel: &str, bytes: &[u8], exec: bool) -> Result<(), P
     std::fs::rename(&tmp, &p).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         err(e)
-    })
+    })?;
+    Ok(written)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use flate2::write::GzEncoder;
+    use std::io::Write;
 
     fn write(root: &Path, rel: &str, s: &str) {
         let p = root.join(rel);
@@ -541,6 +577,44 @@ mod tests {
         let p = pack_bundle(a.path()).unwrap();
         assert_eq!(p.skipped_symlinks, vec!["concepts/leak.md"]);
         assert!(!p.entries.iter().any(|e| e.contains("leak")));
+    }
+
+    #[test]
+    fn hidden_paths_are_reported_when_packing() {
+        // D4: dotfiles are left out of the layer, and the packer says which.
+        let a = tempfile::tempdir().unwrap();
+        sample(a.path());
+        write(a.path(), ".gitignore", "target/\n");
+        let p = pack_bundle(a.path()).unwrap();
+        assert_eq!(
+            p.skipped_hidden,
+            vec![".akb", ".gitignore", "concepts/.hidden.md"]
+        );
+        assert!(!p.entries.iter().any(|e| e.contains("hidden")));
+    }
+
+    #[test]
+    fn unpack_from_a_reader_streams_the_same_files() {
+        // I1: the server unpacks a spooled layer through a reader.
+        let a = tempfile::tempdir().unwrap();
+        sample(a.path());
+        let p = pack_bundle(a.path()).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let dest = out.path().join("b");
+        let r = unpack_bundle_reader(
+            std::io::Cursor::new(&p.layer_bytes),
+            &dest,
+            &UnpackOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(r.files, p.entries);
+        assert_eq!(
+            r.bytes,
+            list_bundle(&p.layer_bytes, &UnpackOptions::default())
+                .unwrap()
+                .bytes
+        );
+        assert_eq!(pack_bundle(&dest).unwrap().layer_digest, p.layer_digest);
     }
 
     /// Build a raw tar+gzip with one entry, bypassing the `tar` crate's path checks.

@@ -71,6 +71,8 @@ pub struct PushResult {
     pub files: usize,
     /// Symbolic links left out of the layer.
     pub skipped_symlinks: Vec<String>,
+    /// Hidden paths (dotfiles, `.akb/`, …) left out of the layer; `.git` is not listed.
+    pub skipped_hidden: Vec<String>,
     /// `false` when the layer was already in the registry.
     pub layer_uploaded: bool,
 }
@@ -161,6 +163,7 @@ pub async fn push_bundle(
         annotations: built.manifest.annotations.unwrap_or_default(),
         files: packed.entries.len(),
         skipped_symlinks: packed.skipped_symlinks,
+        skipped_hidden: packed.skipped_hidden,
         layer_uploaded,
     })
 }

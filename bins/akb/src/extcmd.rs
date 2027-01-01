@@ -1800,6 +1800,7 @@ pub fn push(a: PushArgs, now: Instant) -> CmdResult {
         "files": r.files,
         "layer_uploaded": r.layer_uploaded,
         "skipped_symlinks": r.skipped_symlinks,
+        "skipped_hidden": r.skipped_hidden,
         "annotations": r.annotations,
         "report": report,
     }))
