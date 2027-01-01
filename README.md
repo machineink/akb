@@ -139,7 +139,7 @@ These conventions come from okfcli:
 | `akb validate <bundle> [--strict-citations] [--promote ID]… [--format json\|sarif] [--exit-zero] [--okf-version 0.2\|0.3] [--aixf] [--linkml SCHEMA] [--shacl [SHAPES]]` | Spec validation |
 | `akb lint <bundle> …` | Warnings only |
 | `akb index <bundle> [--dry-run]` | Generate index.md files (§8); root frontmatter is kept byte for byte |
-| `akb list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph |
+| `akb list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph. `show` and `backlinks` take a concept ID, an AI-XF id or `namespace/id` |
 | `akb aixf level\|validate\|canon\|hash\|resolve\|federation\|contradictions\|vocab\|stats` | AI-XF |
 | `akb linkml schema\|classes\|validate` | LinkML schemas, generators, validation |
 | `akb rdf export [--format turtle\|ntriples\|jsonld]`, `akb sparql`, `akb shacl` | RDF and JSON-LD (extension keys under `okfx:`), SPARQL (`--engine oxigraph\|grafeo`), SHACL. `--linkml SCHEMA` projects with your own schema, so its keys use its IRIs and the generated shapes match |

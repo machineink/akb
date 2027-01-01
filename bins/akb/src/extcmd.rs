@@ -114,14 +114,50 @@ fn load_federation(path: &str) -> Result<akb_aixf::federation::Federation, OkfEr
     })
 }
 
+/// The concept `r` names in one bundle: a concept ID (the path, with or without `.md`), an
+/// AI-XF id or alias, or either qualified with the bundle's own namespace (`namespace/id`,
+/// `ai-xf://namespace/id`), the form `akb prime` and the MCP tools print.
+fn lookup_concept<'a>(
+    ab: &'a akb_aixf::identity::AixfBundle,
+    r: &str,
+) -> Option<&'a akb_okf::Concept> {
+    let r = r.trim();
+    let r = r.strip_prefix("ai-xf://").unwrap_or(r);
+    let direct = |r: &str| {
+        ab.okf
+            .get(r)
+            .or_else(|| r.strip_suffix(".md").and_then(|p| ab.okf.get(p)))
+            .or_else(|| ab.concept_by_ref(r).map(|h| h.concept))
+    };
+    direct(r).or_else(|| {
+        let rest = r
+            .strip_prefix(ab.namespace.as_deref()?)?
+            .strip_prefix('/')?;
+        direct(rest)
+    })
+}
+
+/// The error for a reference that names no concept (exit 1).
+pub fn concept_not_found(r: &str) -> OkfError {
+    OkfError::validation(format!("concept not found: {r}"))
+        .with_hint("list concept IDs with akb list <bundle>")
+}
+
+/// The concept ID (path without `.md`) that `r` names in `b`; see [`lookup_concept`].
+pub fn concept_id(b: &Bundle, r: &str) -> Result<String, OkfError> {
+    if b.get(r).is_some() {
+        return Ok(r.to_string());
+    }
+    lookup_concept(&aixf_bundle(b), r)
+        .map(|c| c.id.clone())
+        .ok_or_else(|| concept_not_found(r))
+}
+
 fn find_concept<'a>(
     ab: &'a akb_aixf::identity::AixfBundle,
     r: &str,
 ) -> Result<&'a akb_okf::Concept, OkfError> {
-    ab.concept_by_ref(r)
-        .map(|h| h.concept)
-        .or_else(|| ab.okf.get(r))
-        .ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))
+    lookup_concept(ab, r).ok_or_else(|| concept_not_found(r))
 }
 
 /// Load a LinkML view from `okf`, `aixf` or a file path.

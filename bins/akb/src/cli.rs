@@ -222,7 +222,7 @@ pub enum Command {
     Show {
         /// Bundle directory.
         bundle: String,
-        /// Concept ID (path without .md).
+        /// Concept ID (path without .md), AI-XF id, or `namespace/id`.
         concept_id: String,
         /// Output format.
         #[arg(long, value_enum, default_value = "json")]
@@ -267,7 +267,7 @@ pub enum Command {
     Backlinks {
         /// Bundle directory.
         bundle: String,
-        /// Concept ID.
+        /// Concept ID (path without .md), AI-XF id, or `namespace/id`.
         concept_id: String,
     },
     /// Print the cross-link graph with nodes, edges and statistics.

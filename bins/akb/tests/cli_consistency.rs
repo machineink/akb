@@ -165,6 +165,42 @@ fn aixf_resolve_exits_1_when_the_reference_does_not_resolve() {
 }
 
 #[test]
+fn show_and_backlinks_accept_the_refs_prime_prints() {
+    let k = repo("knowledge");
+    for r in [
+        "components/akb-okf",
+        "components/akb-okf.md",
+        "akb-okf",
+        "akb/akb-okf",
+        "ai-xf://akb/akb-okf",
+    ] {
+        let out = akb(&["show", &k, r]);
+        assert_eq!(out.code, 0, "{r}: {}", out.stdout);
+        assert_eq!(out.json["concept"]["id"], "components/akb-okf", "{r}");
+    }
+    let by_path = akb(&["backlinks", &k, "components/akb-okf"]);
+    let by_id = akb(&["backlinks", &k, "akb-okf"]);
+    assert_eq!(by_path.code, 0);
+    assert!(by_path.json["count"].as_u64().unwrap() > 0);
+    assert_eq!(by_id.json["backlinks"], by_path.json["backlinks"]);
+    assert_eq!(by_id.json["concept_id"], "components/akb-okf");
+    for cmd in ["show", "backlinks"] {
+        let r = akb(&[cmd, &k, "nope/missing"]);
+        assert_eq!(
+            (r.code, r.json["error"]["kind"].as_str()),
+            (1, Some("validation")),
+            "{cmd}"
+        );
+        assert!(
+            r.json["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("concept not found")
+        );
+    }
+}
+
+#[test]
 fn linkml_help_names_the_okf_schema() {
     for args in [
         vec!["linkml", "schema", "--help"],
