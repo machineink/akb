@@ -416,8 +416,11 @@ Changes made while implementing this ADR:
   `notifications/resources/updated` with URI `akb-memory://<namespace>`. It is sent to clients
   that subscribed to that URI or to `akb-memory://`. MCP logging was not used because the SDK
   marks it deprecated (SEP-2577).
-- **Write queue.** The daemon runs one write at a time across all bundles, not one queue per
-  bundle. Writes are short, and each still takes its bundle lock.
+- **Write queue.** The daemon keeps one in-process queue per bundle, as §7 specifies. A write
+  waits only for writes to the bundles it touches (the layer a `remember` targets, the layer a
+  ref routes to, both layers of a promotion, taken in a stable order), so a bundle whose lock
+  is held elsewhere does not delay writes to other layers. Each write still takes its bundle
+  lock.
 - **Upgrades.** A client whose protocol is newer asks the daemon to drain (`{shutdown, token}`
   in `hello`) and then starts its own. An older client falls back to direct mode. A draining
   daemon refuses new connections, so clients use direct mode until it exits.

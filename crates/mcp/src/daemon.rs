@@ -65,11 +65,24 @@ struct State {
     last_active: Mutex<Option<Instant>>,
     draining: std::sync::atomic::AtomicBool,
     next_id: AtomicU64,
-    /// In-process write queue: one write at a time (each also takes the bundle lock).
-    write: Mutex<()>,
+    /// In-process write queues, one per bundle (ADR 0001 §7): writes to one bundle run one at a
+    /// time (each also takes the bundle lock), and never wait for writes to other bundles.
+    queues: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
 }
 
 impl State {
+    /// The write queue of each bundle in `paths`, in a stable order (so that writes touching two
+    /// bundles, such as a promotion, cannot deadlock).
+    fn queues_for(&self, mut paths: Vec<PathBuf>) -> Vec<Arc<Mutex<()>>> {
+        paths.sort();
+        paths.dedup();
+        let mut q = self.queues.lock().unwrap();
+        paths
+            .into_iter()
+            .map(|p| Arc::clone(q.entry(p).or_default()))
+            .collect()
+    }
+
     fn touch(&self) {
         *self.last_active.lock().unwrap() = Some(Instant::now());
     }
@@ -303,7 +316,9 @@ fn end_idle_sessions(st: &State, grace: Duration) {
             continue;
         };
         let cwd = cfg.cwd.clone().unwrap_or_else(|| PathBuf::from("."));
-        let _g = st.write.lock().unwrap();
+        let tb = Toolbox::new(cfg.clone());
+        let queues = st.queues_for(write_targets(&tb, "memory_session_end", &Map::new()));
+        let _g: Vec<_> = queues.iter().map(|q| q.lock().unwrap()).collect();
         match akb_memory::federation::MemoryFederation::open(sc, cfg.actor.clone(), &cwd)
             .and_then(|f| f.end_session(cfg.now.unwrap_or_else(akb_okf::Instant::now)))
         {
@@ -457,7 +472,8 @@ fn call(
         .find(|t| t.name == tool)
         .is_some_and(|t| !t.read_only);
     let r = if writes {
-        let _g = st.write.lock().unwrap();
+        let queues = st.queues_for(write_targets(tb, &tool, &args));
+        let _g: Vec<_> = queues.iter().map(|q| q.lock().unwrap()).collect();
         tb.call_local(&tool, &args)
     } else {
         tb.call_local(&tool, &args)
@@ -468,6 +484,64 @@ fn call(
         st.poll_changes(Some(conn));
     }
     r.map_err(|e| (ERR_TOOL, e.message.clone(), e.envelope()))
+}
+
+/// The bundles a write tool call will write, as queue keys: the one `bundle` argument, else the
+/// layers it routes to. Empty when the call cannot be routed (it then fails without writing).
+fn write_targets(tb: &Toolbox, tool: &str, args: &Map<String, Value>) -> Vec<PathBuf> {
+    use akb_memory::federation::Scope;
+    let key = |p: &Path| {
+        crate::tools::canonical_lenient(p)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| p.to_path_buf())
+    };
+    let arg = |k: &str| crate::tools::s(args, k);
+    let f = match tb.federation("akb-daemon") {
+        Ok(Some(f)) if arg("bundle").is_none() => f,
+        _ => {
+            return tb
+                .memory_path(args)
+                .map(|p| vec![key(&p)])
+                .unwrap_or_default();
+        }
+    };
+    let routed = |k: &str| {
+        arg(k)
+            .and_then(|r| f.route(&r).ok())
+            .map(|(l, _)| key(&l.path))
+    };
+    let layer = |scope: Option<Scope>, parent: bool| {
+        let scope = scope.or_else(|| f.default_scope().ok())?;
+        f.layers
+            .iter()
+            .find(|l| {
+                if parent {
+                    l.parent
+                } else {
+                    l.scope == scope && !l.parent && !l.shared_only
+                }
+            })
+            .map(|l| key(&l.path))
+    };
+    let v = match tool {
+        "memory_remember" => vec![layer(arg("scope").as_deref().and_then(Scope::parse), false)],
+        "memory_update" | "memory_verify" | "memory_forget" => vec![routed("id")],
+        "memory_link" => vec![routed("from")],
+        "memory_contradict" => vec![routed("a")],
+        "memory_resolve" => vec![routed("a"), routed("b")],
+        "memory_promote" => {
+            let to = arg("to").unwrap_or_default();
+            vec![
+                routed("id"),
+                layer(Scope::parse(&to), to.trim() == "parent"),
+            ]
+        }
+        "memory_session_end" => vec![layer(Some(Scope::Session), false)],
+        // A write tool this list does not know: queue it behind every layer.
+        _ => f.layers.iter().map(|l| Some(key(&l.path))).collect(),
+    };
+    v.into_iter().flatten().collect()
 }
 
 fn status(st: &State) -> Value {
@@ -502,6 +576,44 @@ fn status(st: &State) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_bundle_does_not_delay_writes_to_another() {
+        let d = tempfile::tempdir().unwrap();
+        let st = Arc::new(State::default());
+        let tb = |name: &str| {
+            let p = d.path().join(name);
+            akb_memory::MemoryStore::init(&p, Some(name), akb_okf::Instant::now()).unwrap();
+            Arc::new(Toolbox::new(Config {
+                memory: Some(p),
+                actor: "t/1".into(),
+                ..Config::default()
+            }))
+        };
+        let (a, b) = (tb("a"), tb("b"));
+        let remember = |title: &str| json!({"tool": "memory_remember", "args": {"title": title, "content": "x"}});
+        // Someone outside the daemon holds bundle a's lock; a daemon write to a queues behind it.
+        let held = akb_okf::fs::BundleLock::acquire(
+            d.path().join("a"),
+            "other writer",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let waiting = {
+            let (st, a, p) = (Arc::clone(&st), Arc::clone(&a), remember("Into a"));
+            std::thread::spawn(move || call(&st, &a, 1, &p))
+        };
+        std::thread::sleep(Duration::from_millis(200));
+        let start = Instant::now();
+        call(&st, &b, 2, &remember("Into b")).unwrap();
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "a write to b waited {:?} for a's queue",
+            start.elapsed()
+        );
+        drop(held);
+        waiting.join().unwrap().unwrap();
+    }
 
     #[test]
     fn a_new_layer_is_announced_once_complete_and_under_its_namespace() {
