@@ -413,7 +413,7 @@ fn rdf_tools() -> Vec<Entry> {
                 title: "Map type to class",
                 description: "Map an OKF concept type to an ontology class (CURIE or IRI), importing a built-in ontology first when its prefix is not registered (skos, dcterms, dcat, prov, schema). Stored in .okf/ontology.yaml.",
                 input_schema: obj(
-                    json!({"bundle": bundle_prop(), "type": {"type": "string"}, "class": {"type": "string"}}),
+                    json!({"bundle": bundle_prop(), "type": {"type": "string"}, "class": {"type": "string"}, "force": {"type": "boolean", "description": "Map even when no registered ontology defines the class, or the term is a property."}}),
                     &["type", "class"],
                 ),
                 read_only: false,
@@ -429,7 +429,13 @@ fn rdf_tools() -> Vec<Entry> {
                     let _ = m.import(prefix, Some(prefix), None);
                 }
                 let r = m
-                    .map(&req(a, "type")?, &class, false)
+                    .map(
+                        &req(a, "type")?,
+                        &class,
+                        a.get("force")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false),
+                    )
                     .map_err(|e| OkfError::validation(e.to_string()))?;
                 Ok(json!({"mapping": r}))
             },

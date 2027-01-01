@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const NOW: &str = "2026-07-01T00:00:00Z";
 
@@ -290,4 +290,55 @@ fn linkml_help_names_the_okf_schema() {
     }
     let r = akb(&["linkml", "schema", "okf", "--format", "markdown"]);
     assert_eq!(r.code, 0);
+}
+
+#[test]
+fn ontology_map_force_and_import_hint() {
+    let d = tempfile::tempdir().unwrap();
+    let k = new_bundle(d.path());
+    let r = akb(&["ontology", "map", &k, "Table", "schema:Thing"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.json["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("akb ontology import"),
+        "{}",
+        r.json
+    );
+    assert_eq!(akb(&["ontology", "import", &k, "schema"]).code, 0);
+    let r = akb(&["ontology", "map", &k, "Table", "schema:NoSuchClassXYZ"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--force"),
+        "{}",
+        r.json
+    );
+    let r = akb(&[
+        "ontology",
+        "map",
+        &k,
+        "Table",
+        "schema:NoSuchClassXYZ",
+        "--force",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.json["mapping"]["known"], false);
+    assert_eq!(r.json["bundle"], k.as_str());
+    // The MCP tool takes the same `force`.
+    let args = json!({"type": "Dataset", "class": "schema:AlsoMissing", "force": true}).to_string();
+    let r = akb(&[
+        "mcp",
+        "--bundle",
+        &k,
+        "--call",
+        "ontology_map",
+        "--args",
+        &args,
+    ]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert_eq!(r.json["mapping"]["class"], "schema:AlsoMissing");
 }

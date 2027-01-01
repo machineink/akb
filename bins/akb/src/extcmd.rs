@@ -551,11 +551,23 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
             bundle,
             type_name,
             class,
+            force,
         } => {
             let mut m = open(&bundle)?;
-            out(
-                &json!({"command": "ontology map", "mapping": m.map(&type_name, &class, false).map_err(rdf_err)?}),
-            )
+            let mapping = m.map(&type_name, &class, force).map_err(|e| {
+                let hint = match &e {
+                    akb_ontology::OntologyError::UnknownPrefix(_) => Some(format!(
+                        "register the ontology first, e.g. akb ontology import {bundle} schema (built-ins: skos, dcterms, dcat, prov, schema, okf, aixf)"
+                    )),
+                    _ => None,
+                };
+                let err = rdf_err(e);
+                match hint {
+                    Some(h) => err.with_hint(h),
+                    None => err,
+                }
+            })?;
+            out(&json!({"command": "ontology map", "bundle": bundle, "mapping": mapping}))
         }
         OntologyCmd::Unmap { bundle, type_name } => {
             let mut m = open(&bundle)?;

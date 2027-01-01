@@ -285,6 +285,9 @@ pub enum OntologyCmd {
         type_name: String,
         /// Class CURIE or IRI.
         class: String,
+        /// Map even when no registered ontology defines the class, or the term is a property.
+        #[arg(long)]
+        force: bool,
     },
     /// Remove a type mapping.
     Unmap {

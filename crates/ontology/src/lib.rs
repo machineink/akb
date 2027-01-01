@@ -88,10 +88,14 @@ pub enum OntologyError {
     #[error("`{0}` is neither an IRI nor a CURIE with a registered prefix")]
     UnknownPrefix(String),
     /// The class is not defined by any registered ontology.
-    #[error("`{0}` is not a class of any registered ontology (use force to map it anyway)")]
+    #[error(
+        "`{0}` is not a class of any registered ontology (map it anyway with `--force`, or `force: true` in ontology_map)"
+    )]
     UnknownClass(String),
     /// The term exists but is a property, not a class.
-    #[error("`{0}` is a property, not a class (use force to map it anyway)")]
+    #[error(
+        "`{0}` is a property, not a class (map it anyway with `--force`, or `force: true` in ontology_map)"
+    )]
     NotAClass(String),
     /// An empty OKF type name.
     #[error("the OKF type name is empty")]

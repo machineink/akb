@@ -166,7 +166,7 @@ refused to agents), reads take `scopes`, `applies_to` and `archived`, and refs a
 | `linkml_validate`, `linkml_schema` | R | Frontmatter validation; schemas as YAML, JSON Schema, SHACL, OWL, Markdown |
 | `sparql_query`, `shacl_validate`, `rdf_export` | R | Query and validate the bundle's RDF projection |
 | `ontology_terms`, `ontology_check` | R | Find ontology terms; check type-to-class coverage |
-| `ontology_map` | W | Map a concept type to an ontology class |
+| `ontology_map` | W | Map a concept type to an ontology class; `force: true` maps a class no registered ontology defines |
 
 ## 4. Workflows
 
