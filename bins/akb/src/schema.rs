@@ -56,6 +56,17 @@ fn exit_codes(path: &str) -> Vec<i32> {
     match path {
         "version" => vec![exit::OK],
         "schema" | "template" | "linkml schema" | "linkml classes" => vec![exit::OK, exit::USAGE],
+        // Commands that talk to a registry or akb-server can be refused (kind `auth`).
+        "push" | "pull" | "attach" | "discover" | "get" | "federation pull" | "aixf resolve" => {
+            vec![
+                exit::OK,
+                exit::VALIDATION,
+                exit::IO,
+                exit::INTERNAL,
+                exit::USAGE,
+                exit::AUTH,
+            ]
+        }
         _ => vec![
             exit::OK,
             exit::VALIDATION,

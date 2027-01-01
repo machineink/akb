@@ -123,6 +123,9 @@ These conventions come from okfcli:
   - `2` I/O error
   - `3` internal error
   - `4` usage error
+  - `5` conflict (`if_match` mismatch)
+  - `6` busy (bundle lock held; retry)
+  - `7` auth: a registry or akb-server refused the credentials or the operation (`kind: auth`, HTTP 401, 403 or 405)
 - **Self-description.** `akb schema` describes every command, flag, argument, output format, file side effect and exit code. It is generated from the clap definition, so it cannot drift. `akb schema concept` gives the authoring conventions and `akb schema rules` the rule catalog.
 - **Stable rule IDs.** Every finding carries an ID of the form `okf/<family>/<check>`.
   - `--promote <rule-id>` makes a warning fail CI without changing the report.

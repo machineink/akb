@@ -20,6 +20,8 @@ pub enum Kind {
     Conflict,
     /// Another writer holds the bundle lock; retry.
     Busy,
+    /// A registry or server refused the credentials or the operation (HTTP 401, 403, 405).
+    Auth,
 }
 
 /// Stable exit codes.
@@ -38,10 +40,12 @@ pub mod exit {
     pub const CONFLICT: i32 = 5;
     /// The bundle is locked by another writer; retryable.
     pub const BUSY: i32 = 6;
+    /// A registry or server refused the credentials or the operation.
+    pub const AUTH: i32 = 7;
 }
 
 /// Exit code documentation, in stable order.
-pub const EXIT_CODES: [(i32, &str); 7] = [
+pub const EXIT_CODES: [(i32, &str); 8] = [
     (exit::OK, "success"),
     (
         exit::VALIDATION,
@@ -60,6 +64,10 @@ pub const EXIT_CODES: [(i32, &str); 7] = [
     (
         exit::BUSY,
         "busy: another writer holds the bundle lock (retryable)",
+    ),
+    (
+        exit::AUTH,
+        "auth: a registry or server refused the credentials or the operation (401, 403, 405)",
     ),
 ];
 
@@ -116,6 +124,14 @@ impl OkfError {
             hint: None,
         }
     }
+    /// Auth error: credentials missing or refused, or the operation denied.
+    pub fn auth(msg: impl Into<String>) -> Self {
+        Self {
+            kind: Kind::Auth,
+            message: msg.into(),
+            hint: None,
+        }
+    }
     /// Busy error (lock held elsewhere; retryable).
     pub fn busy(msg: impl Into<String>) -> Self {
         Self {
@@ -138,6 +154,7 @@ impl OkfError {
             Kind::Usage => exit::USAGE,
             Kind::Conflict => exit::CONFLICT,
             Kind::Busy => exit::BUSY,
+            Kind::Auth => exit::AUTH,
         }
     }
     /// `{"error": {kind, code, reason, message, hint?}}`.
@@ -149,6 +166,7 @@ impl OkfError {
             Kind::Usage => (400, "usageError"),
             Kind::Conflict => (409, "conflict"),
             Kind::Busy => (503, "busy"),
+            Kind::Auth => (401, "authError"),
         };
         let mut inner =
             json!({"kind": self.kind, "code": code, "reason": reason, "message": self.message});
@@ -156,5 +174,21 @@ impl OkfError {
             inner["hint"] = json!(h);
         }
         json!({"error": inner})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auth_errors_have_their_own_kind_and_exit_code() {
+        let e = OkfError::auth("registry returned 403").with_hint("check the token scope");
+        assert_eq!(e.exit_code(), exit::AUTH);
+        let env = e.envelope();
+        assert_eq!(env["error"]["kind"], "auth");
+        assert_eq!(env["error"]["code"], 401);
+        assert_eq!(env["error"]["reason"], "authError");
+        assert!(EXIT_CODES.iter().any(|(c, _)| *c == exit::AUTH));
     }
 }
