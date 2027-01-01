@@ -370,7 +370,11 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
                 &json!({"command": "aixf contradictions", "contradictions": list, "count": list.len()}),
             )
         }
-        AixfCmd::Vocab { bundle, write } => aixf_vocab(&bundle, write),
+        AixfCmd::Vocab {
+            bundle,
+            write,
+            force,
+        } => aixf_vocab(&bundle, write, force),
         AixfCmd::Stats { bundle } => {
             let ab = load_aixf(&bundle)?;
             out(&json!({"command": "aixf stats", "stats": stats::stats(&ab, now)}))
@@ -1602,7 +1606,7 @@ fn rel_definition(rel: &str) -> &'static str {
 }
 
 /// `akb aixf vocab`.
-pub fn aixf_vocab(bundle: &str, write: bool) -> CmdResult {
+pub fn aixf_vocab(bundle: &str, write: bool, force: bool) -> CmdResult {
     use serde_json::json;
     use std::collections::BTreeMap;
     let b = crate::core::load(bundle)?;
@@ -1665,29 +1669,46 @@ pub fn aixf_vocab(bundle: &str, write: bool) -> CmdResult {
         .collect();
     let types_doc = json!({"version": 1, "values": type_values});
     let rels_doc = json!({"version": 1, "values": rel_values});
+    let generated = json!({"types": VOCAB_TYPES, "rels": VOCAB_RELS});
+    // The manifest's current `vocabularies`, when it points anywhere but the generated files.
+    let replaced = ab
+        .manifest
+        .as_ref()
+        .and_then(|m| m.vocabularies.as_ref())
+        .map(|v| json!(v))
+        .filter(|v| *v != generated && *v != json!({}));
+    let mut files = vec![];
     if write {
+        if let Some(old) = replaced.as_ref().filter(|_| !force) {
+            return Err(OkfError::validation(format!(
+                "{} already declares vocabularies {old}; --write would replace them",
+                akb_aixf::MANIFEST_FILE
+            ))
+            .with_hint("pass --force to replace them, or run without --write to preview"));
+        }
         let io = |e: std::io::Error| OkfError::io(e.to_string());
         let pretty = |v: &Value| serde_json::to_string_pretty(v).unwrap_or_default() + "\n";
-        akb_okf::fs::write_file(&b.root, "vocab/types.json", &pretty(&types_doc)).map_err(io)?;
-        akb_okf::fs::write_file(&b.root, "vocab/rels.json", &pretty(&rels_doc)).map_err(io)?;
         let m = akb_okf::fs::read_file(&b.root, akb_aixf::MANIFEST_FILE).map_err(|e| {
             OkfError::io(format!(
                 "{}: {e} (create it with akb init --aixf)",
                 akb_aixf::MANIFEST_FILE
             ))
         })?;
-        let m = akb_okf::edit::set_in_front(
-            &m,
-            "vocabularies",
-            &json!({"types": "vocab/types.json", "rels": "vocab/rels.json"}),
-        )
-        .map_err(|e| OkfError::validation(e.to_string()))?;
+        let m = akb_okf::edit::set_in_front(&m, "vocabularies", &generated)
+            .map_err(|e| OkfError::validation(e.to_string()))?;
+        akb_okf::fs::write_file(&b.root, VOCAB_TYPES, &pretty(&types_doc)).map_err(io)?;
+        akb_okf::fs::write_file(&b.root, VOCAB_RELS, &pretty(&rels_doc)).map_err(io)?;
         akb_okf::fs::write_file(&b.root, akb_aixf::MANIFEST_FILE, &m).map_err(io)?;
+        files = vec![VOCAB_TYPES, VOCAB_RELS, akb_aixf::MANIFEST_FILE];
     }
     crate::out::json(
-        &json!({"command": "aixf vocab", "written": write, "types": types_doc, "rels": rels_doc}),
+        &json!({"command": "aixf vocab", "bundle": b.root, "written": write, "files": files, "vocabularies": generated, "replaced": replaced, "types": types_doc, "rels": rels_doc}),
     )
 }
+
+/// Where `akb aixf vocab --write` puts the vocabularies (bundle-relative).
+const VOCAB_TYPES: &str = "vocab/types.json";
+const VOCAB_RELS: &str = "vocab/rels.json";
 
 // ---------------------------------------------------------------------------------------------
 // OCI distribution: push, pull, federation pull, get (akb-oci; AI-XF Appendix C, §9.5, §9.8).

@@ -78,6 +78,9 @@ pub enum AixfCmd {
         /// Write vocab/types.json, vocab/rels.json and the manifest `vocabularies` key.
         #[arg(long)]
         write: bool,
+        /// With --write: replace `vocabularies` the manifest already declares elsewhere.
+        #[arg(long, requires = "write")]
+        force: bool,
     },
     /// Curation health: link and contradiction counts, trust and confidence distributions, log ratios.
     Stats {

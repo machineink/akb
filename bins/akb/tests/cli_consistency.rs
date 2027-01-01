@@ -48,6 +48,19 @@ fn repo(p: &str) -> String {
         .to_string()
 }
 
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let t = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &t);
+        } else {
+            std::fs::copy(e.path(), t).unwrap();
+        }
+    }
+}
+
 /// A fresh bundle with an AI-XF manifest and a log.
 fn new_bundle(d: &Path) -> String {
     let k = d.join("k").display().to_string();
@@ -375,4 +388,49 @@ fn shacl_output_is_the_same_on_every_run() {
     for r in &runs[1..] {
         assert_eq!(r.stdout, runs[0].stdout);
     }
+}
+
+#[test]
+fn aixf_vocab_refuses_to_replace_declared_vocabularies() {
+    let d = tempfile::tempdir().unwrap();
+    let ax = d.path().join("ax");
+    copy_dir(Path::new(&repo("testdata/aixf-examples")), &ax);
+    let ax = ax.display().to_string();
+    let manifest = || std::fs::read_to_string(Path::new(&ax).join("manifest.ai-xf.yaml")).unwrap();
+    let before = manifest();
+    let r = akb(&["aixf", "vocab", &ax, "--write"]);
+    assert_eq!(
+        (r.code, r.json["error"]["kind"].as_str()),
+        (1, Some("validation"))
+    );
+    assert!(
+        r.json["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("--force")
+    );
+    assert_eq!(manifest(), before);
+    assert!(!Path::new(&ax).join("vocab/types.json").exists());
+    // A preview reports what --write would replace.
+    let r = akb(&["aixf", "vocab", &ax]);
+    assert_eq!(r.code, 0);
+    assert_eq!(
+        r.json["replaced"]["types"],
+        "https://example.com/federation/types-v1.json"
+    );
+    let r = akb(&["aixf", "vocab", &ax, "--write", "--force"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(
+        r.json["files"],
+        json!(["vocab/types.json", "vocab/rels.json", "manifest.ai-xf.yaml"])
+    );
+    assert_eq!(
+        r.json["replaced"]["rels"],
+        "https://example.com/federation/rels-v1.json"
+    );
+    assert!(manifest().contains("types: vocab/types.json"));
+    // Regenerating over its own files needs no --force.
+    let r = akb(&["aixf", "vocab", &ax, "--write"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(r.json["replaced"].is_null());
 }

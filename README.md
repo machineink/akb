@@ -109,7 +109,7 @@ Authoring commands used by the build:
 
 - `akb new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set key=<yaml> --body]` writes a concept in AI-XF canonical form, mirrors typed links in the body, logs a `Creation` entry and reports findings. `.md` is added to the path when missing; an `--id` with `/` or spaces is a usage error, and the command exits 1 when the written concept has error findings.
 - `akb init --bundle-version X.Y.Z` records the bundle's release version.
-- `akb aixf vocab --write` generates the type and rel vocabularies from the bundle and its ontology mappings.
+- `akb aixf vocab --write` generates the type and rel vocabularies from the bundle and its ontology mappings, and lists the files it wrote. It refuses to replace `vocabularies` the manifest already declares elsewhere unless you pass `--force`; the output shows them under `replaced`.
 - `akb aixf level --write-manifest` records the achieved conformance level.
 
 ## Agentic-first CLI
