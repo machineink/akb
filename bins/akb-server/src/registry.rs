@@ -622,7 +622,10 @@ async fn manifest_put(
                     // sha512 bundle keeps its sha512 digest (as `oras copy` expects).
                     digest = Digest::of(layer.digest.algorithm(), &bytes);
                 }
-                check_bundle_digest(state, &digest, &m)?;
+                if let Err(e) = check_bundle_digest(state, &digest, &m) {
+                    unlink_refused(state, name, &m).await?;
+                    return Err(e);
+                }
                 aixf = Some(m);
             }
         }

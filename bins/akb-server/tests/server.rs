@@ -1880,6 +1880,9 @@ async fn bundle_digest_policy_requires_sha512_for_aixf_bundles() {
             .unwrap()
             .starts_with("sha256:")
     );
+    // I8: the refused push leaves no repository behind.
+    let (_, catalog) = get_json(&format!("{}/v2/_catalog", s.url())).await;
+    assert_eq!(catalog["repositories"], json!([]), "{catalog}");
     // … sha512 ones are held, pinned by their sha512 digest.
     let pushed = push(&s, &dir, "kb/household:v1").await.unwrap();
     let (_, v) = get_json(&format!("{}/akb/v1/bundles/household", s.url())).await;
