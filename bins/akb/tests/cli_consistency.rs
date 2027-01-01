@@ -88,3 +88,19 @@ fn help_hint_and_version_say_akb() {
         );
     }
 }
+
+#[test]
+fn linkml_help_names_the_okf_schema() {
+    for args in [
+        vec!["linkml", "schema", "--help"],
+        vec!["linkml", "classes", "--help"],
+        vec!["linkml", "validate", "--help"],
+        vec!["validate", "--help"],
+    ] {
+        let r = akb(&args);
+        assert!(!r.stdout.contains("`akb`"), "{args:?}: {}", r.stdout);
+        assert!(r.stdout.contains("`okf`"), "{args:?}: {}", r.stdout);
+    }
+    let r = akb(&["linkml", "schema", "okf", "--format", "markdown"]);
+    assert_eq!(r.code, 0);
+}

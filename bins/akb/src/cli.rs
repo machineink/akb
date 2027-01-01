@@ -83,7 +83,7 @@ pub struct CheckArgs {
     /// Also run AI-XF checks (typed links, ids, manifest, conformance level).
     #[arg(long)]
     pub aixf: bool,
-    /// Also validate frontmatter against a LinkML schema (`akb`, `aixf`, or a schema file path).
+    /// Also validate frontmatter against a LinkML schema (`okf`, `aixf`, or a schema file path).
     #[arg(long, value_name = "SCHEMA")]
     pub linkml: Option<String>,
     /// Also run SHACL shapes (generated from the LinkML schema, or a Turtle file) via Grafeo. With

@@ -107,7 +107,7 @@ fn find_concept<'a>(
         .ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))
 }
 
-/// Load a LinkML view from `akb`, `aixf` or a file path.
+/// Load a LinkML view from `okf`, `aixf` or a file path.
 pub fn linkml_view(spec: &str) -> Result<akb_linkml::SchemaView, OkfError> {
     let text = match spec {
         "okf" | "aixf" | "ai-xf" => spec.to_string(),

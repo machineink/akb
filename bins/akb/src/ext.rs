@@ -104,9 +104,9 @@ pub enum SchemaFormat {
 /// LinkML commands.
 #[derive(Debug, Subcommand)]
 pub enum LinkmlCmd {
-    /// Print a schema (`akb`, `aixf`, or a LinkML file) or a generated artifact.
+    /// Print a schema (`okf`, `aixf`, or a LinkML file) or a generated artifact.
     Schema {
-        /// `akb`, `aixf` or a path to a LinkML YAML file.
+        /// `okf`, `aixf` or a path to a LinkML YAML file.
         #[arg(default_value = "okf")]
         schema: String,
         /// Output format.
@@ -118,7 +118,7 @@ pub enum LinkmlCmd {
     },
     /// List classes, slots and enums of a schema.
     Classes {
-        /// `akb`, `aixf` or a path.
+        /// `okf`, `aixf` or a path.
         #[arg(default_value = "okf")]
         schema: String,
     },
@@ -126,7 +126,7 @@ pub enum LinkmlCmd {
     Validate {
         /// Bundle directory.
         bundle: String,
-        /// `akb`, `aixf` or a path (default: `aixf` when the bundle has a manifest, else `akb`).
+        /// `okf`, `aixf` or a path (default: `aixf` when the bundle has a manifest, else `okf`).
         #[arg(long)]
         schema: Option<String>,
     },
