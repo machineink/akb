@@ -1262,3 +1262,30 @@ fn prime_briefs_the_working_directory() {
     let out = run(&["prime", "--no-memory", "--budget", "800"]);
     assert!(out.stdout.len() <= 800, "{}", out.stdout.len());
 }
+
+#[test]
+fn mcp_uses_the_pinned_clock() {
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    let call = |now: &str, tool: &str, args: &str| {
+        akb(&[
+            "--now", now, "mcp", "--memory", &m, "--call", tool, "--args", args,
+        ])
+    };
+    let (code, v, _) = call(
+        "2030-05-05T00:00:00Z",
+        "memory_remember",
+        r#"{"title": "Pinned clock", "content": "x", "stale_after": "2028-01-01"}"#,
+    );
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(
+        v["memory"]["frontmatter"]["generated"]["at"],
+        "2030-05-05T00:00:00Z"
+    );
+    let stale = |now: &str| {
+        let (_, v, _) = call(now, "memory_recall", r#"{"query": "pinned clock"}"#);
+        v["results"][0]["stale"].clone()
+    };
+    assert_eq!(stale("2029-01-01T00:00:00Z"), true);
+    assert_eq!(stale("2027-01-01T00:00:00Z"), false);
+}

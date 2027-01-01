@@ -33,7 +33,7 @@ fn aixf_bundle(b: &Bundle) -> akb_aixf::identity::AixfBundle {
 }
 
 fn aixf_tools() -> Vec<Entry> {
-    use crate::tools::{ToolSpec, bundle_prop, flag, now, obj, req, s};
+    use crate::tools::{ToolSpec, bundle_prop, flag, obj, req, s};
     use serde_json::json;
     vec![
         Entry {
@@ -148,7 +148,7 @@ fn aixf_tools() -> Vec<Entry> {
             handler: |tb, a| {
                 Ok(json!(akb_aixf::stats::stats(
                     &aixf_bundle(&tb.load(a)?),
-                    now(a)?
+                    tb.now()
                 )))
             },
         },
@@ -268,7 +268,7 @@ fn onto(b: &Bundle) -> Result<akb_ontology::OntologyManager, OkfError> {
 }
 
 fn rdf_tools() -> Vec<Entry> {
-    use crate::tools::{ToolSpec, bundle_prop, flag, now, num, obj, req, s};
+    use crate::tools::{ToolSpec, bundle_prop, flag, num, obj, req, s};
     use serde_json::json;
     vec![
         Entry {
@@ -284,7 +284,7 @@ fn rdf_tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let b = tb.load(a)?;
-                let p = projection(tb, &b, now(a)?, true, s(a, "schema").as_deref())?;
+                let p = projection(tb, &b, tb.now(), true, s(a, "schema").as_deref())?;
                 let mut q = req(a, "query")?;
                 let mgr = onto(&b).ok();
                 if let Some(m) = &mgr {
@@ -326,7 +326,7 @@ fn rdf_tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let b = tb.load(a)?;
-                let p = projection(tb, &b, now(a)?, false, s(a, "schema").as_deref())?;
+                let p = projection(tb, &b, tb.now(), false, s(a, "schema").as_deref())?;
                 let shapes = match s(a, "shapes") {
                     Some(t) => t,
                     None => akb_rdf::shacl::shapes_with_rels(&p, aixf_bundle(&b).declared_rels)
@@ -350,7 +350,7 @@ fn rdf_tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let b = tb.load(a)?;
-                let p = projection(tb, &b, now(a)?, flag(a, "body"), s(a, "schema").as_deref())?;
+                let p = projection(tb, &b, tb.now(), flag(a, "body"), s(a, "schema").as_deref())?;
                 Ok(
                     json!({"turtle": akb_rdf::project::to_turtle(&p).map_err(|e| OkfError::internal(e.to_string()))?, "triples": p.triples.len()}),
                 )

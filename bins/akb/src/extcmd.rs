@@ -1189,7 +1189,8 @@ fn connect_daemon(
     Ok(None)
 }
 
-pub fn mcp(a: McpArgs) -> CmdResult {
+/// `akb mcp`. `now` is the pinned clock (`--now` / `AKB_NOW`), if any.
+pub fn mcp(a: McpArgs, now: Option<Instant>) -> CmdResult {
     // Scoped layers unless one memory bundle is named (ADR 0001: --memory keeps today's
     // single-bundle behavior).
     let scoped =
@@ -1210,6 +1211,7 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         deny_tools: a.deny_tools,
         scopes,
         cwd: std::env::current_dir().ok(),
+        now,
     };
     let probe = akb_mcp::Toolbox::new(cfg.clone());
     let unknown = probe.unknown_tools();

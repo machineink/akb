@@ -10,9 +10,7 @@ use akb_memory::{LinkSpec, MemoryStore, Remember, Update};
 use akb_okf::envelope::OkfError;
 use serde_json::{Map, Value, json};
 
-use crate::tools::{
-    Entry, ToolSpec, Toolbox, canonical_lenient, flag, list, now, num, obj, req, s, write_now,
-};
+use crate::tools::{Entry, ToolSpec, Toolbox, canonical_lenient, flag, list, num, obj, req, s};
 
 fn actor(tb: &Toolbox, a: &Map<String, Value>) -> Result<String, OkfError> {
     let actor = s(a, "actor").unwrap_or_else(|| tb.config.actor.clone());
@@ -24,7 +22,7 @@ fn store(tb: &Toolbox, a: &Map<String, Value>, create: bool) -> Result<MemorySto
     let root = tb.memory_path(a)?;
     let actor = actor(tb, a)?;
     let st = if create {
-        MemoryStore::open_or_init(root, actor, None, write_now())
+        MemoryStore::open_or_init(root, actor, None, tb.now())
     } else {
         MemoryStore::open(root, actor)
     }?;
@@ -118,12 +116,17 @@ pub(crate) fn tools() -> Vec<Entry> {
                         scopes(a)?.as_deref(),
                         at.as_deref(),
                         flag(a, "archived"),
-                        now(a)?,
+                        tb.now(),
                     )?;
                     return Ok(json!({"results": hits, "count": hits.len()}));
                 }
-                let hits =
-                    store(tb, a, false)?.recall(&q, limit, s(a, "tag"), flag(a, "all"), now(a)?)?;
+                let hits = store(tb, a, false)?.recall(
+                    &q,
+                    limit,
+                    s(a, "tag"),
+                    flag(a, "all"),
+                    tb.now(),
+                )?;
                 Ok(json!({"results": hits, "count": hits.len()}))
             },
         },
@@ -159,11 +162,11 @@ pub(crate) fn tools() -> Vec<Entry> {
                 let budget = num(a, "budget", 6000);
                 if let Some(f) = fed(tb, a)? {
                     return Ok(
-                        json!({"markdown": f.context(q.as_deref(), budget, scopes(a)?.as_deref(), now(a)?)?}),
+                        json!({"markdown": f.context(q.as_deref(), budget, scopes(a)?.as_deref(), tb.now())?}),
                     );
                 }
                 Ok(
-                    json!({"markdown": store(tb, a, false)?.context(q.as_deref(), budget, now(a)?)?}),
+                    json!({"markdown": store(tb, a, false)?.context(q.as_deref(), budget, tb.now())?}),
                 )
             },
         },
@@ -179,13 +182,13 @@ pub(crate) fn tools() -> Vec<Entry> {
                 if let Some(f) = fed(tb, a)? {
                     let mut out = vec![];
                     for l in f.layers.iter().filter(|l| l.exists()) {
-                        let mut v = MemoryStore::open(&l.path, f.actor.clone())?.stats(now(a)?)?;
+                        let mut v = MemoryStore::open(&l.path, f.actor.clone())?.stats(tb.now())?;
                         v["scope"] = json!(l.scope);
                         out.push(v);
                     }
                     return Ok(json!({"layers": out}));
                 }
-                store(tb, a, false)?.stats(now(a)?)
+                store(tb, a, false)?.stats(tb.now())
             },
         },
         Entry {
@@ -227,7 +230,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                         memory,
                         limit: num(a, "limit", 5),
                     },
-                    now(a)?,
+                    tb.now(),
                 )?;
                 Ok(
                     json!({"markdown": akb_memory::prime::render(&b, num(a, "budget", 6000)), "briefing": b}),
@@ -300,10 +303,10 @@ pub(crate) fn tools() -> Vec<Entry> {
                     extra,
                 };
                 if let Some(f) = fed(tb, a)? {
-                    let (rec, similar) = f.remember(&r, scope(a)?, write_now())?;
+                    let (rec, similar) = f.remember(&r, scope(a)?, tb.now())?;
                     return Ok(json!({"memory": rec, "similar": similar}));
                 }
-                let (rec, similar) = store(tb, a, true)?.remember(&r, write_now())?;
+                let (rec, similar) = store(tb, a, true)?.remember(&r, tb.now())?;
                 Ok(json!({"memory": rec, "similar": similar}))
             },
         },
@@ -328,9 +331,9 @@ pub(crate) fn tools() -> Vec<Entry> {
                 };
                 let id = req(a, "id")?;
                 if let Some(f) = fed(tb, a)? {
-                    return Ok(json!(f.update(&id, &u, write_now())?));
+                    return Ok(json!(f.update(&id, &u, tb.now())?));
                 }
-                Ok(json!(store(tb, a, false)?.update(&id, &u, write_now())?))
+                Ok(json!(store(tb, a, false)?.update(&id, &u, tb.now())?))
             },
         },
         Entry {
@@ -349,9 +352,9 @@ pub(crate) fn tools() -> Vec<Entry> {
                 tb.check_actor(&by)?;
                 let id = req(a, "id")?;
                 if let Some(f) = fed(tb, a)? {
-                    return Ok(json!(f.verify(&id, &by, write_now())?));
+                    return Ok(json!(f.verify(&id, &by, tb.now())?));
                 }
-                Ok(json!(store(tb, a, false)?.verify(&id, &by, write_now())?))
+                Ok(json!(store(tb, a, false)?.verify(&id, &by, tb.now())?))
             },
         },
         Entry {
@@ -374,7 +377,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                         &rel,
                         &to,
                         note.as_deref(),
-                        write_now()
+                        tb.now()
                     )?));
                 }
                 Ok(json!(store(tb, a, false)?.link(
@@ -382,7 +385,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                     &rel,
                     &to,
                     note.as_deref(),
-                    write_now()
+                    tb.now()
                 )?))
             },
         },
@@ -401,13 +404,13 @@ pub(crate) fn tools() -> Vec<Entry> {
                 let (x, y) = (req(a, "a")?, req(a, "b")?);
                 let note = s(a, "note");
                 if let Some(f) = fed(tb, a)? {
-                    return Ok(json!(f.contradict(&x, &y, note.as_deref(), write_now())?));
+                    return Ok(json!(f.contradict(&x, &y, note.as_deref(), tb.now())?));
                 }
                 Ok(json!(store(tb, a, false)?.contradict(
                     &x,
                     &y,
                     note.as_deref(),
-                    write_now()
+                    tb.now()
                 )?))
             },
         },
@@ -427,14 +430,14 @@ pub(crate) fn tools() -> Vec<Entry> {
                 tb.check_actor(&by)?;
                 let (x, y, o) = (req(a, "a")?, req(a, "b")?, req(a, "outcome")?);
                 if let Some(f) = fed(tb, a)? {
-                    return Ok(json!(f.resolve(&x, &y, &o, &by, write_now())?));
+                    return Ok(json!(f.resolve(&x, &y, &o, &by, tb.now())?));
                 }
                 Ok(json!(store(tb, a, false)?.resolve(
                     &x,
                     &y,
                     &o,
                     &by,
-                    write_now()
+                    tb.now()
                 )?))
             },
         },
@@ -458,7 +461,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                         reason.as_deref(),
                         succ.as_deref(),
                         flag(a, "merged"),
-                        write_now()
+                        tb.now()
                     )?));
                 }
                 Ok(json!(store(tb, a, false)?.forget(
@@ -466,7 +469,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                     reason.as_deref(),
                     succ.as_deref(),
                     flag(a, "merged"),
-                    write_now()
+                    tb.now()
                 )?))
             },
         },
@@ -489,7 +492,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                     &req(a, "id")?,
                     &req(a, "to")?,
                     s(a, "reason").as_deref(),
-                    write_now(),
+                    tb.now(),
                 )
             },
         },
@@ -505,7 +508,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 let f = fed(tb, a)?.ok_or_else(|| {
                     OkfError::usage("memory_session_end needs a scoped server (akb mcp --scoped)")
                 })?;
-                f.end_session(write_now())
+                f.end_session(tb.now())
             },
         },
     ]

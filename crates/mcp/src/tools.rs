@@ -40,6 +40,11 @@ pub struct Config {
     pub scopes: Option<akb_memory::federation::MemoryConfig>,
     /// Working directory for project detection (default: the process's).
     pub cwd: Option<PathBuf>,
+    /// The clock for every tool (`--now` / `AKB_NOW`): staleness, `generated.at`, verification
+    /// and log dates, session archive months. Set by the operator, never by a tool argument, so
+    /// an agent cannot back-date provenance. `None` uses the system clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<Instant>,
 }
 
 /// Whether `pattern`, a tool name or a prefix ending in `*`, matches `name`.
@@ -252,6 +257,11 @@ impl Toolbox {
         Ok(())
     }
 
+    /// The current time: [`Config::now`], else the system clock.
+    pub fn now(&self) -> Instant {
+        self.config.now.unwrap_or_else(Instant::now)
+    }
+
     /// Resolve the bundle path from arguments or configuration.
     pub fn bundle_path(&self, args: &Map<String, Value>) -> Result<PathBuf, OkfError> {
         match args.get("bundle").and_then(Value::as_str) {
@@ -376,22 +386,6 @@ pub fn list(args: &Map<String, Value>, k: &str) -> Vec<String> {
     }
 }
 
-/// The current time for tools that write: never taken from arguments, so a caller cannot
-/// back-date provenance or verifications.
-pub fn write_now() -> Instant {
-    Instant::now()
-}
-
-/// `now` for read-only tools, overridable with a `now` argument for reproducibility.
-pub fn now(args: &Map<String, Value>) -> Result<Instant, OkfError> {
-    match s(args, "now") {
-        None => Ok(Instant::now()),
-        Some(n) => Instant::parse_okf(&n)
-            .map(|(t, _)| t)
-            .map_err(|e| OkfError::usage(format!("now {n:?}: {e}"))),
-    }
-}
-
 /// Bundle namespace: AI-XF manifest namespace if present, else the directory name.
 pub fn namespace(b: &Bundle) -> String {
     let root = std::path::Path::new(&b.root);
@@ -493,7 +487,7 @@ fn core_tools() -> Vec<Entry> {
             handler: |tb, a| {
                 let b = tb.load(a)?;
                 let ns = namespace(&b);
-                let now = now(a)?;
+                let now = tb.now();
                 let f = filters(a);
                 let all: Vec<Value> = search::search(&b, &f, now)
                     .into_iter()
@@ -519,7 +513,7 @@ fn core_tools() -> Vec<Entry> {
                 let b = tb.load(a)?;
                 let ns = namespace(&b);
                 let q = req(a, "query")?;
-                let hits = search::rank(&b, &q, &filters(a), now(a)?, num(a, "limit", 10));
+                let hits = search::rank(&b, &q, &filters(a), tb.now(), num(a, "limit", 10));
                 let items: Vec<Value> = hits
                     .iter()
                     .filter_map(|h| {
@@ -548,7 +542,7 @@ fn core_tools() -> Vec<Entry> {
                 let c = find(&b, &r)
                     .ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))?;
                 let fm = &c.frontmatter;
-                let now = now(a)?;
+                let now = tb.now();
                 let mut v = item(&ns, c);
                 v["path"] = json!(c.path);
                 v["frontmatter"] = Value::Object(fm.raw.clone());
@@ -614,7 +608,7 @@ fn core_tools() -> Vec<Entry> {
             handler: |tb, a| {
                 let b = tb.load(a)?;
                 let opts = validate::Options {
-                    now: now(a)?,
+                    now: tb.now(),
                     strict_citations: flag(a, "strict_citations"),
                     spec_version: spec_arg(a),
                 };
@@ -724,7 +718,7 @@ fn core_tools() -> Vec<Entry> {
                 akb_okf::fs::write_file(&root, &norm, &md)
                     .map_err(|e| OkfError::io(e.to_string()))?;
                 let b = akb_okf::fs::load(&root).map_err(|e| OkfError::io(e.to_string()))?;
-                let mut r = validate::validate(&b, validate::Options::at(write_now()));
+                let mut r = validate::validate(&b, validate::Options::at(tb.now()));
                 r.findings.retain(|f| f.path == norm);
                 Ok(json!({"written": norm, "findings": r.findings}))
             },

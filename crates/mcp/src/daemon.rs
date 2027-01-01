@@ -305,7 +305,7 @@ fn end_idle_sessions(st: &State, grace: Duration) {
         let cwd = cfg.cwd.clone().unwrap_or_else(|| PathBuf::from("."));
         let _g = st.write.lock().unwrap();
         match akb_memory::federation::MemoryFederation::open(sc, cfg.actor.clone(), &cwd)
-            .and_then(|f| f.end_session(akb_okf::Instant::now()))
+            .and_then(|f| f.end_session(cfg.now.unwrap_or_else(akb_okf::Instant::now)))
         {
             Ok(v) => eprintln!("akb memory daemon: session {id} ended: {v}"),
             Err(e) => eprintln!("akb memory daemon: session {id}: {e}"),

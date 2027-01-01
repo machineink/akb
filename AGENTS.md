@@ -90,7 +90,7 @@ akb never edits harness configuration. The person or the installer applies the s
 | `--deny-tools <list>` | | Hide and refuse these tools (same patterns; wins over `--tools`) |
 | `--allow-human-actor` | | Let tool calls record `human:` actors. **Leave off for agents.** |
 | `--unrestricted` | | Allow tool arguments to name paths outside `--bundle`, `--memory` and the memory layers (with no root configured, every path is refused) |
-| `--now <instant>` | `AKB_NOW` | Pin the clock |
+| `--now <instant>` | `AKB_NOW` | Pin the clock for every tool (staleness, `generated.at`, log dates); tool arguments never set it |
 
 Recommended configurations:
 
