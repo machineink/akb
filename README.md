@@ -123,7 +123,9 @@ These conventions come from okfcli:
   - `2` I/O error
   - `3` internal error
   - `4` usage error
-- **Self-description.** `akb schema` describes every command, flag, argument, output format, file side effect and exit code. It is generated from the clap definition, so it cannot drift. `akb schema concept` gives the authoring conventions and `akb schema rules` the rule catalog.
+  - `5` conflict (`--if-match` mismatch)
+  - `6` busy (a bundle lock is held; retry)
+- **Self-description.** `akb schema` describes every command, flag, argument, output format, file side effect and exit code. Commands, flags and their types come from the clap definition; output formats, exit codes and file effects come from tables that a test checks against the commands' behaviour. `akb schema concept` gives the authoring conventions and `akb schema rules` the rule catalog.
 - **Stable rule IDs.** Every finding carries an ID of the form `okf/<family>/<check>`.
   - `--promote <rule-id>` makes a warning fail CI without changing the report.
   - `--exit-zero` and `--format sarif` support code-scanning uploads.

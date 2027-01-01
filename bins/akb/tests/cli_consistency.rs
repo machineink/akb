@@ -69,6 +69,17 @@ fn new_bundle(d: &Path) -> String {
     k
 }
 
+fn schema_exit_codes(cmd: &str) -> Vec<i64> {
+    let r = akb(&["schema", cmd]);
+    assert_eq!(r.code, 0, "schema {cmd}: {}", r.stdout);
+    r.json["exit_codes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_i64().unwrap())
+        .collect()
+}
+
 #[test]
 fn usage_errors_name_the_missing_arguments() {
     let r = akb(&["show", &repo("knowledge")]);
@@ -388,6 +399,161 @@ fn shacl_output_is_the_same_on_every_run() {
     for r in &runs[1..] {
         assert_eq!(r.stdout, runs[0].stdout);
     }
+}
+
+#[test]
+fn schema_matches_observed_behaviour() {
+    let d = tempfile::tempdir().unwrap();
+    let k = new_bundle(d.path());
+
+    // Exit codes the commands actually return are listed.
+    let observed: Vec<(&str, Run)> = vec![
+        (
+            "linkml schema",
+            akb(&["linkml", "schema", "/definitely/not/here.yaml"]),
+        ),
+        (
+            "new",
+            akb(&["new", &k, "t/m.md", "--type", "Table", "--set", "media=[3]"]),
+        ),
+        ("search", akb(&["search", &k, "--limit", "many"])),
+        (
+            "aixf resolve",
+            akb(&["aixf", "resolve", &k, "--from", "nope", "x"]),
+        ),
+    ];
+    for (cmd, r) in &observed {
+        assert_ne!(r.code, 0, "{cmd}");
+        assert!(
+            schema_exit_codes(cmd).contains(&(r.code as i64)),
+            "{cmd} exited {} but `akb schema {cmd}` lists {:?}",
+            r.code,
+            schema_exit_codes(cmd)
+        );
+    }
+    let m = d.path().join("m").display().to_string();
+    assert_eq!(akb(&["memory", "init", &m]).code, 0);
+    let r = akb(&[
+        "memory",
+        "remember",
+        &m,
+        "--title",
+        "A claim",
+        "--content",
+        "x",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    let r = akb(&[
+        "memory",
+        "update",
+        &m,
+        "a-claim",
+        "--append",
+        "y",
+        "--if-match",
+        "stale",
+    ]);
+    assert_eq!(r.code, 5, "{}", r.stdout);
+    assert!(schema_exit_codes("memory update").contains(&5));
+
+    // Every --if-match command can conflict, and every memory writer can be busy.
+    let r = akb(&["schema", "memory"]);
+    fn walk(v: &Value, out: &mut Vec<Value>) {
+        out.push(v.clone());
+        for s in v["subcommands"].as_array().into_iter().flatten() {
+            walk(s, out);
+        }
+    }
+    let mut cmds = vec![];
+    walk(&r.json, &mut cmds);
+    for c in &cmds {
+        let name = c["name"].as_str().unwrap();
+        let codes = c["exit_codes"].as_array().unwrap();
+        let has = |n: i64| codes.iter().any(|x| x.as_i64() == Some(n));
+        if c["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["name"] == "if-match")
+        {
+            assert!(has(5), "{name} takes --if-match but does not list exit 5");
+        }
+        if c["side_effects"]["writes_files"] == true && name != "memory init" {
+            assert!(
+                has(6),
+                "{name} writes under the lock but does not list exit 6"
+            );
+        }
+    }
+    for cmd in ["memory promote", "memory session end"] {
+        let r = akb(&["schema", cmd]);
+        assert_eq!(r.json["side_effects"]["writes_files"], true, "{cmd}");
+    }
+
+    // `new` also writes log.md.
+    let r = akb(&["schema", "new"]);
+    assert!(
+        r.json["side_effects"]["targets"]
+            .to_string()
+            .contains("log.md")
+    );
+    assert!(
+        std::fs::read_to_string(d.path().join("k/log.md"))
+            .unwrap()
+            .contains("t/m.md")
+    );
+    let r = akb(&["schema", "aixf vocab"]);
+    assert!(
+        r.json["side_effects"]["unless"]
+            .to_string()
+            .contains("--force")
+    );
+
+    // prime prints Markdown unless --json.
+    let r = akb(&["schema", "prime"]);
+    assert_eq!(r.json["stdout"], "markdown|json");
+    let flag = |name: &str| {
+        r.json["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == name)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(flag("bundle")["repeatable"], true);
+    assert_eq!(
+        (
+            flag("budget")["type"].as_str(),
+            flag("budget")["default"].as_u64()
+        ),
+        (Some("integer"), Some(6000))
+    );
+    assert_eq!(flag("json")["default"], false);
+    let p = run_in(Some(d.path()), &["prime", "--no-memory"], &[]);
+    assert_eq!(p.code, 0, "{}", p.stderr);
+    assert!(
+        p.json.is_null() && p.stdout.starts_with('#'),
+        "{}",
+        p.stdout
+    );
+    let p = run_in(Some(d.path()), &["prime", "--no-memory", "--json"], &[]);
+    assert_eq!(p.json["command"], "prime");
+
+    // Integer flags are typed, and reject other values.
+    let r = akb(&["schema", "search"]);
+    let limit = r.json["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "limit")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (limit["type"].as_str(), limit["default"].as_u64()),
+        (Some("integer"), Some(20))
+    );
+    assert_eq!(observed[2].1.code, 4);
 }
 
 #[test]
