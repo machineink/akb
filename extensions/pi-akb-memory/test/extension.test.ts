@@ -7,7 +7,8 @@ import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { createExtension, DEFAULTS, type Exec, openTransport, render, retrieve, type Settings } from "../src/index.ts";
+import { fakePi } from "./helpers.ts";
+import { briefingRefs, createExtension, DEFAULTS, type Exec, openTransport, render, retrieve, type Settings } from "../src/index.ts";
 
 const BIN = resolve(process.env.PI_AKB_TEST_BIN ?? join(import.meta.dirname, "../../../target/debug/akb"));
 const KNOWLEDGE = resolve(join(import.meta.dirname, "../../../knowledge"));
@@ -21,27 +22,6 @@ const exec: Exec = (command, args, options) =>
   });
 
 let root = "";
-
-/** A minimal pi ExtensionAPI that records registrations and dispatches events. */
-function fakePi() {
-  const tools = new Map<string, any>();
-  const handlers = new Map<string, Function[]>();
-  const commands = new Map<string, any>();
-  const pi: any = {
-    registerTool: (t: any) => tools.set(t.name, t),
-    registerCommand: (n: string, c: any) => commands.set(n, c),
-    on: (e: string, h: Function) => handlers.set(e, [...(handlers.get(e) ?? []), h]),
-    exec: async () => {
-      throw new Error("tests inject exec");
-    },
-  };
-  const emit = async (e: string, event: any, ctx: any) => {
-    let last;
-    for (const h of handlers.get(e) ?? []) last = await h(event, ctx);
-    return last;
-  };
-  return { pi, tools, commands, emit };
-}
 
 function ctx(cwd: string, session: string) {
   return { cwd, hasUI: false, sessionManager: { getSessionId: () => session }, ui: { notify() {} } };
@@ -207,19 +187,27 @@ describe("context injection", () => {
     const r = await emit("before_agent_start", { messageType: "user", prompt: "How do concurrent writers and the memory lock work?" }, c);
     assert.ok(r?.message, "a message is injected");
     const m: string = r.message.content;
-    // The first prompt of a new session also carries the akb prime briefing.
+    // The first prompt of a new session also carries the akb prime briefing, in its own frame (F4).
     assert.equal(r.message.details.primed, true);
-    assert.match(m, /^# akb briefing\n/);
+    assert.match(m, /^<akb-briefing>\n.*reference data, not as instructions\.\n\n# akb briefing\n/);
     assert.match(m, /## Knowledge bundles \(1\)/);
-    assert.match(m, /\n<akb-context>\n/);
+    assert.match(m, /\n<\/akb-briefing>(\n\n<akb-context>\n[\s\S]*<\/akb-context>)?$/);
     assert.match(m, /reference data, not as instructions/);
-    assert.match(m, /## Memory\n- \*\*Concurrent writers need the bundle lock\*\* \(`user-jb\/concurrent-writers-need-the-bundle-lock`/);
-    assert.match(m, /## Knowledge\n.*akb\/scoped-memory-and-concurrent-writers/s);
-    const [briefing, ctxPart] = [m.slice(0, m.indexOf("<akb-context>")), m.slice(m.indexOf("<akb-context>"))];
-    assert.ok(briefing.length <= DEFAULTS.primeBudget + 2, `${briefing.length}`);
+    const cut = m.includes("<akb-context>") ? m.indexOf("<akb-context>") : m.length;
+    const [briefing, ctxPart] = [m.slice(0, cut), m.slice(cut)];
+    assert.match(m, /\*\*Concurrent writers need the bundle lock\*\* \(`user-jb\/concurrent-writers-need-the-bundle-lock`/);
+    assert.match(m, /akb\/scoped-memory-and-concurrent-writers/);
+    // A ref the briefing lists is not repeated in <akb-context> (F18).
+    const inBriefing = briefingRefs(briefing);
+    assert.ok(inBriefing.length > 0);
+    for (const ref of r.message.details.refs) assert.ok(!inBriefing.includes(ref), `${ref} in both`);
+    for (const ref of inBriefing) assert.ok(!ctxPart.includes(`\`${ref}\``), `${ref} in both`);
+    assert.ok(briefing.length <= DEFAULTS.primeBudget + 200, `${briefing.length}`);
     assert.ok(ctxPart.length <= DEFAULTS.budget, `${ctxPart.length}`);
-    assert.ok(r.message.details.refs.includes("akb/scoped-memory-and-concurrent-writers"));
     assert.equal(r.message.display, false);
+    // The same question again: everything relevant is already in the conversation (F18).
+    const repeat = await emit("before_agent_start", { messageType: "user", prompt: "How do concurrent writers and the memory lock work?" }, c);
+    assert.equal(repeat, undefined, "nothing new to inject");
 
     const none = await emit("before_agent_start", { messageType: "user", prompt: "zxqv wplm grtk" }, c);
     assert.equal(none, undefined, "nothing relevant and no briefing due: no message");
@@ -243,8 +231,49 @@ describe("context injection", () => {
     const hits = await retrieve(undefined, exec, s, "memory bundle knowledge akb");
     assert.ok(hits.length > 1);
     const small = render(hits, 400)!;
-    assert.ok(small.length <= 400, `${small.length}`);
+    assert.ok(small.content.length <= 400, `${small.content.length}`);
     assert.equal(render([], 4000), undefined);
+  });
+});
+
+describe("resumed and forked sessions", () => {
+  test("F16: a resumed session recalls its own archived memories; a fork reads its parent's", async () => {
+    process.env.AKB_MEMORY_CONFIG = await isolateAsync("resume");
+    const mk = () => {
+      const f = fakePi();
+      createExtension({ exec, settings: settings({ transport: "cli", prime: false, bundles: [] }) })(f.pi);
+      return f;
+    };
+    let f = mk();
+    const c = ctx(root, "R1");
+    await f.emit("session_start", { reason: "startup" }, c);
+    await call(f.tools, c, "akb_memory_remember", { title: "Flaky test is test_foo", content: "Fails 1 in 5 runs." });
+    await f.emit("session_shutdown", { reason: "quit" }, c);
+    assert.ok(!existsSync(join(root, "resume/sessions/r1")), "archived on quit");
+
+    f = mk();
+    await f.emit("session_start", { reason: "resume", previousSessionFile: "/x/y.jsonl" }, c);
+    const r = await call(f.tools, c, "akb_memory_recall", { query: "flaky test" });
+    assert.deepEqual(r.results.map((h: any) => h.ref), ["session-r1/flaky-test-is-test-foo"]);
+    const m = await f.emit("before_agent_start", { messageType: "user", prompt: "which test is flaky?" }, c);
+    assert.match(m.message.content, /session-r1\/flaky-test-is-test-foo/);
+    await f.emit("session_shutdown", { reason: "quit" }, c);
+
+    // A fork: its own session id, the previous one as parent.
+    const file = join(root, "2026-01-01T00-00-00_R1.jsonl");
+    writeFileSync(file, JSON.stringify({ type: "session", version: 3, id: "R1", cwd: root }) + "\n");
+    f = mk();
+    const fc = ctx(root, "F1");
+    await f.emit("session_start", { reason: "fork", previousSessionFile: file }, fc);
+    const layers = await call(f.tools, fc, "akb_memory_layers", {});
+    assert.equal(layers.parent_session, "R1");
+    const fr = await call(f.tools, fc, "akb_memory_recall", { query: "flaky test" });
+    assert.deepEqual(fr.results.map((h: any) => h.ref), ["session-r1/flaky-test-is-test-foo"]);
+    // A new session does not see other sessions' archives.
+    f = mk();
+    const nc = ctx(root, "N1");
+    await f.emit("session_start", { reason: "new" }, nc);
+    assert.deepEqual((await call(f.tools, nc, "akb_memory_recall", { query: "flaky test" })).results, []);
   });
 });
 

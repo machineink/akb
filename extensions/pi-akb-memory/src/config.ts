@@ -24,8 +24,12 @@ export interface Settings {
   budget: number;
   /** Results per source. */
   limit: number;
-  /** Minimum relevance score for a hit to be injected. */
+  /** Minimum relevance score for a knowledge hit to be injected (okf_search scores). */
   minScore: number;
+  /** Minimum relevance score for a memory hit to be injected (memory_recall scores). */
+  memoryMinScore: number;
+  /** Within each source, drop hits scoring below this fraction of the source's best hit. */
+  relativeScore: number;
   /**
    * Knowledge bundles searched for context and by akb_knowledge_*. Unset: discovered (see
    * `discover`). Set: exactly these. Relative paths resolve from the project directory.
@@ -59,7 +63,9 @@ export const DEFAULTS: Settings = {
   inject: true,
   budget: 4000,
   limit: 5,
-  minScore: 0.5,
+  minScore: 2,
+  memoryMinScore: 0.5,
+  relativeScore: 0.3,
   bundles: [],
   discover: true,
   exclude: [],
@@ -83,6 +89,8 @@ const KINDS: Record<string, Kind> = {
   budget: "int",
   limit: "int",
   minScore: "number",
+  memoryMinScore: "number",
+  relativeScore: "number",
   bundles: "paths",
   discover: "bool",
   exclude: "paths",
@@ -210,6 +218,8 @@ export function loadSettings(
     budget: env.PI_AKB_BUDGET,
     limit: env.PI_AKB_LIMIT,
     minScore: env.PI_AKB_MIN_SCORE,
+    memoryMinScore: env.PI_AKB_MEMORY_MIN_SCORE,
+    relativeScore: env.PI_AKB_RELATIVE_SCORE,
     discover: env.PI_AKB_DISCOVER,
     unrestricted: env.PI_AKB_UNRESTRICTED,
     agent: env.AKB_AGENT,
