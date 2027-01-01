@@ -2420,3 +2420,85 @@ async fn metrics_token_guards_metrics() {
     assert_eq!(r.status(), 200);
     s.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn host_headers_that_are_not_plain_hosts_are_ignored() {
+    // F7: the Host header went unchecked into WWW-Authenticate and federation refs.
+    let s = start(&["--memory", "--token", "sekret"]).await;
+    let http = reqwest::Client::new();
+    let resp = http
+        .post(format!("{}/v2/t/a/blobs/uploads/", s.url()))
+        .header("host", "a\",error=\"x")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 401);
+    let challenge = www_authenticate(&resp);
+    assert!(
+        challenge.starts_with(&format!("Bearer realm=\"{}/akb/v1/token\",", s.url())),
+        "{challenge}"
+    );
+    assert!(!challenge.contains("error=\"x"), "{challenge}");
+    // A plain Host is still used as is.
+    let resp = http
+        .post(format!("{}/v2/t/a/blobs/uploads/", s.url()))
+        .header("host", "kb.example.com:5000")
+        .send()
+        .await
+        .unwrap();
+    assert!(www_authenticate(&resp).contains("realm=\"http://kb.example.com:5000/akb/v1/token\""));
+    let opts = PushOptions {
+        client: ClientOptions {
+            credentials: Credentials::Token("sekret".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    push_bundle(
+        &workspace("testdata/aixf-federation/data-eng"),
+        &reference(&s, "kb/data-eng:v1"),
+        &opts,
+    )
+    .await
+    .unwrap();
+    let v: Value = http
+        .get(format!("{}/akb/v1/federation", s.url()))
+        .header("host", "evil.example/x y")
+        .header("accept", "application/json")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        v["bundles"][0]["ref"],
+        format!("{}/kb/data-eng:v1", s.registry()),
+        "{v}"
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[test]
+fn public_urls_are_validated_at_startup() {
+    // I6: `--public-url` must be an http(s) URL with a plain host.
+    let parse = |u: &str| Config::try_parse_from(["akb-server", "--memory", "--public-url", u]);
+    for good in [
+        "https://kb.example.com",
+        "http://127.0.0.1:5000/",
+        "https://[::1]:8443/registry",
+    ] {
+        assert!(parse(good).is_ok(), "{good}");
+    }
+    for bad in [
+        "ftp://x y/",
+        "kb.example.com",
+        "https://",
+        "https://a\"b",
+        "https://kb.example.com/a b",
+        "https://kb.example.com/?q=1",
+        "https://user@kb.example.com",
+    ] {
+        assert!(parse(bad).is_err(), "{bad}");
+    }
+}

@@ -186,6 +186,9 @@ pub async fn serve(
 ) -> anyhow::Result<RunningServer> {
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     let addr = listener.local_addr()?;
+    // The bound address (with its real port) stands in for a missing or unusable Host.
+    let mut config = config;
+    config.listen = addr;
     let state = build_state(config).await?;
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     {

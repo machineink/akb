@@ -567,7 +567,7 @@ fn first_header_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str>
 }
 
 /// `true` for a `host[:port]` that can go into a URL as is (DNS name, IPv4 or bracketed IPv6).
-fn is_plain_host(h: &str) -> bool {
+pub fn is_plain_host(h: &str) -> bool {
     !h.is_empty()
         && h.len() <= 255
         && h.bytes()
@@ -582,7 +582,9 @@ pub fn uses_forwarded_base(state: &AppState) -> bool {
 
 /// The public base URL: `--public-url`; else, with `--trust-forwarded-headers`,
 /// `<X-Forwarded-Proto>://<X-Forwarded-Host>` (each falling back to `http` and `Host`); else
-/// `http://<Host>`.
+/// `http://<Host>`. A `Host` or `X-Forwarded-Host` that is not a plain `host[:port]` is
+/// ignored (the listen address stands in), so request headers cannot inject text into
+/// challenges, `Location`s or federation refs.
 pub fn base_url(state: &AppState, headers: &HeaderMap) -> String {
     if let Some(u) = &state.config.public_url {
         return u.trim_end_matches('/').to_string();
@@ -591,6 +593,7 @@ pub fn base_url(state: &AppState, headers: &HeaderMap) -> String {
         headers
             .get(header::HOST)
             .and_then(|h| h.to_str().ok())
+            .filter(|h| is_plain_host(h))
             .map(str::to_string)
             .unwrap_or_else(|| state.config.listen.to_string())
     };

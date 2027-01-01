@@ -76,6 +76,29 @@ pub fn parse_duration(s: &str) -> Result<Duration, String> {
     Ok(total)
 }
 
+/// Parse `--public-url`: `http://` or `https://`, a plain `host[:port]` (no user info) and an
+/// optional path of unreserved characters (no query or fragment), since the value goes into
+/// token realms, `Location` headers and federation refs verbatim.
+pub fn parse_public_url(s: &str) -> Result<String, String> {
+    let rest = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+        .ok_or_else(|| format!("{s:?}: expected an http:// or https:// URL"))?;
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    if !crate::auth::is_plain_host(host) {
+        return Err(format!("{s:?}: {host:?} is not a host[:port]"));
+    }
+    let path_ok = path
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~' | b'%'));
+    if !path_ok {
+        return Err(format!(
+            "{s:?}: the path may only hold letters, digits and - . _ ~ % / (no query or fragment)"
+        ));
+    }
+    Ok(s.to_string())
+}
+
 /// Where the registry keeps its data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StorageSpec {
@@ -202,9 +225,9 @@ pub struct Config {
     /// Storage.
     #[command(flatten)]
     pub store: StorageArgs,
-    /// Public base URL (`https://registry.example.com`); its host is used in federation refs.
-    /// Default: the request's Host header.
-    #[arg(long, env = "AKB_SERVER_PUBLIC_URL")]
+    /// Public base URL (`https://registry.example.com`, optionally with a path); its host is
+    /// used in federation refs. Default: the request's Host header.
+    #[arg(long, env = "AKB_SERVER_PUBLIC_URL", value_parser = parse_public_url)]
     pub public_url: Option<String>,
     /// Repository prefix of federated bundles: `<prefix>/<namespace>`.
     #[arg(long, env = "AKB_SERVER_REPO_PREFIX", default_value = "kb")]
