@@ -382,11 +382,17 @@ fn bundle_brief(
     })
 }
 
-fn memories(st: &MemoryStore, scope: Scope, limit: usize) -> (usize, Vec<(i64, ConceptRef)>) {
+/// The current memories of a layer, newest first, with refs in the layer's namespace `ns` (for an
+/// archive, its `<namespace>@<yyyy-mm>-<dir>` label, not the manifest's namespace).
+fn memories(
+    st: &MemoryStore,
+    ns: &str,
+    scope: Scope,
+    limit: usize,
+) -> (usize, Vec<(i64, ConceptRef)>) {
     let Ok(b) = st.bundle() else {
         return (0, vec![]);
     };
-    let ns = st.namespace();
     let mut cur: Vec<(i64, ConceptRef)> = b
         .concepts
         .iter()
@@ -397,7 +403,7 @@ fn memories(st: &MemoryStore, scope: Scope, limit: usize) -> (usize, Vec<(i64, C
             (
                 at.map(|t| t.secs).unwrap_or(0),
                 concept_ref(
-                    &ns,
+                    ns,
                     c,
                     format!("{scope}, {}, {date}", c.frontmatter.trust_tier().as_str()),
                 ),
@@ -423,7 +429,7 @@ fn memory_brief(
         let exists = l.exists();
         let mut count = 0;
         if exists && let Ok(st) = MemoryStore::open(&l.path, "akb-prime") {
-            let (n, r) = memories(&st, l.scope, limit);
+            let (n, r) = memories(&st, &l.namespace, l.scope, limit);
             count = n;
             recent.extend(r);
             if let Ok(b) = st.bundle() {
@@ -479,7 +485,7 @@ fn memory_brief(
         .max_by_key(|(m, _)| *m)
         .and_then(|(_, l)| {
             let st = MemoryStore::open(&l.path, "akb-prime").ok()?;
-            let (_, r) = memories(&st, Scope::Session, limit);
+            let (_, r) = memories(&st, &l.namespace, Scope::Session, limit);
             Some((l.namespace, r.into_iter().map(|(_, c)| c).collect()))
         });
     MemoryBrief {

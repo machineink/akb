@@ -402,6 +402,58 @@ fn discovery_edge_cases() {
     assert!(found.contains(&canon("bom")), "{found:?}");
 }
 
+/// A resumed session's archive has a long namespace (`session-s0@<yyyy-mm>-<dir>`), and the
+/// briefing's refs use it, so they open the archived memory, not the live one with the same id.
+#[test]
+fn archived_session_refs_use_the_archive_namespace() {
+    let d = tempfile::tempdir().unwrap();
+    let repo = d.path().join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let cfg = MemoryConfig {
+        agent: Some("pi".into()),
+        session: Some("s0".into()),
+        layers: vec![LayerConfig {
+            scope: Scope::Session,
+            path: d.path().join("sessions/{session}").display().to_string(),
+            namespace: None,
+            writable: None,
+        }],
+        ..Default::default()
+    };
+    let note = |content: &str| Remember {
+        title: "Canary takes ten minutes".into(),
+        content: content.into(),
+        ..Default::default()
+    };
+    let old = MemoryFederation::open(cfg.clone(), "pi/agent", &repo).unwrap();
+    old.remember(&note("Archived."), None, t()).unwrap();
+    old.end_session(t()).unwrap();
+    let f = MemoryFederation::open(cfg.clone(), "pi/agent", &repo).unwrap();
+    f.remember(&note("Live."), None, t()).unwrap();
+    let b = brief(
+        &repo,
+        PrimeOptions {
+            no_knowledge: true,
+            memory: Some(f),
+            ..Default::default()
+        },
+        t(),
+    )
+    .unwrap();
+    let (ns, items) = b
+        .memory
+        .as_ref()
+        .unwrap()
+        .last_archived_session
+        .clone()
+        .unwrap();
+    assert!(ns.starts_with("session-s0@"), "{ns}");
+    assert_eq!(items[0].reference, format!("{ns}/canary-takes-ten-minutes"));
+    let f = MemoryFederation::open(cfg, "pi/agent", &repo).unwrap();
+    let r = f.get_in(&items[0].reference, true).unwrap();
+    assert!(r.record.body.contains("Archived."), "{:?}", r.record.body);
+}
+
 #[test]
 fn unreadable_and_empty_bundles() {
     let d = tempfile::tempdir().unwrap();
