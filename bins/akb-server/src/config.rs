@@ -214,8 +214,9 @@ pub struct Config {
     pub read_only: bool,
     /// Tokens (comma-separated). A plain `<secret>` has full access; `<name>:<secret>:<scope>`
     /// with scopes `pull:<pattern>` or `push:<pattern>` (push implies pull; a pattern is a
-    /// repository, `<prefix>/*` or `*`), e.g. `ci:s3cret:push:kb/*,pull:*`. Without any
-    /// token (here or in --tokens-file), pushes are anonymous.
+    /// repository, `<prefix>/*` or `*`), e.g. `ci:s3cret:push:kb/*,pull:*`. A scope item
+    /// extends the scoped token before it; one that follows no scoped token is refused at
+    /// startup. Without any token (here or in --tokens-file), pushes are anonymous.
     #[arg(
         long = "token",
         env = "AKB_SERVER_TOKENS",
@@ -331,8 +332,7 @@ impl MetricsToken {
 
     /// `true` when `presented` is the token (constant-time comparison).
     pub fn matches(&self, presented: &str) -> bool {
-        let (a, b) = (self.0.as_bytes(), presented.as_bytes());
-        a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+        crate::auth::constant_time_eq(self.0.as_bytes(), presented.as_bytes())
     }
 }
 

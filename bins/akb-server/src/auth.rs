@@ -306,6 +306,11 @@ fn b64() -> base64::engine::GeneralPurpose {
     base64::engine::general_purpose::URL_SAFE_NO_PAD
 }
 
+/// `true` when `a == b`, in time that depends only on the lengths.
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 /// `true` for a `pull:<pattern>` / `push:<pattern>` scope item.
 fn is_scope_item(s: &str) -> bool {
     s.starts_with("pull:") || s.starts_with("push:")
@@ -361,6 +366,13 @@ impl Authenticator {
                     });
                     scoped_open = true;
                 }
+                _ if is_scope_item(raw) => {
+                    // A stray scope (`plain,pull:*`, or a reordered list) must not become a
+                    // guessable full-access secret.
+                    anyhow::bail!(
+                        "token scope {raw:?} follows no <name>:<secret>:<scope> token; put it after the scoped token it belongs to"
+                    );
+                }
                 _ => {
                     secrets.push(Secret {
                         secret: raw.to_string(),
@@ -397,10 +409,17 @@ impl Authenticator {
     }
 
     fn secret(&self, presented: &str) -> Option<&Access> {
-        self.secrets
-            .iter()
-            .find(|s| s.secret == presented)
-            .map(|s| &s.access)
+        // Every configured secret is compared, each in constant time over its SHA-256, so
+        // neither the position nor the length of a match leaks through timing.
+        let presented = Sha256::digest(presented.as_bytes());
+        let mut found = None;
+        for s in &self.secrets {
+            if constant_time_eq(&Sha256::digest(s.secret.as_bytes()), &presented) && found.is_none()
+            {
+                found = Some(&s.access);
+            }
+        }
+        found
     }
 
     /// Issue a token for `access`.
@@ -421,8 +440,7 @@ impl Authenticator {
         let (body, sig) = token.strip_prefix(ISSUED_PREFIX)?.split_once('.')?;
         let want = hmac_sha256(&self.key, body.as_bytes());
         let got = b64().decode(sig).ok()?;
-        // Constant-time comparison.
-        if got.len() != want.len() || got.iter().zip(want).fold(0u8, |a, (x, y)| a | (x ^ y)) != 0 {
+        if !constant_time_eq(&got, &want) {
             return None;
         }
         let claims: Claims = serde_json::from_slice(&b64().decode(body).ok()?).ok()?;
@@ -787,6 +805,45 @@ mod tests {
         let a = Authenticator::new(&["user:pass".into()], None, None).unwrap();
         assert!(a.secrets[0].access.is_full());
         assert_eq!(a.secrets[0].secret, "user:pass");
+    }
+
+    #[test]
+    fn stray_scope_items_are_refused_not_full_access_secrets() {
+        // F1: a scope after a plain secret, or first in the list, used to become a guessable
+        // full-access secret (`Authorization: Bearer pull:*`).
+        for tokens in [
+            vec!["plainsecret", "pull:*"],
+            vec!["pull:*"],
+            vec!["ro:x:pull:kb/a", "admin", "pull:*"],
+            vec!["push:kb/*", "ci:s:push:kb/*"],
+        ] {
+            let tokens: Vec<String> = tokens.into_iter().map(String::from).collect();
+            let e = Authenticator::new(&tokens, None, None)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("follows no"), "{tokens:?}: {e}");
+        }
+        // A scope right after a scoped token still extends it.
+        let tokens: Vec<String> = ["admin", "ro:x:pull:kb/a", "pull:other/*"]
+            .map(String::from)
+            .to_vec();
+        let a = Authenticator::new(&tokens, None, None).unwrap();
+        assert_eq!(a.secrets.len(), 2);
+        assert!(a.secrets[1].access.allows(Action::Pull, "other/b"));
+        let mut h = HeaderMap::new();
+        h.insert(header::AUTHORIZATION, "Bearer pull:*".parse().unwrap());
+        assert_eq!(a.principal(&h), None);
+    }
+
+    #[test]
+    fn secrets_compare_in_constant_time() {
+        // I7: configured secrets go through `constant_time_eq`, like issued tokens.
+        assert!(constant_time_eq(b"abc", b"abc"));
+        assert!(!constant_time_eq(b"abc", b"abd") && !constant_time_eq(b"abc", b"ab"));
+        let a = Authenticator::new(&["first".into(), "second".into()], None, None).unwrap();
+        assert_eq!(a.secret("second").unwrap().name, "token-2");
+        assert_eq!(a.secret("first").unwrap().name, "token-1");
+        assert!(a.secret("secon").is_none() && a.secret("").is_none());
     }
 
     #[test]
