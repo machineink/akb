@@ -1262,3 +1262,19 @@ fn prime_briefs_the_working_directory() {
     let out = run(&["prime", "--no-memory", "--budget", "800"]);
     assert!(out.stdout.len() <= 800, "{}", out.stdout.len());
 }
+
+#[test]
+fn a_closed_stdout_pipe_is_not_a_panic() {
+    // `akb schema | head` (pi-ext F23, cli F18).
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .arg("schema")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let out = child.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!err.contains("panicked"), "{err}");
+    assert_eq!(out.status.code(), Some(0), "{err}");
+}
