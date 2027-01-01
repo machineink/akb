@@ -430,6 +430,17 @@ Changes made while implementing this ADR:
 
   The daemon writes its endpoint to `<dir>/endpoint`. `akb memory install @ --harness pi`
   adds the package to `.pi/settings.json` instead of writing an inline extension.
+- **Archived sessions.** `session end` records `x-akb-archived: {session, agent, applies_to,
+  at}` in the archive's manifest. Archived recall (and `akb prime`'s last archived session) lists
+  only archives of the same agent and project; archives without the record are listed. An
+  archive's namespace is `session-<id>` when unique. When the same session id was archived more
+  than once, or is the live session again (a resumed session), each archive is
+  `session-<id>@<yyyy-mm>-<dir>`, so recall never returns a ref that `memory_get` cannot open,
+  and a live session still sees its own archives. The long form always resolves, and
+  `session end` returns its promotion candidates with it. A ref with the plain session
+  namespace resolves to the newest archive that holds the id. `memory_get` takes `archived`
+  to look up an unqualified id in archives. `session end` is idempotent: a session that is
+  already archived gives `archived: null`.
 - **Deferred.** Two items in this ADR are not implemented yet:
   - **Pruning archived sessions.** The human-run retention command for archived sessions (§5)
     is deferred, because nothing deletes memories today. Archives stay searchable with

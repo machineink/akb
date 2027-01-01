@@ -134,14 +134,17 @@ pub(crate) fn tools() -> Vec<Entry> {
             spec: ToolSpec {
                 name: "memory_get",
                 title: "Get memory",
-                description: "Read one memory by id, alias or namespace/id: verbatim frontmatter (provenance, verified events, typed links), body and etag (pass it as if_match when editing).",
-                input_schema: obj(json!({"bundle": mb(), "id": {"type": "string"}}), &["id"]),
+                description: "Read one memory by id, alias or namespace/id: verbatim frontmatter (provenance, verified events, typed links), body and etag (pass it as if_match when editing). Refs from archived recall (memory_recall with archived: true) work as returned.",
+                input_schema: obj(
+                    json!({"bundle": mb(), "id": {"type": "string"}, "archived": {"type": "boolean", "description": "Scoped servers: also look up an unqualified id in archived sessions"}}),
+                    &["id"],
+                ),
                 read_only: true,
             },
             handler: |tb, a| {
                 let id = req(a, "id")?;
                 if let Some(f) = fed(tb, a)? {
-                    return Ok(json!(f.get(&id)?));
+                    return Ok(json!(f.get_in(&id, flag(a, "archived"))?));
                 }
                 Ok(json!(store(tb, a, false)?.get(&id)?))
             },

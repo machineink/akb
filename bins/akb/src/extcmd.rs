@@ -740,9 +740,13 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                 &json!({"command": "memory recall", "query": query, "results": hits, "count": count}),
             )
         }
-        MemoryCmd::Get { bundle, id } => {
+        MemoryCmd::Get {
+            bundle,
+            id,
+            archived,
+        } => {
             let m = if at_scope(&bundle)?.is_some() {
-                json!(fed("akb/0.1.0", None)?.get(&id)?)
+                json!(fed("akb/0.1.0", None)?.get_in(&id, archived)?)
             } else {
                 json!(open(&bundle, "akb/0.1.0")?.get(&id)?)
             };

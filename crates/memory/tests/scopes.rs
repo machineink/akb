@@ -371,7 +371,11 @@ fn end_session_archives_without_deleting() {
     assert!(dest.starts_with(d.path().join("sessions/archive/2026-07")));
     assert!(!d.path().join("sessions/s1").exists());
     assert_eq!(std::fs::read_dir(dest.join("memories")).unwrap().count(), 2);
-    assert_eq!(out["candidates"][0]["ref"], "session-s1/scratch-fact");
+    assert_eq!(
+        out["candidates"][0]["ref"],
+        "session-s1@2026-07-s1/scratch-fact"
+    );
+    assert_eq!(out["archived_namespace"], "session-s1@2026-07-s1");
     let log = std::fs::read_to_string(dest.join("log.md")).unwrap();
     assert!(log.contains("Session archived"), "{log}");
     // Not visible by default, searchable with archived, read-only.
@@ -641,4 +645,162 @@ fn subagent_cannot_edit_the_parent_session() {
         .find(|l| l["parent"] == true)
         .unwrap();
     assert_eq!(parent["writable"], false);
+}
+
+#[test]
+fn archives_of_one_session_id_get_distinct_refs() {
+    let d = tempfile::tempdir().unwrap();
+    let c1 = fed(d.path(), Some("c1"));
+    c1.remember(&rem("Before the break", "first run"), None, t())
+        .unwrap();
+    c1.end_session(t()).unwrap();
+    c1.remember(&rem("After the break", "second run"), None, t())
+        .unwrap();
+    let out = c1.end_session(t()).unwrap();
+    assert!(out["archived"].as_str().unwrap().ends_with("c1-2"), "{out}");
+
+    // Another session searches both archives; every ref it gets back opens.
+    let other = fed(d.path(), Some("c2"));
+    let hits = other
+        .recall("break", 10, None, false, None, None, true, t())
+        .unwrap();
+    let refs: Vec<String> = hits.iter().map(|h| h.hit.reference.clone()).collect();
+    assert_eq!(refs.len(), 2, "{refs:?}");
+    assert!(
+        refs.iter().all(|r| r.starts_with("session-c1@2026-07-")),
+        "{refs:?}"
+    );
+    for r in &refs {
+        other.get(r).unwrap();
+    }
+    // The candidate refs of `session end` point into the archive.
+    let cand = out["candidates"][0]["ref"].as_str().unwrap();
+    assert_eq!(
+        other.get(cand).unwrap().record.frontmatter["title"],
+        "After the break"
+    );
+    // The plain session namespace still finds the newest archive holding the id.
+    let r = other.get("session-c1/after-the-break").unwrap();
+    assert!(r.record.body.contains("second run"));
+    let r = other.get("session-c1/before-the-break").unwrap();
+    assert!(r.record.body.contains("first run"));
+    // An unqualified id needs `archived` to reach archives.
+    assert!(other.get("after-the-break").is_err());
+    other.get_in("after-the-break", true).unwrap();
+}
+
+#[test]
+fn a_resumed_session_still_sees_its_own_archive() {
+    let d = tempfile::tempdir().unwrap();
+    let c1 = fed(d.path(), Some("c1"));
+    c1.remember(&rem("Child finding", "archived"), None, t())
+        .unwrap();
+    c1.end_session(t()).unwrap();
+    // Resume: the same session id writes again.
+    c1.remember(&rem("Resumed note", "live"), None, t())
+        .unwrap();
+    let hits = c1
+        .recall("finding", 10, None, true, None, None, true, t())
+        .unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    let r = &hits[0].hit.reference;
+    assert!(r.starts_with("session-c1@2026-07-c1/"), "{r}");
+    assert_eq!(
+        c1.get(r).unwrap().record.frontmatter["title"],
+        "Child finding"
+    );
+}
+
+#[test]
+fn archives_of_other_agents_and_projects_are_not_listed() {
+    let d = tempfile::tempdir().unwrap();
+    let mut c = config(d.path(), Some("ew1"));
+    c.agent = Some("ew".into());
+    let ew = MemoryFederation::open(c, "ew/agent", d.path()).unwrap();
+    ew.remember(&rem("Ew secret", "x"), None, t()).unwrap();
+    ew.end_session(t()).unwrap();
+    let mut elsewhere = fed(d.path(), Some("p0"));
+    elsewhere.applies_to = vec!["project:github.com/o/other".into()];
+    elsewhere
+        .remember(&rem("Other project note", "x"), None, t())
+        .unwrap();
+    elsewhere.end_session(t()).unwrap();
+    let mut mine = fed(d.path(), Some("p1"));
+    mine.applies_to = vec!["project:github.com/o/mine".into()];
+    mine.remember(&rem("My note", "x"), None, t()).unwrap();
+    mine.end_session(t()).unwrap();
+
+    let mut pi = fed(d.path(), Some("p2"));
+    pi.applies_to = vec!["project:github.com/o/mine".into()];
+    let names: Vec<String> = pi
+        .archived_layers()
+        .into_iter()
+        .map(|l| l.namespace)
+        .collect();
+    assert_eq!(names, vec!["session-p1"]);
+    assert!(
+        pi.recall("secret note", 10, None, false, None, None, true, t())
+            .unwrap()
+            .iter()
+            .all(|h| h.hit.reference.starts_with("session-p1/"))
+    );
+    // The archive manifest records whose session it was.
+    let dest = d
+        .path()
+        .join("sessions/archive/2026-07/ew1/manifest.ai-xf.yaml");
+    let m = std::fs::read_to_string(dest).unwrap();
+    assert!(
+        m.contains("x-akb-archived:\n  session: \"ew1\"\n  agent: \"ew\""),
+        "{m}"
+    );
+}
+
+#[test]
+fn session_end_is_idempotent() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    f.remember(&rem("Note", "x"), None, t()).unwrap();
+    let ends: Vec<_> = (0..4)
+        .map(|_| {
+            let f = f.clone();
+            std::thread::spawn(move || f.end_session(t()))
+        })
+        .collect();
+    let outs: Vec<serde_json::Value> = ends
+        .into_iter()
+        .map(|h| h.join().unwrap().unwrap())
+        .collect();
+    assert_eq!(
+        outs.iter().filter(|o| !o["archived"].is_null()).count(),
+        1,
+        "{outs:?}"
+    );
+    assert!(f.end_session(t()).unwrap()["archived"].is_null());
+    assert_eq!(
+        std::fs::read_dir(d.path().join("sessions/archive/2026-07"))
+            .unwrap()
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn archive_refs_from_session_end_open_from_any_session() {
+    let d = tempfile::tempdir().unwrap();
+    let s1 = fed(d.path(), Some("s1"));
+    s1.remember(&rem("Only once", "x"), None, t()).unwrap();
+    let out = s1.end_session(t()).unwrap();
+    let cand = out["candidates"][0]["ref"].as_str().unwrap().to_string();
+    assert_eq!(cand, "session-s1@2026-07-s1/only-once");
+    // From another session the archive's short namespace is unique...
+    let s2 = fed(d.path(), Some("s2"));
+    let names: Vec<String> = s2
+        .archived_layers()
+        .into_iter()
+        .map(|l| l.namespace)
+        .collect();
+    assert_eq!(names, vec!["session-s1"]);
+    // ...and both forms open it.
+    s2.get(&cand).unwrap();
+    s2.get("session-s1/only-once").unwrap();
 }

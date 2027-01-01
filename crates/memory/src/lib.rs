@@ -532,6 +532,70 @@ impl MemoryStore {
         self.write("log", |s| s.log(now, word, text))
     }
 
+    /// Move the whole bundle to a free `<dir>/<name>` (else `<name>-2`, …) under its lock, after
+    /// logging the move and adding `record` to the manifest under `key`. Returns the destination,
+    /// or `None` when the bundle was moved or removed first (another archiver won).
+    pub fn archive_into(
+        &self,
+        dir: &Path,
+        name: &str,
+        key: &str,
+        record: &Map<String, Value>,
+        now: Instant,
+    ) -> Result<Option<PathBuf>, OkfError> {
+        let gone = || !self.root.join("index.md").is_file();
+        if gone() {
+            return Ok(None);
+        }
+        std::fs::create_dir_all(dir).map_err(io)?;
+        let l = match lock(
+            &self.root,
+            &format!("memory archive by {}", self.actor),
+            self.lock_timeout,
+        ) {
+            Ok(l) => l,
+            Err(_) if gone() => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if gone() {
+            return Ok(None);
+        }
+        self.check_protocol()?;
+        let mut dest = dir.join(name);
+        let mut n = 2;
+        while dest.exists() {
+            dest = dir.join(format!("{name}-{n}"));
+            n += 1;
+        }
+        self.log(
+            now,
+            "Update",
+            &format!("Session archived to {}", dest.display()),
+        )?;
+        if !record.is_empty() {
+            let m = "manifest.ai-xf.yaml";
+            let mut text = std::fs::read_to_string(self.root.join(m)).unwrap_or_default();
+            text = text.trim_end().to_string();
+            text.push_str(&format!("\n{key}:\n"));
+            for (k, v) in record {
+                // JSON scalars and arrays are valid YAML flow values.
+                text.push_str(&format!("  {k}: {v}\n"));
+            }
+            atomic_write(&self.root, m, &text)?;
+        }
+        l.bump().map_err(io)?;
+        // Hold the lock while moving where the OS allows renaming a directory with an open
+        // handle inside it; Windows does not, so there the lock is released first.
+        if cfg!(windows) {
+            drop(l);
+            std::fs::rename(&self.root, &dest).map_err(io)?;
+        } else {
+            std::fs::rename(&self.root, &dest).map_err(io)?;
+            drop(l);
+        }
+        Ok(Some(dest))
+    }
+
     fn target<'a>(&self, b: &'a Bundle, r: &str) -> Result<Target<'a>, OkfError> {
         if let Some(c) = self.find(b, r) {
             return Ok(Target::Local(c));

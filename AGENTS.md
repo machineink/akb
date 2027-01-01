@@ -138,7 +138,7 @@ Every write records an actor (OKF §7). Use these forms:
 |---|---|---|
 | `memory_context` | R | Compact digest for the context window (trusted memories, open contradictions, recent activity) |
 | `memory_recall` | R | Ranked recall. **Call before every `memory_remember`.** |
-| `memory_get` | R | One memory with provenance, verifications and links |
+| `memory_get` | R | One memory with provenance, verifications and links (`archived` also looks in archived sessions) |
 | `memory_stats` | R | Health: trust tiers, stale memories, open contradictions, update:creation ratio |
 | `memory_remember` | W | New memory with sources, tags, confidence, `stale_after` and typed links |
 | `memory_update` | W | Change content or metadata; resets human review |
@@ -231,7 +231,10 @@ compacted session.
    `memory_promote` it to `agent` or `user`. To override a broader memory, remember the narrower
    one and `memory_link` it with `supersedes`.
 9. **Ending:** the session layer is archived at session end (by a hook, the pi package or the
-   daemon). Nothing is deleted.
+   daemon). Nothing is deleted. Archived sessions of the same agent and project stay searchable
+   with `archived: true`; refs from such a recall open with `memory_get` as returned. A session
+   id archived more than once (or resumed) gets refs of the form
+   `session-<id>@<yyyy-mm>-<dir>/<id>`.
 
 ## 5. Agent rules
 
