@@ -99,7 +99,9 @@ pub fn install_with(harness: &str, bundle: &str, pi_source: Option<String>) -> O
         (json!(["mcp", "--scoped"]), env)
     } else {
         (
-            json!(["mcp", "--memory", bundle, "--bundle", bundle]),
+            // Not `--bundle` too: that would make the memory bundle a knowledge bundle that
+            // okf_write_concept could write, bypassing the memory tools.
+            json!(["mcp", "--memory", bundle]),
             json!({"AKB_ACTOR": agent_actor}),
         )
     };
@@ -119,11 +121,7 @@ pub fn install_with(harness: &str, bundle: &str, pi_source: Option<String>) -> O
     let cli_args = if scoped {
         "akb mcp --scoped".to_string()
     } else {
-        format!(
-            "akb mcp --memory {} --bundle {}",
-            shell_quote(bundle),
-            shell_quote(bundle)
-        )
+        format!("akb mcp --memory {}", shell_quote(bundle))
     };
     let mut v = match harness {
         "claude-code" => {
@@ -274,6 +272,18 @@ mod tests {
             assert!(s["instructions"].as_str().unwrap().contains("if_match"));
         }
         assert!(install("nope", "x").is_none());
+    }
+
+    #[test]
+    fn single_bundle_snippets_do_not_make_memory_a_knowledge_bundle() {
+        let v = install("generic", "/tmp/mem").unwrap();
+        assert_eq!(
+            v["mcp_server"]["args"],
+            json!(["mcp", "--memory", "/tmp/mem"])
+        );
+        let cc = install("claude-code", "/tmp/mem").unwrap();
+        let cli = cc["cli"].as_str().unwrap();
+        assert!(cli.ends_with("akb mcp --memory /tmp/mem"), "{cli}");
     }
 
     #[test]

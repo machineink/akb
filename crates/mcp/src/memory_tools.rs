@@ -10,7 +10,9 @@ use akb_memory::{LinkSpec, MemoryStore, Remember, Update};
 use akb_okf::envelope::OkfError;
 use serde_json::{Map, Value, json};
 
-use crate::tools::{Entry, ToolSpec, Toolbox, flag, list, now, num, obj, req, s, write_now};
+use crate::tools::{
+    Entry, ToolSpec, Toolbox, canonical_lenient, flag, list, now, num, obj, req, s, write_now,
+};
 
 fn actor(tb: &Toolbox, a: &Map<String, Value>) -> Result<String, OkfError> {
     let actor = s(a, "actor").unwrap_or_else(|| tb.config.actor.clone());
@@ -29,9 +31,22 @@ fn store(tb: &Toolbox, a: &Map<String, Value>, create: bool) -> Result<MemorySto
     Ok(st.with_if_match(s(a, "if_match")))
 }
 
-/// Scoped mode for this call: the server has scopes and the call names no `bundle`.
+/// Scoped mode for this call: the server has scopes and the call names no `bundle`. A `bundle`
+/// inside a scoped layer is refused: single-bundle mode would skip the layer's write rules
+/// (global is read-only to agents, archives and the parent session are read-only, other agents'
+/// layers show only shared memories).
 fn fed(tb: &Toolbox, a: &Map<String, Value>) -> Result<Option<MemoryFederation>, OkfError> {
-    if s(a, "bundle").is_some() {
+    if let Some(b) = s(a, "bundle") {
+        if tb.config.scopes.is_some() {
+            let p = tb.check_path(std::path::Path::new(&b))?;
+            let p = canonical_lenient(&p)?.unwrap_or(p);
+            if let Some(layer) = tb.scoped_layer_of(&p) {
+                return Err(OkfError::usage(format!(
+                    "{b} is {layer}; on a scoped server omit bundle and pass scope (writes) or a qualified ref (namespace/id)"
+                ))
+                .with_hint("memory_scopes lists the layers and their namespaces"));
+            }
+        }
         return Ok(None);
     }
     let actor = actor(tb, a)?;

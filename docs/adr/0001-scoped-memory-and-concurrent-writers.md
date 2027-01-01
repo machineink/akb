@@ -249,6 +249,9 @@ daemon: auto        # auto | required | off
 ```
 
 Configured layer paths are allowed roots for `check_path`, so `--unrestricted` is not needed.
+A layer is a root before it exists on disk, and a server with no root at all refuses every
+path. Inside a layer, writes go through the federation only: `okf_write_concept` refuses layer
+paths, and a `memory_*` call on a scoped server cannot name a layer as its `bundle`.
 `--memory` with a single path keeps today's single-bundle behavior (one writable layer, no
 scopes).
 

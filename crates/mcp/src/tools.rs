@@ -167,64 +167,58 @@ impl Toolbox {
         (e.handler)(self, args)
     }
 
-    /// Confine a caller-supplied path to the configured roots (`--bundle`, `--memory`) unless
-    /// the server is unrestricted or no root is configured.
+    /// Confine a caller-supplied path to the configured roots (`--bundle`, `--memory` and the
+    /// scoped memory layers, whether or not they exist yet) unless the server is unrestricted.
+    /// With no root configured, every path is refused.
     pub fn check_path(&self, p: &std::path::Path) -> Result<PathBuf, OkfError> {
+        if self.config.unrestricted {
+            return Ok(p.to_path_buf());
+        }
         let mut roots: Vec<PathBuf> = [&self.config.bundle, &self.config.memory]
             .into_iter()
             .flatten()
-            .filter_map(|r| std::fs::canonicalize(r).ok())
+            .filter_map(|r| canonical_lenient(r).ok().flatten())
             .collect();
-        // Configured memory layers are roots too (ADR 0001 "Configuration").
+        // Configured memory layers are roots too (ADR 0001 "Configuration"), including layers
+        // that are created on first write.
         if let Some(f) = self.federation("mcp").ok().flatten() {
             roots.extend(
                 f.layers
                     .iter()
-                    .filter_map(|l| std::fs::canonicalize(&l.path).ok()),
+                    .filter_map(|l| canonical_lenient(&l.path).ok().flatten()),
             );
         }
-        if self.config.unrestricted || roots.is_empty() {
-            return Ok(p.to_path_buf());
-        }
-        // Canonicalise the nearest existing ancestor, then re-append the rest.
-        let mut existing = p.to_path_buf();
-        let mut rest = vec![];
-        while !existing.as_os_str().is_empty() && !existing.exists() {
-            match (
-                existing.file_name().map(|n| n.to_os_string()),
-                existing.parent(),
-            ) {
-                (Some(n), Some(parent)) => {
-                    rest.push(n);
-                    existing = parent.to_path_buf();
-                }
-                _ => break,
-            }
-        }
-        let base = if existing.as_os_str().is_empty() {
-            std::path::Path::new(".")
-        } else {
-            existing.as_path()
+        let outside = || {
+            OkfError::usage(format!(
+                "{} is outside the server's bundles (start the server with --unrestricted to allow)",
+                p.display()
+            ))
         };
-        let mut canon = std::fs::canonicalize(base)
-            .map_err(|e| OkfError::io(format!("{}: {e}", p.display())))?;
-        for n in rest.iter().rev() {
-            if n == ".." {
-                return Err(OkfError::usage(format!(
-                    "{} is outside the server's bundles",
-                    p.display()
-                )));
-            }
-            canon.push(n);
-        }
+        let canon = canonical_lenient(p)?.ok_or_else(outside)?;
         if roots.iter().any(|r| canon.starts_with(r)) {
             Ok(canon)
         } else {
-            Err(OkfError::usage(format!(
-                "{} is outside the server's bundles (start the server with --unrestricted to allow)",
-                p.display()
-            )))
+            Err(outside())
         }
+    }
+
+    /// The scoped memory layer (or archived session) that contains the canonical path `p`, named
+    /// for error messages. Such paths are written only through the federation, which applies the
+    /// layer's write rules.
+    pub fn scoped_layer_of(&self, p: &std::path::Path) -> Option<String> {
+        let f = self.federation("mcp").ok().flatten()?;
+        let inside = |root: &std::path::Path| {
+            canonical_lenient(root)
+                .ok()
+                .flatten()
+                .is_some_and(|r| p.starts_with(r))
+        };
+        if let Some(l) = f.layers.iter().find(|l| inside(&l.path)) {
+            return Some(format!("the {} memory layer {}", l.scope, l.namespace));
+        }
+        f.archive_root()
+            .filter(|r| inside(r))
+            .map(|_| "an archived memory session".to_string())
     }
 
     /// The scoped memory federation, when the server runs with scopes. MCP callers never write
@@ -288,6 +282,62 @@ impl Toolbox {
         let p = self.bundle_path(args)?;
         akb_okf::fs::load(&p).map_err(|e| OkfError::io(format!("load bundle {}: {e}", p.display())))
     }
+}
+
+/// `p` made absolute and canonical without requiring it to exist: the nearest existing ancestor
+/// is canonicalised and the remaining components re-appended. `None` when a remaining component
+/// is `..` (it could climb out of any root).
+pub fn canonical_lenient(p: &std::path::Path) -> Result<Option<PathBuf>, OkfError> {
+    let mut existing = p.to_path_buf();
+    let mut rest = vec![];
+    while !existing.as_os_str().is_empty() && !existing.exists() {
+        match (
+            existing.file_name().map(|n| n.to_os_string()),
+            existing.parent(),
+        ) {
+            (Some(n), Some(parent)) => {
+                rest.push(n);
+                existing = parent.to_path_buf();
+            }
+            // `..` or a root: `file_name` is `None`.
+            _ => return Ok(None),
+        }
+    }
+    let base = if existing.as_os_str().is_empty() {
+        std::path::Path::new(".")
+    } else {
+        existing.as_path()
+    };
+    let mut canon =
+        std::fs::canonicalize(base).map_err(|e| OkfError::io(format!("{}: {e}", p.display())))?;
+    for n in rest.iter().rev() {
+        if n == ".." || n == "." {
+            return Ok(None);
+        }
+        canon.push(n);
+    }
+    Ok(Some(canon))
+}
+
+/// `human:` actors named in concept frontmatter: `generated.by`, `verified[].by`, `links[].by`
+/// and `links[].resolved.by`.
+pub fn human_actors(fm: &Map<String, Value>) -> Vec<String> {
+    let by = |v: &Value| v.get("by").and_then(Value::as_str).map(str::to_string);
+    let mut out: Vec<String> = fm.get("generated").and_then(by).into_iter().collect();
+    let items = |k: &str| -> Vec<Value> {
+        match fm.get(k) {
+            Some(Value::Array(a)) => a.clone(),
+            Some(v @ Value::Object(_)) => vec![v.clone()],
+            _ => vec![],
+        }
+    };
+    out.extend(items("verified").iter().filter_map(by));
+    for l in items("links") {
+        out.extend(by(&l));
+        out.extend(l.get("resolved").and_then(by));
+    }
+    out.retain(|a| a.trim_start().starts_with("human:"));
+    out
 }
 
 /// String argument.
@@ -636,13 +686,36 @@ fn core_tools() -> Vec<Entry> {
                 if akb_okf::bundle::RESERVED.contains(&name.as_str()) {
                     return Err(OkfError::usage(format!("{name} is reserved (OKF §3.1)")));
                 }
-                akb_okf::bundle::parse_concept(&norm, &md).map_err(|e| {
+                let concept = akb_okf::bundle::parse_concept(&norm, &md).map_err(|e| {
                     OkfError::validation(format!(
                         "not a concept: {}",
                         serde_json::to_string(&e).unwrap_or_default()
                     ))
                 })?;
+                if !tb.config.allow_human_actor
+                    && let Some(h) = human_actors(&concept.frontmatter.raw).first()
+                {
+                    return Err(OkfError::usage(format!(
+                        "{h}: an agent cannot record a human: actor through MCP (generated.by, verified[].by, links[].by and links[].resolved.by); a person edits the file or runs `akb memory verify --by {h}` (or start the server with --allow-human-actor)"
+                    )));
+                }
                 let full = root.join(&norm);
+                let canon = canonical_lenient(&full)?.unwrap_or_else(|| full.clone());
+                let memory = tb.scoped_layer_of(&canon).or_else(|| {
+                    let m = canonical_lenient(tb.config.memory.as_deref()?)
+                        .ok()
+                        .flatten()?;
+                    canon
+                        .starts_with(&m)
+                        .then(|| "the server's memory bundle".to_string())
+                });
+                if let Some(layer) = memory {
+                    return Err(OkfError::usage(format!(
+                        "{} is in {layer}; write memories with the memory_* tools",
+                        full.display()
+                    ))
+                    .with_hint("memory_remember, memory_update, memory_link and memory_forget apply the layer's write rules"));
+                }
                 if full.exists() && !flag(a, "overwrite") {
                     return Err(OkfError::validation(format!(
                         "{norm} exists; pass overwrite: true to replace it"

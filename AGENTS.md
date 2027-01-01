@@ -51,7 +51,7 @@ akb memory doctor                                     # check ids, layers, locks
 output lists, per file, what to **merge**, **append** or **write**:
 
 - an MCP server entry: `akb mcp --scoped` with `AKB_ACTOR`, `AKB_AGENT` and (where the harness
-  exports a session id) `AKB_SESSION_ENV`; or `akb mcp --memory <bundle> --bundle <bundle>`,
+  exports a session id) `AKB_SESSION_ENV`; or `akb mcp --memory <bundle>`,
 - a `session_start_command` (`akb memory context @ --raw`, or `… <bundle> --raw`),
 - for scoped layers, a `session_end_command` (`akb memory session end`) and session-end hooks
   where the harness has them,
@@ -89,7 +89,7 @@ akb never edits harness configuration. The person or the installer applies the s
 | `--tools <list>` | | Offer only these tools: comma-separated names, or prefixes ending in `*` (`okf_*`) |
 | `--deny-tools <list>` | | Hide and refuse these tools (same patterns; wins over `--tools`) |
 | `--allow-human-actor` | | Let tool calls record `human:` actors. **Leave off for agents.** |
-| `--unrestricted` | | Allow tool arguments to name paths outside `--bundle`/`--memory` |
+| `--unrestricted` | | Allow tool arguments to name paths outside `--bundle`, `--memory` and the memory layers (with no root configured, every path is refused) |
 | `--now <instant>` | `AKB_NOW` | Pin the clock |
 
 Recommended configurations:
@@ -130,7 +130,7 @@ Every write records an actor (OKF §7). Use these forms:
 | `okf_validate` | R | Findings with stable rule IDs, file, line and suggestions |
 | `okf_template` | R | Draft Markdown for a concept type; writes nothing |
 | `okf_schema` | R | Authoring conventions and the rule catalog |
-| `okf_write_concept` | W | Create or replace one concept from full Markdown, then validate it |
+| `okf_write_concept` | W | Create or replace one concept from full Markdown, then validate it. Refuses memory layers and `human:` actors |
 
 ### Memory (`memory_*`)
 

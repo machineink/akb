@@ -267,8 +267,9 @@ As AI-XF §9.8 recommends, every item carries `namespace`, `id` and `ref` (`name
 
 Safety defaults:
 
-- **Confined to the configured bundles.** When `--bundle` or `--memory` is set, tool arguments that name other paths are rejected. `--unrestricted` lifts this.
-- **No self-certification.** Tool calls cannot record `human:` actors, so an agent cannot mark its own work human-reviewed. A person runs `akb memory verify --by human:<id>`, or you can start the server with `--allow-human-actor`.
+- **Confined to the configured bundles.** Tool arguments that name paths outside `--bundle`, `--memory` and the scoped memory layers (including layers not created yet) are rejected. A server with no configured root refuses every path. `--unrestricted` lifts this.
+- **No self-certification.** Tool calls cannot record `human:` actors, so an agent cannot mark its own work human-reviewed. This covers `okf_write_concept` too: it refuses frontmatter with a `human:` actor in `generated.by`, `verified[].by`, `links[].by` or `links[].resolved.by`. A person runs `akb memory verify --by human:<id>`, or you can start the server with `--allow-human-actor`.
+- **Memory layers keep their rules.** `okf_write_concept` refuses paths inside memory layers and the `--memory` bundle. On a scoped server a `memory_*` call cannot pass a layer as `bundle`; it uses `scope` or a qualified ref, so the global layer, archives and the parent session stay read-only.
 - **No back-dating.** Write tools always use the server clock.
 - **Safe writes.** Every write goes through `okf::fs::safe_path`: no symlinks, nothing outside the root, and a unique fsync'd temp file plus rename. Memory writes also hold the bundle lock (`.akb/lock`), and edits take `if_match`.
 - **Read-only mode.** `--read-only` hides the tools that write.
