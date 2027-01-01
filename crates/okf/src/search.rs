@@ -111,7 +111,8 @@ fn tokenize(s: &str) -> Vec<String> {
 /// BM25 over title (×3), tags (×2), description (×2), type and body, filtered by `f`.
 ///
 /// Results are adjusted by derived signals, as AI-XF §7.2 recommends: human-reviewed
-/// concepts rank above unverified ones, deprecated and stale concepts rank lower.
+/// concepts rank above unverified ones, deprecated and stale concepts rank lower. At most
+/// `limit` hits are returned (none for `0`).
 pub fn rank(b: &Bundle, query: &str, f: &Filters, now: Instant, limit: usize) -> Vec<Hit> {
     let q = tokenize(query);
     if q.is_empty() {
@@ -192,7 +193,7 @@ pub fn rank(b: &Bundle, query: &str, f: &Filters, now: Instant, limit: usize) ->
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| a.id.cmp(&b.id))
     });
-    hits.truncate(limit.max(1));
+    hits.truncate(limit);
     hits
 }
 
@@ -280,5 +281,13 @@ mod tests {
         );
         assert_eq!(hits[0].id, "tables/orders");
         assert_eq!(hits.len(), 3);
+    }
+
+    #[test]
+    fn limit_zero_returns_no_hits() {
+        // I3: `limit.max(1)` turned `limit=0` into one hit.
+        let now = Instant::from_secs(1_800_000_000);
+        assert!(rank(&b(), "orders", &Filters::default(), now, 0).is_empty());
+        assert_eq!(rank(&b(), "orders", &Filters::default(), now, 1).len(), 1);
     }
 }
