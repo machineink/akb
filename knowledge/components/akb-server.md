@@ -39,12 +39,17 @@ links:
 - Every OCI Distribution v1.1 endpoint: blobs, chunked and monolithic uploads, cross-repo mount,
   manifests by tag or digest, tag pagination, the referrers API and the catalog. It passes the
   official distribution-spec conformance suite.
-- On push of an AI-XF bundle: verify, unpack, index, check the namespace matches the
-  repository, and apply the conformance-level policy.
+- On push of an AI-XF bundle: verify, stream the layer to disk (capped by
+  `--max-bundle-size`), unpack, index, check the namespace matches the repository, and apply
+  the conformance-level policy. A namespace held from one repository is only taken over from
+  another by a pusher who may push to the holder or to `<prefix>/<namespace>`.
+- The held version of a namespace is its newest push, not its highest version. Deleting it
+  falls back to the best remaining tagged bundle of the namespace in that repository.
 - Federation API under `/akb/v1/`: the federation manifest, §9.2 resolution,
   `ai-xf://namespace/id` concepts with provenance, and federated search.
 - Storage on the filesystem, in memory, or S3-compatible object storage including Cloudflare R2;
-  mark-and-sweep GC with a grace period; upload-session expiry.
+  mark-and-sweep GC with a grace period, which also removes unpacked bundles no repository
+  holds; upload-session expiry.
 - Scoped push and pull tokens (file or inline JSON), the sha512 policy for bundles,
   validation-report referrers on push, JSON-LD responses and schema endpoints.
 - tokio and axum; tracing with JSON logs, OpenTelemetry OTLP traces, Prometheus metrics at
