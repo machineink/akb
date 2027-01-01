@@ -474,6 +474,14 @@ pub fn canonical_lenient(p: &std::path::Path) -> Result<Option<PathBuf>, OkfErro
     Ok(Some(canon))
 }
 
+/// Whether the bundle at `root` is an akb memory bundle: its manifest declares `x-akb-memory`.
+fn declares_memory(root: &std::path::Path) -> bool {
+    std::fs::read_to_string(root.join("manifest.ai-xf.yaml"))
+        .ok()
+        .and_then(|t| akb_okf::yaml::parse_value(&t).ok())
+        .is_some_and(|v| v.get("x-akb-memory").is_some())
+}
+
 /// `human:` actors named in concept frontmatter: `generated.by`, `verified[].by`, `links[].by`,
 /// `links[].verified[].by` and `links[].resolved.by`. A `verified` or `links` value may be one
 /// map or a list of maps.
@@ -843,9 +851,14 @@ fn core_tools() -> Vec<Entry> {
                 let full = root.join(&norm);
                 let canon = canonical_lenient(&full)?.unwrap_or_else(|| full.clone());
                 let memory = tb.scoped_layer_of(&canon).or_else(|| {
-                    let m = canonical_lenient(tb.config.memory.as_deref()?)
-                        .ok()
-                        .flatten()?;
+                    // The bundle memory_* tools use without a `bundle` argument: --memory, else
+                    // --bundle. The --bundle fallback only counts when it is an akb memory
+                    // bundle, so knowledge bundles stay writable.
+                    let m = tb.memory_path(&Map::new()).ok()?;
+                    if tb.config.memory.is_none() && !declares_memory(&m) {
+                        return None;
+                    }
+                    let m = canonical_lenient(&m).ok().flatten()?;
                     canon
                         .starts_with(&m)
                         .then(|| "the server's memory bundle".to_string())

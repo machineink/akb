@@ -202,6 +202,41 @@ fn okf_write_concept_refuses_the_single_memory_bundle() {
     assert!(e.contains("memory bundle"), "{e}");
 }
 
+/// `akb mcp --bundle X` alone: memory tools fall back to X. When X is an akb memory bundle,
+/// okf_write_concept refuses it too; a knowledge bundle stays writable.
+#[test]
+fn okf_write_concept_refuses_a_bundle_only_memory_bundle() {
+    let d = tempfile::tempdir().unwrap();
+    let mem = d.path().join("mem");
+    akb_memory::MemoryStore::init(&mem, Some("mem"), akb_okf::Instant::now()).unwrap();
+    let tb = Toolbox::new(Config {
+        bundle: Some(mem.clone()),
+        ..Config::default()
+    });
+    let e = call(
+        &tb,
+        "okf_write_concept",
+        json!({"path": "memories/x.md", "markdown": CONCEPT}),
+    )
+    .unwrap_err();
+    assert!(e.contains("memory bundle"), "{e}");
+    assert!(!mem.join("memories/x.md").exists());
+
+    let kb = d.path().join("kb");
+    knowledge(&kb);
+    let tb = Toolbox::new(Config {
+        bundle: Some(kb.clone()),
+        ..Config::default()
+    });
+    call(
+        &tb,
+        "okf_write_concept",
+        json!({"path": "ok.md", "markdown": CONCEPT}),
+    )
+    .unwrap();
+    assert!(kb.join("ok.md").is_file());
+}
+
 #[test]
 fn bundle_argument_cannot_bypass_layer_rules() {
     let d = tempfile::tempdir().unwrap();
