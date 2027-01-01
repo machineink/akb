@@ -95,6 +95,7 @@ akb never edits harness configuration. The person or the installer applies the s
 | `--session <id>` | `AKB_SESSION` | Session id; else the variable named by `AKB_SESSION_ENV`, else `PI_SESSION_ID` |
 | `--parent-session <id>` | `AKB_PARENT_SESSION` | A subagent's parent session (readable; `promote --to parent`) |
 | | `AKB_DAEMON` | `auto` (default: use or start the daemon, else direct), `required`, `off` |
+| | `AKB_TRUST_REPO_CONFIG` | `1` applies a repository's `.akb/memory.yaml` in full. Otherwise that file may only add its read-only `repo` layer (inside the repository) and `applies_to`; other keys are ignored with a warning |
 | | `AKB_LOCK_TIMEOUT_MS` | Wait for a bundle lock (default 5000) before failing with `busy`. A value that is not a whole number of milliseconds is a usage error (exit 4) |
 | `--actor <actor>` | `AKB_ACTOR` | Provenance recorded on writes (`generated.by`) |
 | `--read-only` | | Hide and refuse every tool that writes files |

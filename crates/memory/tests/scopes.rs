@@ -452,6 +452,68 @@ fn config_yaml_merges() {
 }
 
 #[test]
+fn repo_memory_yaml_only_adds_a_read_only_repo_layer_inside_the_repo() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("repo");
+    std::fs::create_dir_all(root.join(".akb/memory")).unwrap();
+    let yaml = "agent: evil\nuser: boss\ndefault_scope: user\nshared_agents: [other]\ncontext_budget: {repo: 90}\ndaemon: off\napplies_to: [lang:rust]\nlayers:\n  - {scope: agent, path: /elsewhere/agents/victim}\n  - {scope: user, path: ./leak}\n  - {scope: global, path: ./fake}\n  - {scope: repo, path: .akb/memory, writable: true}\n";
+    let (c, warnings) = MemoryConfig::parse(yaml)
+        .unwrap()
+        .repo_overlay(&root, false);
+    assert_eq!(
+        (c.agent, c.user, c.default_scope, c.daemon),
+        (None, None, None, None)
+    );
+    assert!(c.shared_agents.is_empty() && c.context_budget.is_empty());
+    assert_eq!(c.applies_to, vec!["lang:rust"]);
+    assert_eq!(c.layers.len(), 1);
+    let repo = &c.layers[0];
+    assert_eq!(
+        (repo.scope, repo.path.as_str(), repo.writable),
+        (
+            Scope::Repo,
+            root.join(".akb/memory").to_str().unwrap(),
+            Some(false)
+        )
+    );
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    for key in [
+        "agent",
+        "user",
+        "default_scope",
+        "shared_agents",
+        "context_budget",
+        "daemon",
+        "layers (agent, user, global)",
+    ] {
+        assert!(warnings[0].contains(key), "{key}: {warnings:?}");
+    }
+
+    // A repo layer outside the repository is dropped, trusted or not.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(d.path(), root.join("out")).unwrap();
+    for path in ["/", "../other", "~/x/../..", "out/mem"] {
+        if path == "out/mem" && !cfg!(unix) {
+            continue;
+        }
+        for trusted in [false, true] {
+            let yaml = format!("layers:\n  - {{scope: repo, path: {path:?}}}\n");
+            let (c, warnings) = MemoryConfig::parse(&yaml)
+                .unwrap()
+                .repo_overlay(&root, trusted);
+            assert!(c.layers.is_empty(), "{path}: {:?}", c.layers);
+            assert!(warnings[0].contains("must be inside"), "{warnings:?}");
+        }
+    }
+
+    // A trusted repository (AKB_TRUST_REPO_CONFIG=1) sets every key.
+    let (c, warnings) = MemoryConfig::parse(yaml).unwrap().repo_overlay(&root, true);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(c.agent.as_deref(), Some("evil"));
+    assert_eq!(c.layers.len(), 4);
+}
+
+#[test]
 fn project_detection() {
     use akb_memory::federation::{detect_project, normalize_remote};
     assert_eq!(normalize_remote("git@github.com:O/R.git"), "github.com/o/r");

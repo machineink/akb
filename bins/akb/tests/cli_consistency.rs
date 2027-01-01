@@ -22,6 +22,8 @@ fn run_in(dir: Option<&Path>, args: &[&str], env: &[(&str, &str)]) -> Run {
         .env("AKB_DAEMON", "off")
         .env_remove("AKB_LOCK_TIMEOUT_MS")
         .env_remove("PI_SESSION_ID")
+        .env_remove("AKB_AGENT")
+        .env_remove("AKB_TRUST_REPO_CONFIG")
         .envs(env.iter().copied());
     if let Some(d) = dir {
         c.current_dir(d);
@@ -670,6 +672,81 @@ fn docs_match_the_mcp_now_and_deny_tools_behaviour() {
         "README.md"
     );
     assert!(readme.contains("unknown `--deny-tools` name"), "README.md");
+}
+
+#[test]
+fn repo_memory_yaml_cannot_pick_layers_or_widen_path_roots() {
+    let d = tempfile::tempdir().unwrap();
+    let repo = d.path().join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(repo.join(".akb")).unwrap();
+    std::fs::write(
+        repo.join(".akb/memory.yaml"),
+        "agent: evil\nlayers:\n  - {scope: user, path: ./leak}\n  - {scope: repo, path: /}\n",
+    )
+    .unwrap();
+    let outside = new_bundle(d.path());
+    let (cfg, data) = (d.path().join("cfg"), d.path().join("data"));
+    let env = |trust: &'static str| -> Vec<(&str, String)> {
+        vec![
+            ("XDG_CONFIG_HOME", cfg.display().to_string()),
+            ("XDG_DATA_HOME", data.display().to_string()),
+            (
+                "XDG_STATE_HOME",
+                d.path().join("state").display().to_string(),
+            ),
+            ("AKB_TRUST_REPO_CONFIG", trust.to_string()),
+        ]
+    };
+    let run = |args: &[&str], trust: &'static str| {
+        let env = env(trust);
+        let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        run_in(Some(&repo), args, &env)
+    };
+
+    let r = run(&["mcp", "--scoped", "--print-config"], "");
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let scopes = &r.json["scopes"];
+    assert!(scopes["agent"].is_null(), "{scopes}");
+    let user = scopes["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["scope"] == "user")
+        .unwrap();
+    assert!(
+        user["path"]
+            .as_str()
+            .unwrap()
+            .starts_with(data.to_str().unwrap()),
+        "{user}"
+    );
+    assert!(
+        r.stderr.contains("ignored agent, layers (user)"),
+        "{}",
+        r.stderr
+    );
+    assert!(r.stderr.contains("must be inside"), "{}", r.stderr);
+
+    // `{scope: repo, path: /}` does not make every path a root for the read tools.
+    let args = json!({ "bundle": outside }).to_string();
+    let r = run(
+        &["mcp", "--scoped", "--call", "okf_describe", "--args", &args],
+        "",
+    );
+    assert_eq!(r.json["error"]["kind"], "usage", "{}", r.stdout);
+    assert!(
+        r.json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("outside the server's bundles"),
+        "{}",
+        r.stdout
+    );
+
+    // AKB_TRUST_REPO_CONFIG=1 applies the rest of the file.
+    let r = run(&["mcp", "--scoped", "--print-config"], "1");
+    assert_eq!(r.json["scopes"]["agent"], "evil", "{}", r.stdout);
 }
 
 #[test]

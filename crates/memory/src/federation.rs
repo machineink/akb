@@ -134,7 +134,15 @@ pub struct MemoryConfig {
     /// Daemon mode: `auto`, `required` or `off`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daemon: Option<String>,
+    /// What [`MemoryConfig::resolve`] ignored (parts of a repository's `memory.yaml`), for the
+    /// caller to report.
+    #[serde(skip)]
+    pub warnings: Vec<String>,
 }
+
+/// Set to `1` to apply a repository's `.akb/memory.yaml` in full; without it only the
+/// repository's read-only `repo` layer and `applies_to` are taken from that file.
+pub const TRUST_REPO_CONFIG_ENV: &str = "AKB_TRUST_REPO_CONFIG";
 
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME")
@@ -261,9 +269,89 @@ impl MemoryConfig {
         }
     }
 
+    /// The part of a repository's `.akb/memory.yaml` that is applied. Whoever can commit to a
+    /// repository writes that file, so unless `trusted` ([`TRUST_REPO_CONFIG_ENV`]) it may only
+    /// add the read-only `repo` layer and `applies_to`; every other key is dropped with a
+    /// warning. A `repo` layer path is relative to `root` and must stay inside it, trusted or not.
+    pub fn repo_overlay(self, root: &Path, trusted: bool) -> (Self, Vec<String>) {
+        let mut warnings = vec![];
+        let file = root.join(".akb").join("memory.yaml");
+        let mut keep = if trusted {
+            Self {
+                layers: vec![],
+                warnings: vec![],
+                ..self.clone()
+            }
+        } else {
+            let mut ignored: Vec<&str> = vec![];
+            for (set, key) in [
+                (self.agent.is_some(), "agent"),
+                (self.session.is_some(), "session"),
+                (self.parent_session.is_some(), "parent_session"),
+                (self.user.is_some(), "user"),
+                (self.default_scope.is_some(), "default_scope"),
+                (!self.context_budget.is_empty(), "context_budget"),
+                (!self.shared_agents.is_empty(), "shared_agents"),
+                (self.daemon.is_some(), "daemon"),
+            ] {
+                if set {
+                    ignored.push(key);
+                }
+            }
+            let mut scopes: Vec<&str> = self
+                .layers
+                .iter()
+                .filter(|l| l.scope != Scope::Repo)
+                .map(|l| l.scope.as_str())
+                .collect();
+            scopes.dedup();
+            let layers = scopes.join(", ");
+            let layers = format!("layers ({layers})");
+            if !scopes.is_empty() {
+                ignored.push(&layers);
+            }
+            if !ignored.is_empty() {
+                warnings.push(format!(
+                    "{}: ignored {}; a repository may only set its read-only repo layer and applies_to (set {TRUST_REPO_CONFIG_ENV}=1 to trust it)",
+                    file.display(),
+                    ignored.join(", ")
+                ));
+            }
+            Self {
+                applies_to: self.applies_to.clone(),
+                ..Default::default()
+            }
+        };
+        for mut l in self.layers {
+            if l.scope != Scope::Repo {
+                if trusted {
+                    keep.layers.push(l);
+                }
+                continue;
+            }
+            match inside(root, &l.path) {
+                Some(p) => {
+                    l.path = p.display().to_string();
+                    if !trusted {
+                        l.writable = Some(false);
+                    }
+                    keep.layers.push(l);
+                }
+                None => warnings.push(format!(
+                    "{}: ignored the repo layer {:?}; it must be inside {}",
+                    file.display(),
+                    l.path,
+                    root.display()
+                )),
+            }
+        }
+        (keep, warnings)
+    }
+
     /// Resolve the effective configuration: defaults, then `$XDG_CONFIG_HOME/akb/memory.yaml`,
-    /// then `<repo>/.akb/memory.yaml` above `cwd`, then `explicit`, then the environment
-    /// (`AKB_AGENT`, `AKB_SESSION`, `AKB_PARENT_SESSION`, `AKB_APPLIES_TO` comma-separated).
+    /// then `<repo>/.akb/memory.yaml` above `cwd` (see [`MemoryConfig::repo_overlay`]), then
+    /// `explicit`, then the environment (`AKB_AGENT`, `AKB_SESSION`, `AKB_PARENT_SESSION`,
+    /// `AKB_APPLIES_TO` comma-separated). Ignored settings are listed in `warnings`.
     pub fn resolve(explicit: Option<&Path>, cwd: &Path) -> Result<Self, OkfError> {
         let mut c = Self::defaults();
         let user = config_dir().join("memory.yaml");
@@ -273,7 +361,11 @@ impl MemoryConfig {
         if let Some(root) = repo_root(cwd) {
             let p = root.join(".akb").join("memory.yaml");
             if p.is_file() {
-                c.merge(Self::load(&p)?);
+                let trusted = std::env::var(TRUST_REPO_CONFIG_ENV)
+                    .is_ok_and(|v| matches!(v.trim(), "1" | "true"));
+                let (overlay, warnings) = Self::load(&p)?.repo_overlay(&root, trusted);
+                c.merge(overlay);
+                c.warnings.extend(warnings);
             }
             let shipped = root.join(".akb").join("memory");
             if shipped.join("index.md").is_file()
@@ -328,6 +420,27 @@ impl MemoryConfig {
         }
         Some(PathBuf::from(p))
     }
+}
+
+/// `path` (relative to `root`) when it stays inside `root`: no `..`, and no symlink out of it.
+fn inside(root: &Path, path: &str) -> Option<PathBuf> {
+    let p = Path::new(path);
+    if p.components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    let p = root.join(p);
+    if !p.starts_with(root) {
+        return None;
+    }
+    // The nearest existing ancestor decides where a path that does not exist yet would land.
+    let existing = p.ancestors().find(|a| a.exists())?;
+    let (real, real_root) = (
+        std::fs::canonicalize(existing).ok()?,
+        std::fs::canonicalize(root).ok()?,
+    );
+    real.starts_with(&real_root).then_some(p)
 }
 
 /// Harness session id variables tried when `AKB_SESSION` is unset (ADR 0001 §1).

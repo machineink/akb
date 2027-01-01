@@ -709,6 +709,9 @@ pub fn scope_config(sa: &ScopeArgs) -> Result<akb_memory::federation::MemoryConf
     }
     let mut cfg =
         MemoryConfig::resolve(sa.memory_config.as_deref().map(std::path::Path::new), &cwd)?;
+    for w in std::mem::take(&mut cfg.warnings) {
+        eprintln!("akb: warning: {w}");
+    }
     cfg.merge(MemoryConfig {
         agent: sa.agent.clone(),
         session: sa.session.clone().or(hook_session),

@@ -112,7 +112,9 @@ conversation), `agent` (a stable agent identity), `user` (one person) and `globa
 (organization policy, read-only to agents). A repository may also ship a read-only `repo`
 layer in `<repo>/.akb/memory`. `akb_memory::federation::MemoryFederation` resolves the
 layers from `memory.yaml`, the XDG directories and the environment (`AKB_SESSION`, the
-harness variable named by `AKB_SESSION_ENV`, or `PI_SESSION_ID`; and `AKB_AGENT`).
+harness variable named by `AKB_SESSION_ENV`, or `PI_SESSION_ID`; and `AKB_AGENT`). A
+repository's own `.akb/memory.yaml` may only add the `repo` layer and `applies_to` unless
+`AKB_TRUST_REPO_CONFIG=1`.
 
 - **Reads** search every layer and merge the results, most specific first. Refs are qualified
   (`namespace/id`). A `supersedes` edge from a narrower layer hides the broader memory.

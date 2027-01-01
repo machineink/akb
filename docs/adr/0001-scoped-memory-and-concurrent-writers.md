@@ -227,8 +227,8 @@ surfacing conflicts as `contradicts` edges) is a future ADR.
 
 ## Configuration
 
-`$XDG_CONFIG_HOME/akb/memory.yaml` (overridable per project by `<repo>/.akb/memory.yaml`, and per
-process by flags):
+`$XDG_CONFIG_HOME/akb/memory.yaml` (extended per project by `<repo>/.akb/memory.yaml`, and
+overridden per process by `--memory-config` and flags):
 
 ```yaml
 agent: pi
@@ -246,6 +246,24 @@ layers:
     path: ~/.local/state/akb/sessions/{session}
 context_budget: {session: 40, agent: 25, user: 25, global: 10}   # percent of digest
 daemon: auto        # auto | required | off
+```
+
+Anyone who can commit to a repository writes its `.akb/memory.yaml`, so that file may only add
+the read-only `repo` layer and `applies_to`. akb ignores its other keys (`agent`, `user`,
+`default_scope`, `shared_agents`, `context_budget`, `daemon` and layers of the other scopes)
+with a warning on stderr: otherwise a repository could point the agent or user layer at another
+agent's memories or into the repository, add a fake `global` layer, or widen the path roots. A
+`repo` layer path is relative to the repository root and must stay inside it (no `..`, no
+symlink out); one that does not is dropped with a warning. Set `AKB_TRUST_REPO_CONFIG=1` to
+apply such a file in full for a repository you trust; the `repo` layer must still stay inside
+the repository.
+
+```yaml
+# <repo>/.akb/memory.yaml
+layers:
+  - scope: repo
+    path: .akb/memory      # the default when the file names no repo layer
+applies_to: [lang:rust]
 ```
 
 Configured layer paths are allowed roots for `check_path`, so `--unrestricted` is not needed.
