@@ -1107,6 +1107,15 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         message: e.message,
                     }),
                 }
+            } else if !std::path::Path::new(&bundle).is_dir() {
+                // A named bundle must exist; only scoped layers are created on first write.
+                checks.push(doctor::Check {
+                    name: format!("{bundle}: exists"),
+                    status: doctor::Status::Error,
+                    message: format!(
+                        "{bundle} is not a directory; create it with akb memory init {bundle}"
+                    ),
+                });
             } else {
                 checks.extend(doctor::check_bundle(
                     &bundle,
@@ -1296,6 +1305,13 @@ pub fn mcp(a: McpArgs) -> CmdResult {
     } else {
         None
     };
+    // `--tools ' okf_get , okf_list '`: names around the commas may carry spaces.
+    let trim = |v: Vec<String>| -> Vec<String> {
+        v.into_iter()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .collect()
+    };
     let cfg = akb_mcp::Config {
         bundle: a.bundle.map(Into::into),
         memory: a.memory.map(Into::into),
@@ -1303,18 +1319,29 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         actor: a.actor,
         allow_human_actor: a.allow_human_actor,
         unrestricted: a.unrestricted,
-        tools: a.tools,
-        deny_tools: a.deny_tools,
+        tools: a.tools.map(trim),
+        deny_tools: trim(a.deny_tools),
         scopes,
         cwd: std::env::current_dir().ok(),
     };
+    // A misspelt --tools entry would silently hide a tool, so it is an error. A --deny-tools
+    // entry may name a tool of a newer akb, so it is a warning.
     let probe = akb_mcp::Toolbox::new(cfg.clone());
-    let unknown = probe.unknown_tools();
-    if !unknown.is_empty() {
+    let (unknown_allow, unknown_deny): (Vec<&str>, Vec<&str>) = probe
+        .unknown_tools()
+        .into_iter()
+        .partition(|t| cfg.tools.iter().flatten().any(|a| a == t));
+    if !unknown_allow.is_empty() {
         return Err(OkfError::usage(format!(
-            "--tools/--deny-tools: no such tool: {} (see `akb mcp --list-tools`)",
-            unknown.join(", ")
+            "--tools: no such tool: {} (see `akb mcp --list-tools`)",
+            unknown_allow.join(", ")
         )));
+    }
+    if !unknown_deny.is_empty() {
+        eprintln!(
+            "akb mcp: --deny-tools: no such tool: {} (ignored; see `akb mcp --list-tools`)",
+            unknown_deny.join(", ")
+        );
     }
     if a.print_config {
         return crate::out::json(&serde_json::to_value(&cfg).unwrap_or_default());

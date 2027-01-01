@@ -83,11 +83,11 @@ akb never edits harness configuration. The person or the installer applies the s
 | `--session <id>` | `AKB_SESSION` | Session id; else the variable named by `AKB_SESSION_ENV`, else `PI_SESSION_ID` |
 | `--parent-session <id>` | `AKB_PARENT_SESSION` | A subagent's parent session (readable; `promote --to parent`) |
 | | `AKB_DAEMON` | `auto` (default: use or start the daemon, else direct), `required`, `off` |
-| | `AKB_LOCK_TIMEOUT_MS` | Wait for a bundle lock (default 5000) before failing with `busy` |
+| | `AKB_LOCK_TIMEOUT_MS` | Wait for a bundle lock (default 5000) before failing with `busy`. A value that is not a whole number of milliseconds is a usage error (exit 4) |
 | `--actor <actor>` | `AKB_ACTOR` | Provenance recorded on writes (`generated.by`) |
 | `--read-only` | | Hide and refuse every tool that writes files |
-| `--tools <list>` | | Offer only these tools: comma-separated names, or prefixes ending in `*` (`okf_*`) |
-| `--deny-tools <list>` | | Hide and refuse these tools (same patterns; wins over `--tools`) |
+| `--tools <list>` | | Offer only these tools: comma-separated names, or prefixes ending in `*` (`okf_*`). Spaces around names are ignored; a name that matches no tool is a usage error |
+| `--deny-tools <list>` | | Hide and refuse these tools (same patterns; wins over `--tools`). A name that matches no tool (for example one from a newer akb) is a warning on stderr |
 | `--allow-human-actor` | | Let tool calls record `human:` actors. **Leave off for agents.** |
 | `--unrestricted` | | Allow tool arguments to name paths outside `--bundle`/`--memory` |
 | `--now <instant>` | `AKB_NOW` | Pin the clock |
@@ -155,6 +155,10 @@ Edits take `if_match` (the `etag` from `memory_get`) and fail with `conflict` if
 changed since. In scoped mode `memory_remember` takes `scope` (default `session`; `global` is
 refused to agents), reads take `scopes`, `applies_to` and `archived`, and refs are
 `namespace/id`.
+
+The tools return the memory object itself. The CLI wraps it: `akb memory get` prints
+`{"command": "memory get", "bundle": …, "memory": {…}}`, and the other `akb memory` writers
+use the same `memory` key.
 
 ### AI-XF, schemas, RDF and ontologies
 

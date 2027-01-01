@@ -485,3 +485,53 @@ fn validate_warns_about_an_empty_directory() {
     let r = akb(&["validate", &repo("testdata/okfcli-valid")]);
     assert!(!r.stdout.contains("okf/bundle/empty"));
 }
+
+#[test]
+fn mcp_tool_filters_and_memory_settings() {
+    let r = akb(&["mcp", "--tools", " okf_get , okf_list ", "--list-tools"]);
+    assert_eq!(
+        (r.code, r.json["count"].as_u64()),
+        (0, Some(2)),
+        "{}",
+        r.stdout
+    );
+    // A --deny-tools name from a newer akb is a warning; a --tools typo is an error.
+    let r = akb(&["mcp", "--deny-tools", "future_tool", "--list-tools"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert!(r.stderr.contains("future_tool"), "{}", r.stderr);
+    let r = akb(&["mcp", "--tools", "sparql_qurey", "--list-tools"]);
+    assert_eq!(
+        (r.code, r.json["error"]["kind"].as_str()),
+        (4, Some("usage"))
+    );
+
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    assert_eq!(akb(&["memory", "init", &m]).code, 0);
+    let r = run_in(
+        None,
+        &["memory", "stats", &m],
+        &[("AKB_LOCK_TIMEOUT_MS", "abc")],
+    );
+    assert_eq!(
+        (r.code, r.json["error"]["kind"].as_str()),
+        (4, Some("usage"))
+    );
+    let r = run_in(
+        None,
+        &["memory", "stats", &m],
+        &[("AKB_LOCK_TIMEOUT_MS", "250")],
+    );
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(
+        (r.json["command"].as_str(), r.json["bundle"].as_str()),
+        (Some("memory stats"), Some(m.as_str()))
+    );
+
+    let missing = d.path().join("nope").display().to_string();
+    let r = akb(&["memory", "doctor", &missing]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert_eq!(r.json["ok"], false);
+    let r = akb(&["memory", "doctor", &m]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+}
