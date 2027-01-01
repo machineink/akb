@@ -130,6 +130,23 @@ fn okf_write_concept_refuses_human_actors_and_memory_layers() {
     )
     .unwrap_err();
     assert!(e.contains("human:boss"), "{e}");
+    // A link edge's trust tier comes from links[].verified[].by, as a map or a list.
+    for verified in [
+        "    verified:\n      by: human:boss\n      at: 2026-07-01T00:00:00Z\n",
+        "    verified:\n      - by: human:boss\n        at: 2026-07-01T00:00:00Z\n",
+    ] {
+        let md = format!(
+            "---\ntype: Term\ntitle: X\nlinks:\n  - rel: related\n    to: other\n{verified}---\nX\n"
+        );
+        let e = call(
+            &tb,
+            "okf_write_concept",
+            json!({"path": "edge.md", "markdown": md}),
+        )
+        .unwrap_err();
+        assert!(e.contains("human:boss"), "{e}");
+    }
+    assert!(!kb.join("edge.md").exists());
     // Knowledge concepts without human actors are still written.
     call(
         &tb,

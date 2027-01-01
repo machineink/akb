@@ -473,21 +473,23 @@ pub fn canonical_lenient(p: &std::path::Path) -> Result<Option<PathBuf>, OkfErro
     Ok(Some(canon))
 }
 
-/// `human:` actors named in concept frontmatter: `generated.by`, `verified[].by`, `links[].by`
-/// and `links[].resolved.by`.
+/// `human:` actors named in concept frontmatter: `generated.by`, `verified[].by`, `links[].by`,
+/// `links[].verified[].by` and `links[].resolved.by`. A `verified` or `links` value may be one
+/// map or a list of maps.
 pub fn human_actors(fm: &Map<String, Value>) -> Vec<String> {
     let by = |v: &Value| v.get("by").and_then(Value::as_str).map(str::to_string);
     let mut out: Vec<String> = fm.get("generated").and_then(by).into_iter().collect();
-    let items = |k: &str| -> Vec<Value> {
-        match fm.get(k) {
+    let items = |v: Option<&Value>| -> Vec<Value> {
+        match v {
             Some(Value::Array(a)) => a.clone(),
             Some(v @ Value::Object(_)) => vec![v.clone()],
             _ => vec![],
         }
     };
-    out.extend(items("verified").iter().filter_map(by));
-    for l in items("links") {
+    out.extend(items(fm.get("verified")).iter().filter_map(by));
+    for l in items(fm.get("links")) {
         out.extend(by(&l));
+        out.extend(items(l.get("verified")).iter().filter_map(by));
         out.extend(l.get("resolved").and_then(by));
     }
     out.retain(|a| a.trim_start().starts_with("human:"));
@@ -834,7 +836,7 @@ fn core_tools() -> Vec<Entry> {
                     && let Some(h) = human_actors(&concept.frontmatter.raw).first()
                 {
                     return Err(OkfError::usage(format!(
-                        "{h}: an agent cannot record a human: actor through MCP (generated.by, verified[].by, links[].by and links[].resolved.by); a person edits the file or runs `akb memory verify --by {h}` (or start the server with --allow-human-actor)"
+                        "{h}: an agent cannot record a human: actor through MCP (generated.by, verified[].by, links[].by, links[].verified[].by and links[].resolved.by); a person edits the file or runs `akb memory verify --by {h}` (or start the server with --allow-human-actor)"
                     )));
                 }
                 let full = root.join(&norm);
