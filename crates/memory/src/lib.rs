@@ -1016,6 +1016,16 @@ impl MemoryStore {
 
     /// Change content or metadata. Moves `generated.at`, so earlier verifications stop counting (OKF §5.3).
     pub fn update(&self, r: &str, u: &Update, now: Instant) -> Result<Record, OkfError> {
+        if u.content.is_none()
+            && u.append.is_none()
+            && u.title.is_none()
+            && u.description.is_none()
+            && u.tags.is_none()
+        {
+            return Err(OkfError::usage(
+                "nothing to update: pass content, append, title, description or tags",
+            ));
+        }
         self.write("update", |s| s.update_locked(r, u, now))
     }
 
@@ -1154,9 +1164,24 @@ impl MemoryStore {
         let f = self.require(&b, from)?;
         self.check_if_match(f)?;
         let t = self.target(&b, to)?;
+        if matches!(&t, Target::Local(t) if t.id == f.id) {
+            return Err(OkfError::usage("a memory cannot link to itself"));
+        }
+        let to_id = self.target_id(&t);
+        // The same edge again is a no-op (an open one, for contradicts: a resolved contradiction
+        // may be reopened).
+        let exists = list_items(f.frontmatter.get("links")).iter().any(|l| {
+            l.get("rel").and_then(Value::as_str) == Some(rel)
+                && l.get("to").and_then(Value::as_str) == Some(to_id.as_str())
+                && (rel != "contradicts"
+                    || l.get("state").and_then(Value::as_str).unwrap_or("open") == "open")
+        });
+        if exists {
+            return Ok(self.record(f));
+        }
         let mut e = Map::new();
         e.insert("rel".into(), json!(rel));
-        e.insert("to".into(), json!(self.target_id(&t)));
+        e.insert("to".into(), json!(to_id));
         if let Some(n) = note {
             e.insert("note".into(), json!(n));
         }
@@ -1166,6 +1191,26 @@ impl MemoryStore {
             e.insert("state".into(), json!("open"));
         }
         self.add_link(f, &t, e)?;
+        let id = Self::memory_id(f);
+        let note = note.map(|n| format!(": {n}")).unwrap_or_default();
+        if rel == "contradicts" {
+            self.log(
+                now,
+                "Contradiction",
+                &format!("`{id}` contradicts `{to_id}`{note}"),
+            )?;
+        } else {
+            self.log(
+                now,
+                "Update",
+                &format!(
+                    "[{}]({}) {rel} `{to_id}` by {}{note}",
+                    f.display_title(),
+                    f.path,
+                    self.actor
+                ),
+            )?;
+        }
         self.reload(&f.path)
     }
 
@@ -1187,20 +1232,8 @@ impl MemoryStore {
         note: Option<&str>,
         now: Instant,
     ) -> Result<Record, OkfError> {
-        let rec = self.link_locked(a, "contradicts", b_ref, note, now)?;
-        let b = self.bundle()?;
-        let other = self.target(&b, b_ref)?;
-        self.log(
-            now,
-            "Contradiction",
-            &format!(
-                "`{}` contradicts `{}`{}",
-                rec.id,
-                self.target_id(&other),
-                note.map(|n| format!(": {n}")).unwrap_or_default()
-            ),
-        )?;
-        Ok(rec)
+        // link_locked logs the Contradiction entry.
+        self.link_locked(a, "contradicts", b_ref, note, now)
     }
 
     /// Resolve a contradiction declared on `a` (or on `b`).
@@ -1314,6 +1347,25 @@ impl MemoryStore {
         let b = self.bundle()?;
         let c = self.require(&b, r)?;
         self.check_if_match(c)?;
+        if c.frontmatter.effective_status() == "deprecated" {
+            // Retiring again is a no-op, unless it names a different successor.
+            let recorded = |s: &str| -> Result<bool, OkfError> {
+                let to = self.target_id(&self.target(&b, s)?);
+                Ok(list_items(c.frontmatter.get("links")).iter().any(|l| {
+                    matches!(
+                        l.get("rel").and_then(Value::as_str),
+                        Some("superseded-by" | "merged-into")
+                    ) && l.get("to").and_then(Value::as_str) == Some(to.as_str())
+                }))
+            };
+            return match successor {
+                Some(s) if !recorded(s)? => Err(OkfError::usage(format!(
+                    "memory {} is already retired; to name a successor now, memory_link it with rel superseded-by",
+                    Self::memory_id(c)
+                ))),
+                _ => Ok(self.record(c)),
+            };
+        }
         let ed = |e: edit::EditError| OkfError::validation(e.to_string());
         let mut doc =
             edit::set_key(&self.read_doc(c)?, "status", &json!("deprecated")).map_err(ed)?;

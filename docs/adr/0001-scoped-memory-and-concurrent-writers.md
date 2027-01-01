@@ -361,6 +361,11 @@ Changes made while implementing this ADR:
   `--session`/`AKB_SESSION` and `--parent-session`/`AKB_PARENT_SESSION`. The new commands are
   `akb memory promote @ <ref> --to …`, `akb memory session end` and `akb memory layers`. The
   new MCP tools are `memory_promote`, `memory_session_end` and `memory_scopes`.
+- **Repeated writes.** An update with nothing to change is a usage error. Linking the same
+  edge twice (for `contradicts`, while it is open) and retiring a retired memory again are
+  no-ops; a self-link, or a new successor for a retired memory, is refused. Every new link is
+  logged: `contradicts` as `Contradiction` (as `memory_contradict` does), other relations as
+  `Update`.
 - **Similar memories.** On a scoped server `memory_remember` reports `similar` from every
   visible layer (with their scopes), not only from the layer it writes, so a duplicate of a
   session memory is flagged when it is written to the agent layer.

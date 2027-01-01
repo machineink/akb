@@ -296,3 +296,46 @@ fn context_recent_activity_shows_the_latest_entries() {
     assert!(first.contains("**Deprecation**"), "{recent}");
     assert!(!recent.contains("Initialization"), "{recent}");
 }
+
+fn log_words(store: &MemoryStore, word: &str) -> usize {
+    std::fs::read_to_string(store.root().join("log.md"))
+        .unwrap()
+        .matches(&format!("**{word}**"))
+        .count()
+}
+
+#[test]
+fn repeated_or_empty_writes_are_no_ops_or_refused() {
+    use akb_okf::envelope::Kind;
+    let now = t("2026-07-01T10:00:00Z");
+    let (_d, store) = store_with(&["A", "B"]);
+    // An update with nothing to change is refused, and logs nothing.
+    let e = store.update("a", &Update::default(), now).unwrap_err();
+    assert_eq!(e.kind, Kind::Usage);
+    assert_eq!(log_words(&store, "Update"), 0);
+    // The same link twice adds one edge, one mirror line and one log entry.
+    store.link("a", "supports", "b", None, now).unwrap();
+    let r = store.link("a", "supports", "b", None, now).unwrap();
+    assert_eq!(r.frontmatter["links"].as_array().unwrap().len(), 1);
+    assert_eq!(r.body.matches("- supports:").count(), 1, "{}", r.body);
+    assert_eq!(log_words(&store, "Update"), 1);
+    // A self-link is refused.
+    let e = store.link("a", "supports", "a", None, now).unwrap_err();
+    assert_eq!(e.kind, Kind::Usage);
+    // A contradicts link logs a Contradiction, like memory_contradict.
+    store.link("b", "contradicts", "a", None, now).unwrap();
+    assert_eq!(log_words(&store, "Contradiction"), 1);
+    // Forgetting a retired memory again is a no-op.
+    store.forget("b", Some("wrong"), None, false, now).unwrap();
+    let again = store.forget("b", Some("wrong"), None, false, now).unwrap();
+    assert_eq!(
+        again.body.matches("**Retired**").count(),
+        1,
+        "{}",
+        again.body
+    );
+    assert_eq!(log_words(&store, "Deprecation"), 1);
+    // ...but naming a new successor for it is refused.
+    let e = store.forget("b", None, Some("a"), false, now).unwrap_err();
+    assert_eq!(e.kind, Kind::Usage);
+}
