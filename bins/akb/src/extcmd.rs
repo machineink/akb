@@ -1266,7 +1266,8 @@ pub fn mcp(a: McpArgs, now: Option<Instant>) -> CmdResult {
         .ok()
         .or_else(|| cfg.scopes.as_ref().and_then(|s| s.daemon.clone()))
         .unwrap_or_else(|| "auto".into());
-    let remote = if a.list_tools {
+    // The daemon serves memory_* tools only: do not start one for a server without them.
+    let remote = if a.list_tools || !probe.uses_memory_daemon() {
         None
     } else {
         connect_daemon(&cfg, &daemon_mode)?

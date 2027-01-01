@@ -404,8 +404,9 @@ Changes made while implementing this ADR:
   runtime directory, and `AKB_DAEMON` (or `daemon:` in `memory.yaml`) chooses `auto`,
   `required` or `off`.
 - **What the proxy forwards.** `akb mcp` sends its resolved configuration (layers, actor,
-  cwd, read-only and actor policy) in `hello`. Only `memory_*` tools go to the daemon; the
-  `okf_*` and other tools still run in the proxy.
+  cwd, read-only and actor policy, pinned clock) in `hello`. Only `memory_*` tools go to the
+  daemon; the `okf_*` and other tools still run in the proxy. A server whose tool filter leaves
+  no `memory_*` tool does not connect to the daemon at all.
 - **Watching without a new dependency.** The daemon polls instead of using the `notify` crate.
   Every `--poll-ms` (default 1 s), and right after each write it serves, it fingerprints each
   layer (write generation plus the size and mtime of every file). The same fingerprint keys

@@ -1332,3 +1332,38 @@ fn memory_refuses_a_blank_if_match() {
         );
     }
 }
+
+#[test]
+fn mcp_without_memory_tools_never_needs_the_daemon() {
+    use std::io::{BufRead, BufReader, Write};
+    let d = tempfile::tempdir().unwrap();
+    // A daemon directory that cannot exist: starting a daemon would fail, and `required` would
+    // make that fatal.
+    let blocker = d.path().join("file");
+    std::fs::write(&blocker, "").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .args([
+            "mcp",
+            "--bundle",
+            &testdata("upstream/acme_retail"),
+            "--read-only",
+            "--deny-tools",
+            "memory_*",
+        ])
+        .env("AKB_DAEMON", "required")
+        .env("AKB_DAEMON_DIR", blocker.join("daemon"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let init = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}});
+    writeln!(stdin, "{init}").unwrap();
+    stdin.flush().unwrap();
+    let line = lines.next().unwrap().unwrap();
+    let v: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(v["result"]["serverInfo"]["name"], "akb", "{line}");
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}

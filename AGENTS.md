@@ -295,7 +295,8 @@ once:
   together with the most specific first. A layer that is shared by many sessions (user, agent)
   is exactly where the lock matters.
 - **Daemon (optional).** `akb mcp` forwards memory calls to a per-user daemon
-  (`akb memory serve`) that it starts on demand. The daemon caches layers, notifies other
+  (`akb memory serve`) that it starts on demand; a server that offers no `memory_*` tool
+  never connects to or starts it. The daemon caches layers, notifies other
   sessions of changes (`notifications/resources/updated`, URI `akb-memory://<namespace>`) and
   archives sessions after their last connection closes. If it is unavailable, calls run in
   process with identical results. `akb memory daemon status|start|stop` manage it.

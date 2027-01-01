@@ -156,6 +156,12 @@ impl Toolbox {
         (e.handler)(self, &args)
     }
 
+    /// Whether the server offers any `memory_*` tool, the only tools the memory daemon serves.
+    /// Without one, `akb mcp` has no reason to connect to (or start) the daemon.
+    pub fn uses_memory_daemon(&self) -> bool {
+        self.list().iter().any(|t| t.name.starts_with("memory_"))
+    }
+
     /// Whether `name` is a tool offered by this server (what MCP `tools/list` shows).
     pub fn offers(&self, name: &str) -> bool {
         self.list().iter().any(|t| t.name == name)
