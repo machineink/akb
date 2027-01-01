@@ -10,7 +10,9 @@
 //! **Ownership:** once a namespace is held from repository *R*, a push of it to another
 //! repository is refused unless the pusher may also push to *R* or to the namespace's own
 //! repository (`<prefix>/<namespace>`), so under `--namespace-policy any` a token scoped to
-//! `team/*` cannot take over a namespace held elsewhere.
+//! `team/*` cannot take over a namespace held elsewhere. The check runs at admission and again,
+//! under the write lock, when the bundle is held, so two concurrent first pushes of a namespace
+//! cannot both win.
 //!
 //! **Layers** are streamed from storage into a spool file (hashed as they arrive, capped by
 //! `--max-bundle-size`) and unpacked from it, so memory use does not grow with the layer.
@@ -502,16 +504,9 @@ impl FederationIndex {
             (NamespacePolicy::Any, _) => {}
         }
         if let Some(ns) = &declared
-            && let Some(h) = self.view().held.get(ns)
-            && h.record.repository != repo
+            && let Some(reason) = self.ownership_refusal(&self.view().held, ns, repo, may_push)
         {
-            let owner = &h.record.repository;
-            let home = self.repository_for(ns);
-            if !may_push(owner) && !may_push(&home) {
-                reasons.push(format!(
-                    "namespace `{ns}` is held from `{owner}`; only a pusher with push access to `{owner}` or `{home}` may federate it from `{repo}`"
-                ));
-            }
+            reasons.push(reason);
         }
         if let Some(ns) = &declared
             && !akb_aixf::manifest::is_valid_namespace(ns)
@@ -575,6 +570,23 @@ impl FederationIndex {
         Ok(Candidate { held })
     }
 
+    /// Why a push of namespace `ns` to `repo` may not take it over, given the held bundles:
+    /// it is held from another repository and the pusher may push to neither that repository
+    /// nor the namespace's home repository.
+    fn ownership_refusal(
+        &self,
+        held: &BTreeMap<String, Held>,
+        ns: &str,
+        repo: &str,
+        may_push: &(dyn Fn(&str) -> bool + Send + Sync),
+    ) -> Option<String> {
+        let owner = &held.get(ns)?.record.repository;
+        let home = self.repository_for(ns);
+        (owner != repo && !may_push(owner) && !may_push(&home)).then(|| format!(
+            "namespace `{ns}` is held from `{owner}`; only a pusher with push access to `{owner}` or `{home}` may federate it from `{repo}`"
+        ))
+    }
+
     /// The tags of `repo` that point at `digest` (`None` when the tags cannot be read).
     async fn tags_at(storage: &dyn Storage, repo: &str, digest: &str) -> Option<BTreeSet<String>> {
         let d = Digest::parse(digest).ok()?;
@@ -589,9 +601,19 @@ impl FederationIndex {
 
     /// Hold an admitted bundle: it becomes its namespace's held version. Its `tags` are every
     /// tag of the repository that points at it.
-    pub async fn commit(&self, storage: &dyn Storage, candidate: Candidate) {
+    ///
+    /// Ownership is checked again under the write lock with the same `may_push` as
+    /// [`FederationIndex::admit`]: another push of the namespace may have been held since. A
+    /// bundle that would now take over a namespace held elsewhere is not held (its manifest
+    /// stays in its repository); the refusal is returned.
+    pub async fn commit(
+        &self,
+        storage: &dyn Storage,
+        candidate: Candidate,
+        may_push: &(dyn Fn(&str) -> bool + Send + Sync),
+    ) -> Result<(), Rejection> {
         let Some(mut held) = candidate.held else {
-            return;
+            return Ok(());
         };
         let stored_tags = Self::tags_at(
             storage,
@@ -601,8 +623,18 @@ impl FederationIndex {
         .await;
         let _w = self.write.lock().await;
         let view = self.view();
-        let mut map = view.held.clone();
         let ns = held.record.namespace.clone();
+        if let Some(reason) =
+            self.ownership_refusal(&view.held, &ns, &held.record.repository, may_push)
+        {
+            metrics::counter!("akb_bundle_rejections_total").increment(1);
+            tracing::warn!(namespace = %ns, repository = %held.record.repository, digest = %held.record.manifest_digest, "{reason}");
+            return Err(Rejection {
+                message: reason.clone(),
+                detail: json!({"reasons": [reason], "namespace": ns}),
+            });
+        }
+        let mut map = view.held.clone();
         if let Some(t) = stored_tags {
             held.record.tags.extend(t);
         }
@@ -624,6 +656,7 @@ impl FederationIndex {
         let records: Vec<HeldRecord> = map.values().map(|h| h.record.clone()).collect();
         self.swap(rebuild(map, &self.precedence));
         self.persist_records(storage, &records).await;
+        Ok(())
     }
 
     /// A tag was deleted: it no longer names the held version.
@@ -694,8 +727,10 @@ impl FederationIndex {
             {
                 continue;
             }
+            if self.commit(storage, c, &|_| true).await.is_err() {
+                continue;
+            }
             tracing::info!(namespace, repository = repo, digest = %d, "held manifest deleted; fell back to a remaining tagged bundle");
-            self.commit(storage, c).await;
             return Some(d);
         }
         None
@@ -896,6 +931,63 @@ pub fn manifest_yaml(v: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two first pushes of one namespace from different repositories, both admitted before
+    /// either is held: the second may not take the namespace over when it is committed.
+    #[tokio::test]
+    async fn commit_checks_namespace_ownership_again() {
+        use crate::storage::MemoryStorage;
+        use clap::Parser;
+        let dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/aixf-federation/data-eng");
+        let packed = akb_oci::pack::pack_bundle(&dir).unwrap();
+        let built = akb_oci::manifest::build_manifest(&dir, &packed, &BTreeMap::new()).unwrap();
+        let storage = MemoryStorage::default();
+        storage
+            .blob_put(&packed.layer_digest, packed.layer_bytes.clone().into())
+            .await
+            .unwrap();
+        let config =
+            Config::try_parse_from(["akb-server", "--memory", "--namespace-policy", "any"])
+                .unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let index = FederationIndex::new(&config, root.path().to_path_buf());
+        let admin = |_: &str| true;
+        let team = |r: &str| r.starts_with("team/");
+        let owner = index
+            .admit(
+                &storage,
+                "kb/data-eng",
+                &["1"],
+                &built.digest,
+                &built.manifest,
+                &admin,
+            )
+            .await
+            .unwrap();
+        let racer = index
+            .admit(
+                &storage,
+                "team/evil",
+                &["1"],
+                &built.digest,
+                &built.manifest,
+                &team,
+            )
+            .await
+            .unwrap();
+        index.commit(&storage, owner, &admin).await.unwrap();
+        let e = index.commit(&storage, racer, &team).await.unwrap_err();
+        assert!(
+            e.message.contains("is held from `kb/data-eng`"),
+            "{}",
+            e.message
+        );
+        assert_eq!(
+            index.view().held["data-eng"].record.repository,
+            "kb/data-eng"
+        );
+    }
 
     #[test]
     fn yaml_parses_back_as_a_federation_manifest() {

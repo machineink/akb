@@ -665,13 +665,12 @@ async fn manifest_put(
             new_tags.push(t);
         }
     }
+    let auth = &state.auth;
+    let may_push = move |repo: &str| {
+        !auth.enabled() || principal.is_some_and(|p| auth.credential_allows(p, Action::Push, repo))
+    };
     let candidate = match &aixf {
         Some(m) => {
-            let auth = &state.auth;
-            let may_push = move |repo: &str| {
-                !auth.enabled()
-                    || principal.is_some_and(|p| auth.credential_allows(p, Action::Push, repo))
-            };
             let admitted = state
                 .federation
                 .admit(
@@ -707,8 +706,13 @@ async fn manifest_put(
             .tag_moved(state.storage.as_ref(), name, t, &digest)
             .await;
     }
+    // A concurrent push may have taken the namespace since admission: then this bundle is
+    // stored in its repository but not held (commit logs why).
     if let Some(c) = candidate {
-        state.federation.commit(state.storage.as_ref(), c).await;
+        let _ = state
+            .federation
+            .commit(state.storage.as_ref(), c, &may_push)
+            .await;
     }
     if aixf.is_some() && state.config.attach_reports {
         let subject = Descriptor::new(media_type.clone(), digest.clone(), bytes.len() as u64);
