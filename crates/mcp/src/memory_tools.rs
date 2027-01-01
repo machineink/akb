@@ -14,7 +14,7 @@ use crate::tools::{Entry, ToolSpec, Toolbox, canonical_lenient, flag, list, num,
 
 fn actor(tb: &Toolbox, a: &Map<String, Value>) -> Result<String, OkfError> {
     let actor = s(a, "actor").unwrap_or_else(|| tb.config.actor.clone());
-    tb.check_actor(&actor)?;
+    tb.check_actor(&actor, &format!("akb memory … --actor {actor}"))?;
     Ok(actor)
 }
 
@@ -352,8 +352,8 @@ pub(crate) fn tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let by = req(a, "by")?;
-                tb.check_actor(&by)?;
                 let id = req(a, "id")?;
+                tb.check_actor(&by, &format!("akb memory verify <bundle> {id} --by {by}"))?;
                 if let Some(f) = fed(tb, a)? {
                     return Ok(json!(f.verify(&id, &by, tb.now())?));
                 }
@@ -430,8 +430,11 @@ pub(crate) fn tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let by = req(a, "by")?;
-                tb.check_actor(&by)?;
                 let (x, y, o) = (req(a, "a")?, req(a, "b")?, req(a, "outcome")?);
+                tb.check_actor(
+                    &by,
+                    &format!("akb memory resolve <bundle> {x} {y} --outcome {o} --by {by}"),
+                )?;
                 if let Some(f) = fed(tb, a)? {
                     return Ok(json!(f.resolve(&x, &y, &o, &by, tb.now())?));
                 }

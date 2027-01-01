@@ -247,11 +247,12 @@ impl Toolbox {
     }
 
     /// Reject `human:` actors supplied by a tool call unless the server allows them: an agent
-    /// must not certify its own work as human-reviewed (OKF §5.3, §7).
-    pub fn check_actor(&self, actor: &str) -> Result<(), OkfError> {
+    /// must not certify its own work as human-reviewed (OKF §5.3, §7). `person` is what a person
+    /// runs instead (the CLI command for this tool), for the message.
+    pub fn check_actor(&self, actor: &str, person: &str) -> Result<(), OkfError> {
         if !self.config.allow_human_actor && actor.trim_start().starts_with("human:") {
             return Err(OkfError::usage(format!(
-                "{actor}: an agent cannot record a human: actor through MCP; a person runs `akb memory verify --by {actor}` (or start the server with --allow-human-actor)"
+                "{actor}: an agent cannot record a human: actor through MCP; a person runs `{person}` (or start the server with --allow-human-actor)"
             )));
         }
         Ok(())
