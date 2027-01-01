@@ -2,7 +2,7 @@
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-/// okf: agentic-first toolkit for the Open Knowledge Format (OKF v0.3), AI-XF,
+/// akb: agentic-first toolkit for the Open Knowledge Format (OKF v0.3), AI-XF,
 /// LinkML, SPARQL/SHACL, ontologies and agent memory.
 ///
 /// All output is JSON on stdout; diagnostics go to stderr. Errors are JSON
@@ -11,7 +11,6 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 #[command(
     name = "akb",
     version,
-    disable_version_flag = true,
     propagate_version = true,
     arg_required_else_help = false
 )]

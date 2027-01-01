@@ -28,15 +28,8 @@ fn main() {
                     std::process::exit(exit::OK);
                 }
                 _ => {
-                    let msg = e.to_string();
-                    let first = msg
-                        .lines()
-                        .next()
-                        .unwrap_or("usage error")
-                        .trim_start_matches("error: ")
-                        .to_string();
-                    let err = OkfError::usage(first).with_hint(
-                        "run akb schema for the machine-readable command surface, or okf --help",
+                    let err = OkfError::usage(usage_message(&e.to_string())).with_hint(
+                        "run akb schema for the machine-readable command surface, or akb --help",
                     );
                     std::process::exit(out::fail(&err));
                 }
@@ -48,6 +41,28 @@ fn main() {
         Err(e) => out::fail(&e),
     };
     std::process::exit(code);
+}
+
+/// One line from clap's error text: the `error:` line plus the indented lines under it (the
+/// missing arguments, possible values, tips), without the `Usage:` and `For more
+/// information` trailer.
+fn usage_message(rendered: &str) -> String {
+    let mut lines = rendered.lines();
+    let first = lines
+        .next()
+        .unwrap_or("usage error")
+        .trim_start_matches("error: ")
+        .trim_end();
+    let details: Vec<&str> = lines
+        .take_while(|l| !l.is_empty())
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if details.is_empty() {
+        return first.to_string();
+    }
+    let sep = if first.ends_with(':') { ", " } else { " " };
+    format!("{first} {}", details.join(sep))
 }
 
 fn now(cli_now: Option<&str>) -> Result<Instant, OkfError> {
