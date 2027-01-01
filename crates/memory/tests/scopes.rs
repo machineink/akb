@@ -804,3 +804,18 @@ fn archive_refs_from_session_end_open_from_any_session() {
     s2.get(&cand).unwrap();
     s2.get("session-s1/only-once").unwrap();
 }
+
+#[test]
+fn remember_reports_similar_memories_from_every_layer() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    let title = "Builds use cargo release profile";
+    f.remember(&rem(title, "seen in CI"), None, t()).unwrap();
+    let (r, similar) = f
+        .remember(&rem(title, "seen in CI"), Some(Scope::Agent), t())
+        .unwrap();
+    assert_eq!(r.scope, Scope::Agent);
+    let refs: Vec<&str> = similar.iter().map(|h| h.hit.reference.as_str()).collect();
+    assert_eq!(refs, vec!["session-s1/builds-use-cargo-release-profile"]);
+    assert_eq!(similar[0].scope, Scope::Session);
+}

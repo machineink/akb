@@ -1064,13 +1064,14 @@ impl MemoryFederation {
         }
     }
 
-    /// Store a memory in `scope` (default: [`Self::default_scope`]).
+    /// Store a memory in `scope` (default: [`Self::default_scope`]). Also returns similar
+    /// current memories from every visible layer (recall before you write), best effort.
     pub fn remember(
         &self,
         req: &Remember,
         scope: Option<Scope>,
         now: Instant,
-    ) -> Result<(ScopedRecord, Vec<Hit>), OkfError> {
+    ) -> Result<(ScopedRecord, Vec<ScopedHit>), OkfError> {
         let l = self.write_layer(scope)?;
         let mut req = req.clone();
         for link in req.links.iter_mut() {
@@ -1078,7 +1079,19 @@ impl MemoryFederation {
                 link.to = self.ref_from(&l, &link.to)?;
             }
         }
-        let (rec, similar) = self.open_for_write(&l, now)?.remember(&req, now)?;
+        let similar = self
+            .recall(
+                &format!("{} {}", req.title, req.content),
+                5,
+                None,
+                false,
+                None,
+                None,
+                false,
+                now,
+            )
+            .unwrap_or_default();
+        let (rec, _) = self.open_for_write(&l, now)?.remember(&req, now)?;
         Ok((self.scoped(&l, rec), similar))
     }
 

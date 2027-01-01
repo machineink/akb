@@ -361,6 +361,9 @@ Changes made while implementing this ADR:
   `--session`/`AKB_SESSION` and `--parent-session`/`AKB_PARENT_SESSION`. The new commands are
   `akb memory promote @ <ref> --to …`, `akb memory session end` and `akb memory layers`. The
   new MCP tools are `memory_promote`, `memory_session_end` and `memory_scopes`.
+- **Similar memories.** On a scoped server `memory_remember` reports `similar` from every
+  visible layer (with their scopes), not only from the layer it writes, so a duplicate of a
+  session memory is flagged when it is written to the agent layer.
 - **The repo-shipped layer** has scope name `repo`, sits last in precedence, and is always
   read-only.
 - **Successors in another bundle.** `superseded_by` is a path (AI-XF §6.6), so it is set only
