@@ -84,7 +84,7 @@ fn run(cli: Cli) -> CmdResult {
     match cmd {
         Command::Prime(a) => extcmd::prime(a, now),
         Command::Version => out::json(
-            &json!({"name": "akb", "version": env!("CARGO_PKG_VERSION"), "okf_version": akb_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"}),
+            &json!({"command": "version", "name": "akb", "version": env!("CARGO_PKG_VERSION"), "okf_version": akb_okf::bundle::LATEST_VERSION, "aixf_version": "0.6.2"}),
         ),
         Command::Schema { topic, okf_version } => {
             extcmd::register_extension_rules();

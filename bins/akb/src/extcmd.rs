@@ -252,8 +252,15 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
                     .map_err(|e| OkfError::io(e.to_string()))?;
             }
             let ab = load_aixf(&bundle)?;
+            let report = conformance::conformance_level(&ab);
+            // `report.unmet` keeps its `[level, reason]` pairs; `unmet` has the same as objects.
+            let unmet: Vec<Value> = report
+                .unmet
+                .iter()
+                .map(|(level, reason)| json!({"level": level, "reason": reason}))
+                .collect();
             out(
-                &json!({"command": "aixf level", "bundle": ab.okf.root, "namespace": ab.namespace, "report": conformance::conformance_level(&ab)}),
+                &json!({"command": "aixf level", "bundle": ab.okf.root, "namespace": ab.namespace, "level": report.level, "unmet": unmet, "report": report}),
             )
         }
         AixfCmd::Validate {
@@ -295,7 +302,7 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
                     .map_err(|e| OkfError::io(e.to_string()))?;
             }
             out(
-                &json!({"command": "aixf canon", "concept_id": cpt.id, "hash": hash, "canonical": !changed, "written": write && changed, "text": text}),
+                &json!({"command": "aixf canon", "bundle": ab.okf.root, "concept_id": cpt.id, "hash": hash, "canonical": !changed, "written": write && changed, "text": text}),
             )
         }
         AixfCmd::Hash { bundle, concept } => {
@@ -307,7 +314,9 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
             .into_iter()
             .map(|c| json!({"concept_id": c.id, "id": akb_aixf::identity::identity(c), "hash": canonical::concept_hash(c)}))
             .collect();
-            out(&json!({"command": "aixf hash", "hashes": items, "count": items.len()}))
+            out(
+                &json!({"command": "aixf hash", "bundle": ab.okf.root, "hashes": items, "count": items.len()}),
+            )
         }
         AixfCmd::Resolve {
             federation,
@@ -367,7 +376,7 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
                 });
             }
             out(
-                &json!({"command": "aixf contradictions", "contradictions": list, "count": list.len()}),
+                &json!({"command": "aixf contradictions", "bundle": ab.okf.root, "contradictions": list, "count": list.len()}),
             )
         }
         AixfCmd::Vocab {
@@ -377,7 +386,9 @@ pub fn aixf(c: AixfCmd, now: Instant) -> CmdResult {
         } => aixf_vocab(&bundle, write, force),
         AixfCmd::Stats { bundle } => {
             let ab = load_aixf(&bundle)?;
-            out(&json!({"command": "aixf stats", "stats": stats::stats(&ab, now)}))
+            out(
+                &json!({"command": "aixf stats", "bundle": ab.okf.root, "stats": stats::stats(&ab, now)}),
+            )
         }
     }
 }
@@ -516,7 +527,7 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
     let open = |b: &str| OntologyManager::open(b).map_err(rdf_err);
     match c {
         OntologyCmd::List { bundle } => out(
-            &json!({"command": "ontology list", "ontologies": open(&bundle)?.list(), "type_map": open(&bundle)?.config().type_map}),
+            &json!({"command": "ontology list", "bundle": bundle, "ontologies": open(&bundle)?.list(), "type_map": open(&bundle)?.config().type_map}),
         ),
         OntologyCmd::Import {
             bundle,
@@ -528,16 +539,16 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
             let s = m
                 .import_at(&source, prefix.as_deref(), iri.as_deref(), now)
                 .map_err(rdf_err)?;
-            out(&json!({"command": "ontology import", "ontology": s}))
+            out(&json!({"command": "ontology import", "bundle": bundle, "ontology": s}))
         }
         OntologyCmd::Remove { bundle, prefix } => {
             let mut m = open(&bundle)?;
             out(
-                &json!({"command": "ontology remove", "result": m.remove(&prefix).map_err(rdf_err)?}),
+                &json!({"command": "ontology remove", "bundle": bundle, "result": m.remove(&prefix).map_err(rdf_err)?}),
             )
         }
         OntologyCmd::Show { bundle, prefix } => out(
-            &json!({"command": "ontology show", "ontology": open(&bundle)?.show(&prefix).map_err(rdf_err)?}),
+            &json!({"command": "ontology show", "bundle": bundle, "ontology": open(&bundle)?.show(&prefix).map_err(rdf_err)?}),
         ),
         OntologyCmd::Terms {
             bundle,
@@ -549,7 +560,9 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
             let t = open(&bundle)?
                 .terms(prefix.as_deref(), search.as_deref(), classes, limit)
                 .map_err(rdf_err)?;
-            out(&json!({"command": "ontology terms", "terms": t, "count": t.len()}))
+            out(
+                &json!({"command": "ontology terms", "bundle": bundle, "terms": t, "count": t.len()}),
+            )
         }
         OntologyCmd::Map {
             bundle,
@@ -576,7 +589,7 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
         OntologyCmd::Unmap { bundle, type_name } => {
             let mut m = open(&bundle)?;
             out(
-                &json!({"command": "ontology unmap", "type": type_name, "removed": m.unmap(&type_name).map_err(rdf_err)?}),
+                &json!({"command": "ontology unmap", "bundle": bundle, "type": type_name, "removed": m.unmap(&type_name).map_err(rdf_err)?}),
             )
         }
         OntologyCmd::Suggest {
@@ -586,14 +599,16 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
         } => {
             let b = crate::core::load(&bundle)?;
             out(
-                &json!({"command": "ontology suggest", "suggestions": open(&bundle)?.suggest(&b, type_name.as_deref(), limit)}),
+                &json!({"command": "ontology suggest", "bundle": bundle, "suggestions": open(&bundle)?.suggest(&b, type_name.as_deref(), limit)}),
             )
         }
         OntologyCmd::Check { bundle } => {
             register_extension_rules();
             let b = crate::core::load(&bundle)?;
             let rep = open(&bundle)?.check(&b);
-            out(&json!({"command": "ontology check", "coverage": rep, "findings": rep.findings()}))
+            out(
+                &json!({"command": "ontology check", "bundle": bundle, "coverage": rep, "findings": rep.findings()}),
+            )
         }
         OntologyCmd::Export { bundle, format } => {
             let b = crate::core::load(&bundle)?;
@@ -765,12 +780,14 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             if let Some(scope) = at_scope(&bundle)? {
                 let (rec, similar) = fed(&actor, None)?.remember(&req, scope, now)?;
                 return out(
-                    &json!({"command": "memory remember", "memory": rec, "similar": similar}),
+                    &json!({"command": "memory remember", "bundle": bundle, "memory": rec, "similar": similar}),
                 );
             }
             let store = MemoryStore::open_or_init(&bundle, actor, None, now)?;
             let (rec, similar) = store.remember(&req, now)?;
-            out(&json!({"command": "memory remember", "memory": rec, "similar": similar}))
+            out(
+                &json!({"command": "memory remember", "bundle": bundle, "memory": rec, "similar": similar}),
+            )
         }
         MemoryCmd::Recall {
             bundle,
@@ -812,7 +829,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             };
             let count = hits.as_array().map_or(0, Vec::len);
             out(
-                &json!({"command": "memory recall", "query": query, "results": hits, "count": count}),
+                &json!({"command": "memory recall", "bundle": bundle, "query": query, "results": hits, "count": count}),
             )
         }
         MemoryCmd::Get { bundle, id } => {
@@ -821,7 +838,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             } else {
                 json!(open(&bundle, "akb/0.1.0")?.get(&id)?)
             };
-            out(&json!({"command": "memory get", "memory": m}))
+            out(&json!({"command": "memory get", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Update {
             bundle,
@@ -849,7 +866,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         .update(&id, &u, now)?
                 )
             };
-            out(&json!({"command": "memory update", "memory": m}))
+            out(&json!({"command": "memory update", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Verify {
             bundle,
@@ -866,7 +883,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         .verify(&id, &by, now)?
                 )
             };
-            out(&json!({"command": "memory verify", "memory": m}))
+            out(&json!({"command": "memory verify", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Link {
             bundle,
@@ -888,7 +905,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                     now
                 )?)
             };
-            out(&json!({"command": "memory link", "memory": m}))
+            out(&json!({"command": "memory link", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Contradict {
             bundle,
@@ -908,7 +925,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                     now
                 )?)
             };
-            out(&json!({"command": "memory contradict", "memory": m}))
+            out(&json!({"command": "memory contradict", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Resolve {
             bundle,
@@ -927,7 +944,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         .resolve(&a, &b, &outcome, &by, now)?
                 )
             };
-            out(&json!({"command": "memory resolve", "memory": m}))
+            out(&json!({"command": "memory resolve", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Forget {
             bundle,
@@ -955,7 +972,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                     now
                 )?)
             };
-            out(&json!({"command": "memory forget", "memory": m}))
+            out(&json!({"command": "memory forget", "bundle": bundle, "memory": m}))
         }
         MemoryCmd::Context {
             bundle,
@@ -977,7 +994,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             if raw {
                 crate::out::text(&md)
             } else {
-                out(&json!({"command": "memory context", "markdown": md}))
+                out(&json!({"command": "memory context", "bundle": bundle, "markdown": md}))
             }
         }
         MemoryCmd::Stats { bundle } => {
@@ -989,9 +1006,14 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                     v["scope"] = json!(l.scope);
                     layers.push(v);
                 }
-                return out(&json!({"command": "memory stats", "layers": layers}));
+                return out(
+                    &json!({"command": "memory stats", "bundle": bundle, "layers": layers}),
+                );
             }
-            out(&open(&bundle, "akb/0.1.0")?.stats(now)?)
+            let mut v = open(&bundle, "akb/0.1.0")?.stats(now)?;
+            v["command"] = json!("memory stats");
+            v["bundle"] = json!(bundle);
+            out(&v)
         }
         MemoryCmd::Promote {
             bundle,
@@ -1006,7 +1028,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             }
             let v = fed(&actor, if_match)?.promote(&id, &to, reason.as_deref(), now)?;
             out(
-                &json!({"command": "memory promote", "promoted": v["promoted"], "retired": v["retired"]}),
+                &json!({"command": "memory promote", "bundle": bundle, "promoted": v["promoted"], "retired": v["retired"]}),
             )
         }
         MemoryCmd::Session {

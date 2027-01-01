@@ -434,3 +434,33 @@ fn aixf_vocab_refuses_to_replace_declared_vocabularies() {
     assert_eq!(r.code, 0, "{}", r.stdout);
     assert!(r.json["replaced"].is_null());
 }
+
+#[test]
+fn outputs_name_the_command_and_bundle() {
+    let ax = repo("testdata/aixf-examples");
+    for args in [
+        vec!["aixf", "stats", ax.as_str()],
+        vec!["aixf", "contradictions", ax.as_str()],
+        vec!["aixf", "hash", ax.as_str()],
+        vec!["aixf", "level", ax.as_str()],
+        vec!["ontology", "list", ax.as_str()],
+    ] {
+        let r = akb(&args);
+        assert_eq!(r.code, 0, "{args:?}: {}", r.stdout);
+        assert_eq!(r.json["command"], args[..2].join(" "), "{args:?}");
+        assert!(r.json["bundle"].is_string(), "{args:?}: {}", r.json);
+    }
+    let r = akb(&["version"]);
+    assert_eq!(r.json["command"], "version");
+    // `unmet` lists objects; `report.unmet` keeps its [level, reason] pairs.
+    let d = tempfile::tempdir().unwrap();
+    let k = d.path().join("plain").display().to_string();
+    assert_eq!(akb(&["init", &k]).code, 0);
+    let r = akb(&["aixf", "level", &k]);
+    let unmet = r.json["unmet"].as_array().unwrap();
+    assert!(!unmet.is_empty(), "{}", r.json);
+    assert!(unmet[0]["level"].is_u64() && unmet[0]["reason"].is_string());
+    assert_eq!(r.json["report"]["unmet"][0][0], unmet[0]["level"]);
+    assert_eq!(r.json["report"]["unmet"][0][1], unmet[0]["reason"]);
+    assert_eq!(r.json["level"], r.json["report"]["level"]);
+}
