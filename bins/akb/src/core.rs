@@ -61,8 +61,15 @@ pub fn init(
         subdirs: if dirs.is_empty() { None } else { Some(dirs) },
         log_date: log.then(|| now.to_date_string()),
     };
-    let mut rep = akb_okf::fs::init_bundle(bundle, &opts)
-        .map_err(|e| OkfError::io(format!("create bundle {bundle}: {e}")))?;
+    let mut rep = akb_okf::fs::init_bundle(bundle, &opts).map_err(|e| {
+        let msg = format!("create bundle {bundle}: {e}");
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            OkfError::validation(msg)
+                .with_hint("init creates a new directory; pick a path that does not exist")
+        } else {
+            OkfError::io(msg)
+        }
+    })?;
     if let Some(ns) = aixf {
         let manifest = akb_aixf_manifest(&ns, title.as_deref(), description.as_deref(), now);
         akb_okf::fs::write_file(bundle, "manifest.ai-xf.yaml", &manifest)

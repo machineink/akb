@@ -48,6 +48,14 @@ fn repo(p: &str) -> String {
         .to_string()
 }
 
+/// A fresh bundle with an AI-XF manifest and a log.
+fn new_bundle(d: &Path) -> String {
+    let k = d.join("k").display().to_string();
+    let r = akb(&["init", &k, "--aixf", "k", "--log"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    k
+}
+
 #[test]
 fn usage_errors_name_the_missing_arguments() {
     let r = akb(&["show", &repo("knowledge")]);
@@ -162,6 +170,74 @@ fn aixf_resolve_exits_1_when_the_reference_does_not_resolve() {
     let r = akb(&["aixf", "resolve", &fed, "--from", "nope", "customers"]);
     assert_eq!(r.code, 1, "{}", r.stdout);
     assert!(r.json["resolution"]["error"].is_string(), "{}", r.json);
+}
+
+#[test]
+fn new_checks_the_id_and_exits_1_on_error_findings() {
+    let d = tempfile::tempdir().unwrap();
+    let k = new_bundle(d.path());
+    // A malformed id is refused before anything is written.
+    let r = akb(&[
+        "new",
+        &k,
+        "tables/w.md",
+        "--type",
+        "Table",
+        "--title",
+        "W",
+        "--id",
+        "a/b",
+    ]);
+    assert_eq!(
+        (r.code, r.json["error"]["kind"].as_str()),
+        (4, Some("usage"))
+    );
+    assert!(!d.path().join("k/tables/w.md").exists());
+    // `.md` is added when missing.
+    let r = akb(&["new", &k, "tables/orders", "--type", "Table"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    assert_eq!(r.json["path"], "tables/orders.md");
+    assert!(d.path().join("k/tables/orders.md").is_file());
+    // A duplicate id names --id in the hint.
+    let r = akb(&["new", &k, "datasets/orders.md", "--type", "Dataset"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.json["error"]["hint"].as_str().unwrap().contains("--id"),
+        "{}",
+        r.json
+    );
+    let r = akb(&[
+        "new",
+        &k,
+        "datasets/orders.md",
+        "--type",
+        "Dataset",
+        "--id",
+        "orders-dataset",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    // The file is written, but error findings fail the command.
+    let r = akb(&[
+        "new",
+        &k,
+        "tables/m.md",
+        "--type",
+        "Table",
+        "--set",
+        "media=[3]",
+    ]);
+    assert_eq!(r.code, 1, "{}", r.stdout);
+    assert_eq!(
+        (r.json["errors"].as_u64(), r.json["valid"].as_bool()),
+        (Some(1), Some(false))
+    );
+    assert!(d.path().join("k/tables/m.md").is_file());
+    // init on an existing path is a validation error, not an I/O error.
+    let r = akb(&["init", &k]);
+    assert_eq!(
+        (r.code, r.json["error"]["kind"].as_str()),
+        (1, Some("validation"))
+    );
 }
 
 #[test]

@@ -1344,15 +1344,21 @@ fn template_body(type_name: &str) -> Result<String, OkfError> {
 /// `akb new`: create a concept in canonical AI-XF form and report findings for it.
 pub fn new_concept(a: NewArgs, now: Instant) -> CmdResult {
     use serde_json::{Map, json};
-    let path = a
+    let mut path = a
         .path
         .trim_start_matches("./")
         .trim_start_matches('/')
         .to_string();
     if !path.ends_with(".md") {
-        return Err(OkfError::usage(format!(
-            "{path}: a concept path ends in .md"
-        )));
+        path.push_str(".md");
+    }
+    if let Some(i) = &a.id {
+        let i = i.trim();
+        if i.is_empty() || i.contains('/') || i.chars().any(char::is_whitespace) {
+            return Err(OkfError::usage(format!(
+                "--id {i:?}: an AI-XF id is one word or kebab-case words without `/` or spaces (AI-XF §5.2)"
+            )));
+        }
     }
     let name = path.rsplit('/').next().unwrap_or(&path).to_lowercase();
     if akb_okf::bundle::RESERVED.contains(&name.as_str()) {
@@ -1381,14 +1387,16 @@ pub fn new_concept(a: NewArgs, now: Instant) -> CmdResult {
         .trim_end_matches(".md")
         .to_string();
     let id =
-        a.id.clone()
+        a.id.as_deref()
+            .map(|i| i.trim().to_string())
             .or_else(|| ab.manifest.is_some().then(|| akb_memory::slugify(&stem)));
     if let Some(i) = &id
         && ab.concept_by_ref(i).is_some_and(|h| h.concept.path != path)
     {
         return Err(OkfError::validation(format!(
             "id {i} is already used in this bundle (AI-XF §5.2)"
-        )));
+        ))
+        .with_hint("pass --id with another id; by default the id is the file name"));
     }
     let title = a
         .title
@@ -1531,9 +1539,19 @@ pub fn new_concept(a: NewArgs, now: Instant) -> CmdResult {
         r.extend(akb_aixf::validate::validate(&aixf_bundle(&b), opts));
     }
     let findings: Vec<_> = r.findings.into_iter().filter(|f| f.path == path).collect();
+    let errors = findings
+        .iter()
+        .filter(|f| f.severity == akb_okf::rules::Severity::Error)
+        .count();
     crate::out::json(
-        &json!({"command": "new", "bundle": b.root, "path": path, "id": id, "hash": akb_aixf::canonical::content_hash(&fm, &body), "findings": findings}),
-    )
+        &json!({"command": "new", "bundle": b.root, "path": path, "id": id, "hash": akb_aixf::canonical::content_hash(&fm, &body), "findings": findings, "errors": errors, "valid": errors == 0}),
+    )?;
+    // The file stays written, like a file `validate` reports on; exit 1 flags the errors.
+    Ok(if errors > 0 {
+        exit::VALIDATION
+    } else {
+        exit::OK
+    })
 }
 
 /// One-line definitions of the AI-XF core and registered rels (§6.2).

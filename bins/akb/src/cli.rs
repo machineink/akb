@@ -118,7 +118,7 @@ pub enum Command {
     },
     /// Create a new bundle with a root index.md declaring okf_version "0.3".
     Init {
-        /// Bundle directory (must not exist).
+        /// Bundle directory (must not exist; an existing path is a validation error, exit 1).
         bundle: String,
         /// Bundle title (index.md metadata, OKF §8.1).
         #[arg(long)]
@@ -143,11 +143,13 @@ pub enum Command {
         #[arg(long, value_name = "SEMVER")]
         bundle_version: Option<String>,
     },
-    /// Create a concept file from flags (canonical AI-XF form) and validate it.
+    /// Create a concept file from flags (canonical AI-XF form) and validate it (exit 1 when the
+    /// written concept has error findings).
     New {
         /// Bundle directory.
         bundle: String,
-        /// Bundle-relative path of the new concept, e.g. tables/orders.md.
+        /// Bundle-relative path of the new concept, e.g. tables/orders.md (`.md` is added when
+        /// missing).
         path: String,
         /// Concept type (OKF §4.1).
         #[arg(long = "type", value_name = "TYPE")]
