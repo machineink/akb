@@ -2502,3 +2502,39 @@ fn public_urls_are_validated_at_startup() {
         assert!(parse(bad).is_err(), "{bad}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn federation_manifest_negotiates_with_q_values_and_varies_on_accept() {
+    // F6: `application/json;q=0` got JSON, and the response did not say it varies by Accept.
+    let s = start(&["--memory"]).await;
+    let http = reqwest::Client::new();
+    let url = format!("{}/akb/v1/federation", s.url());
+    for (accept, want) in [
+        ("application/json;q=0, application/yaml", "application/yaml"),
+        ("application/yaml, application/json", "application/yaml"),
+        ("application/json", "application/json"),
+        ("*/*", "application/yaml"),
+    ] {
+        let r = http
+            .get(&url)
+            .header("accept", accept)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        let ct = r.headers()["content-type"].to_str().unwrap().to_string();
+        assert!(ct.starts_with(want), "{accept}: {ct}");
+        let vary: Vec<String> = r
+            .headers()
+            .get_all("vary")
+            .iter()
+            .map(|v| v.to_str().unwrap().to_ascii_lowercase())
+            .collect();
+        assert!(
+            vary.iter()
+                .any(|v| v.split(',').any(|p| p.trim() == "accept")),
+            "{accept}: {vary:?}"
+        );
+    }
+    s.shutdown().await.unwrap();
+}

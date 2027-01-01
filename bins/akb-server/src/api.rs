@@ -36,11 +36,13 @@ pub fn public_host(state: &AppState, headers: &HeaderMap) -> String {
     akb_oci::reference::split_scheme(&base).0.to_string()
 }
 
+/// `true` when the request's `Accept` prefers JSON to YAML for the federation manifest.
 fn wants_json(headers: &HeaderMap) -> bool {
-    headers
-        .get(header::ACCEPT)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|a| a.contains("application/json"))
+    crate::accept::prefers(
+        headers,
+        "application/json",
+        &["application/yaml", "application/x-yaml", "text/yaml"],
+    )
 }
 
 /// The JSON-LD media type.
@@ -50,35 +52,7 @@ const MEDIA_TYPE_JSONLD: &str = "application/ld+json";
 /// `q > 0` whose `q` is above that of `application/json` (or equal, and listed first).
 /// Wildcard ranges count for neither, so they keep the plain JSON default.
 fn prefers_jsonld(headers: &HeaderMap) -> bool {
-    let mut jsonld: Option<(f32, usize)> = None;
-    let mut json: Option<(f32, usize)> = None;
-    let mut position = 0;
-    for value in headers.get_all(header::ACCEPT) {
-        let Ok(value) = value.to_str() else { continue };
-        for item in value.split(',') {
-            position += 1;
-            let mut params = item.split(';');
-            let range = params.next().unwrap_or("").trim().to_ascii_lowercase();
-            let q = params
-                .filter_map(|p| p.trim().strip_prefix("q="))
-                .find_map(|q| q.trim().parse::<f32>().ok())
-                .unwrap_or(1.0);
-            let best = match range.as_str() {
-                MEDIA_TYPE_JSONLD => &mut jsonld,
-                "application/json" => &mut json,
-                _ => continue,
-            };
-            if best.is_none_or(|(b, _)| q > b) {
-                *best = Some((q, position));
-            }
-        }
-    }
-    match (jsonld, json) {
-        (Some((lq, _)), _) if lq <= 0.0 => false,
-        (Some(_), None) => true,
-        (Some((lq, lp)), Some((jq, jp))) => lq > jq || (lq == jq && lp < jp),
-        (None, _) => false,
-    }
+    crate::accept::prefers(headers, MEDIA_TYPE_JSONLD, &["application/json"])
 }
 
 /// A JSON-LD document response (`Content-Type: application/ld+json`).
@@ -143,14 +117,14 @@ pub async fn federation(State(state): State<Arc<AppState>>, headers: HeaderMap) 
         .federation
         .manifest_json(&public_host(&state, &headers));
     if wants_json(&headers) {
-        return Ok(axum::Json(m).into_response());
+        return Ok(vary_accept(axum::Json(m).into_response()));
     }
     let mut resp = manifest_yaml(&m).into_response();
     resp.headers_mut().insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("application/yaml; charset=utf-8"),
     );
-    Ok(resp)
+    Ok(vary_accept(resp))
 }
 
 /// `GET /akb/v1/bundles`.

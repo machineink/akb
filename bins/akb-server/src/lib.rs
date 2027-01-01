@@ -8,6 +8,7 @@
 //!   the `--bundle-digest` policy (AI-XF bundle manifests are sha512 by default).
 //! - [`federation`]: the index of held bundles and the push policy.
 //! - [`reports`]: `--attach-reports`, validation reports attached to pushed bundles.
+//! - [`accept`]: `Accept` negotiation with `q` values and range specificity.
 //! - [`api`]: `/akb/v1/` federation, bundles, resolve, concepts, search, schemas, token.
 //! - [`storage`]: filesystem, S3-compatible (R2) and in-memory backends.
 //! - [`gc`]: garbage collection of unreferenced blobs.
@@ -17,6 +18,7 @@
 //! Background tasks of [`serve`]: the federation index reload, the reaper of upload sessions
 //! idle for longer than `--upload-ttl`, and (with `--gc-interval`) periodic garbage collection.
 
+pub mod accept;
 pub mod api;
 pub mod auth;
 pub mod config;

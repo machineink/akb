@@ -393,38 +393,10 @@ async fn resolve_reference(state: &AppState, name: &str, reference: &str) -> Res
 }
 
 /// `true` when the request's `Accept` headers admit `media_type`: no `Accept` (or no media
-/// range in it), `*/*`, `<type>/*` or the exact type, with a non-zero `q`.
+/// range in it), or a non-zero quality from the most specific matching range
+/// ([`crate::accept::admits`]).
 pub fn accepts(headers: &HeaderMap, media_type: &str) -> bool {
-    let mut ranges = 0;
-    for value in headers.get_all(header::ACCEPT) {
-        let Ok(value) = value.to_str() else { continue };
-        for item in value.split(',') {
-            let mut params = item.split(';');
-            let range = params.next().unwrap_or("").trim().to_ascii_lowercase();
-            if range.is_empty() {
-                continue;
-            }
-            ranges += 1;
-            let q = params
-                .filter_map(|p| p.trim().strip_prefix("q="))
-                .find_map(|q| q.trim().parse::<f32>().ok())
-                .unwrap_or(1.0);
-            if q <= 0.0 {
-                continue;
-            }
-            let matches = range == "*/*"
-                || range == media_type
-                || range.strip_suffix("/*").is_some_and(|t| {
-                    media_type
-                        .split_once('/')
-                        .is_some_and(|(mt, _)| mt.eq_ignore_ascii_case(t))
-                });
-            if matches {
-                return true;
-            }
-        }
-    }
-    ranges == 0
+    crate::accept::admits(headers, media_type)
 }
 
 /// `GET`/`HEAD` a manifest. The stored bytes are served as they were pushed; this registry
