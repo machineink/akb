@@ -15,8 +15,8 @@ import { loadSettings, type Settings } from "./config.ts";
 import { prime, render, retrieve } from "./context.ts";
 import { type Exec, type Identity, openTransport, type Transport } from "./transport.ts";
 
-export { DEFAULTS, loadSettings, type Settings } from "./config.ts";
-export { discoverBundles, isKnowledgeBundle } from "./discover.ts";
+export { agentDirOf, DEFAULTS, loadSettings, type LoadOptions, type Settings } from "./config.ts";
+export { bundleNamespace, discoverBundles, isKnowledgeBundle } from "./discover.ts";
 export { prime, render, retrieve } from "./context.ts";
 export * from "./transport.ts";
 

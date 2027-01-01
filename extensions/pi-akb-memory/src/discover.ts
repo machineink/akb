@@ -2,7 +2,7 @@
 // in the working directory, its subdirectories and the repository root.
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 const SKIP = new Set(["node_modules", "target", "dist", "build", "vendor"]);
 
@@ -15,17 +15,23 @@ function read(path: string): string | undefined {
 }
 
 /**
- * Is `dir` a knowledge bundle? It has an AI-XF manifest, or a root `index.md` whose frontmatter
- * declares `okf_version`. akb memory bundles (manifest `x-akb-memory`) are not knowledge bundles:
- * the memory tools search them.
+ * Is `dir` a knowledge bundle? It has a non-empty AI-XF manifest, or a root `index.md` whose
+ * frontmatter declares `okf_version`. akb memory bundles (manifest key `x-akb-memory`, quoted or
+ * not) are not knowledge bundles: the memory tools search them. (Same rule as `akb prime`.)
  */
 export function isKnowledgeBundle(dir: string): boolean {
-  const manifest = read(join(dir, "manifest.ai-xf.yaml"));
-  if (manifest !== undefined) return !/^x-akb-memory\s*:/m.test(manifest);
-  const index = read(join(dir, "index.md"));
+  const manifest = read(join(dir, "manifest.ai-xf.yaml"))?.replace(/^\uFEFF/, "");
+  if (manifest !== undefined && manifest.trim() !== "") return !/^["']?x-akb-memory["']?\s*:/m.test(manifest);
+  const index = read(join(dir, "index.md"))?.replace(/^\uFEFF/, "");
   if (index === undefined || !index.startsWith("---")) return false;
   const end = index.indexOf("\n---", 3);
   return end > 0 && /^okf_version\s*:/m.test(index.slice(3, end));
+}
+
+/** A bundle's namespace: its manifest's `namespace`, else the directory name. */
+export function bundleNamespace(dir: string): string {
+  const m = read(join(dir, "manifest.ai-xf.yaml"))?.match(/^namespace\s*:\s*["']?([^"'\s#]+)/m);
+  return m ? m[1] : basename(dir);
 }
 
 /** The repository root above `dir` (a directory containing `.git`). */
@@ -58,14 +64,19 @@ function children(dir: string): string[] {
 }
 
 /**
- * Bundles at `cwd`, its direct subdirectories, the repository root and the root's direct
- * subdirectories (dot directories, node_modules, target, dist, build and vendor are skipped).
- * Paths under any of `exclude` are left out. Results are real paths, without duplicates.
+ * Bundles at `cwd`, its ancestors up to the repository root, and the direct subdirectories of
+ * each (dot directories, node_modules, target, dist, build and vendor are skipped). Paths under
+ * any of `exclude` are left out. Results are real paths, without duplicates.
  */
 export function discoverBundles(cwd: string, exclude: string[] = []): string[] {
   const roots = [resolve(cwd)];
   const root = repoRoot(cwd);
-  if (root && root !== roots[0]) roots.push(root);
+  if (root && root !== roots[0]) {
+    for (let d = dirname(roots[0]); d.startsWith(root); d = dirname(d)) {
+      roots.push(d);
+      if (d === root) break;
+    }
+  }
   const seen = new Set<string>();
   const out: string[] = [];
   const ex = exclude.map((e) => {
