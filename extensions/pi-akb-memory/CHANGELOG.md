@@ -11,6 +11,8 @@
 - `AKB_ACTOR` sets the actor (`PI_AKB_ACTOR` still wins); pi's agent directory
   (`PI_CODING_AGENT_DIR`) is honoured; relative user-level bundle paths resolve from the
   project.
+- Daemon protocol 2, matching akb's: `akb memory daemon start` replaces a daemon of another
+  akb build, so memory tools never run an older akb's code.
 - The socket transport reconnects after the daemon dies, times out after 30 s, and honours the
   tool's abort signal.
 - Errors: a missing or too old akb is named (and the automatic briefing warns once); non-JSON

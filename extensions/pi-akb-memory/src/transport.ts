@@ -264,7 +264,7 @@ export class SocketTransport implements Transport {
 }
 
 /** Wire protocol spoken by this client (akb `remote::PROTOCOL`). */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 export type TransportMode = "auto" | "socket" | "cli";
 

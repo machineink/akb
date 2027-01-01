@@ -1098,16 +1098,41 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             Ok(0)
         }
         MemoryCmd::Daemon { cmd } => {
-            use akb_mcp::remote::{RemoteClient, read_token, runtime_dir};
+            use akb_mcp::remote::{
+                ConnectError, RemoteClient, is_other_build, read_token, replace_daemon,
+                runtime_dir, spawn_daemon,
+            };
             let dir = runtime_dir();
+            let hello = |dir: &std::path::Path| {
+                let token = read_token(dir).unwrap_or_default();
+                RemoteClient::connect_raw(
+                    dir,
+                    json!({"protocol": akb_mcp::remote::PROTOCOL, "akb_version": env!("CARGO_PKG_VERSION"), "token": token, "config": {}}),
+                )
+            };
             if matches!(cmd, DaemonCmd::Start) {
                 let exe = std::env::current_exe().map_err(|e| OkfError::io(e.to_string()))?;
-                akb_mcp::remote::spawn_daemon(&exe, &dir, std::time::Duration::from_secs(5))
-                    .map_err(|e| OkfError::io(format!("start daemon: {e}")))?;
+                let wait = std::time::Duration::from_secs(5);
+                let start = || {
+                    spawn_daemon(&exe, &dir, wait)
+                        .map_err(|e| OkfError::io(format!("start daemon: {e}")))
+                };
+                start()?;
+                // A daemon of another akb build (or an older protocol) would run that build's
+                // memory tools; clients such as pi-akb-memory rely on `start` to replace it.
+                let stale = match hello(&dir) {
+                    Ok(c) => is_other_build(&c.info),
+                    Err(ConnectError::Incompatible { protocol, .. }) => {
+                        protocol < akb_mcp::remote::PROTOCOL
+                    }
+                    Err(_) => false,
+                };
+                if stale {
+                    replace_daemon(&dir, wait);
+                    start()?;
+                }
             }
-            let token = read_token(&dir).unwrap_or_default();
-            let hello = json!({"protocol": akb_mcp::remote::PROTOCOL, "akb_version": env!("CARGO_PKG_VERSION"), "token": token, "config": {}});
-            let c = match RemoteClient::connect_raw(&dir, hello) {
+            let c = match hello(&dir) {
                 Ok(c) => c,
                 Err(e) => {
                     return out(
@@ -1230,6 +1255,14 @@ fn daemon_check() -> akb_memory::doctor::Check {
     let token = read_token(&dir).unwrap_or_default();
     let hello = serde_json::json!({"protocol": PROTOCOL, "akb_version": env!("CARGO_PKG_VERSION"), "token": token, "config": {}});
     let (status, message) = match RemoteClient::connect_raw(&dir, hello) {
+        Ok(c) if akb_mcp::remote::is_other_build(&c.info) => (
+            Status::Warn,
+            format!(
+                "running daemon is akb {}; this is akb {}. `akb mcp` and `akb memory daemon start` replace it",
+                c.info["akb_version"].as_str().unwrap_or("?"),
+                env!("CARGO_PKG_VERSION")
+            ),
+        ),
         Ok(c) => (
             Status::Ok,
             format!(
@@ -1270,7 +1303,8 @@ fn connect_daemon(
     mode: &str,
 ) -> Result<Option<akb_mcp::remote::RemoteClient>, OkfError> {
     use akb_mcp::remote::{
-        ConnectError, PROTOCOL, RemoteClient, is_running, read_token, runtime_dir, spawn_daemon,
+        ConnectError, PROTOCOL, RemoteClient, is_other_build, replace_daemon, runtime_dir,
+        spawn_daemon,
     };
     match mode {
         "off" => return Ok(None),
@@ -1287,21 +1321,23 @@ fn connect_daemon(
     let mut last = String::new();
     for attempt in 0..3 {
         match RemoteClient::connect(&dir, cfg) {
+            // A daemon of another akb build would run that build's memory tools: replace it.
+            Ok(c) if is_other_build(&c.info) => {
+                let version = c.info["akb_version"].as_str().unwrap_or("?").to_string();
+                drop(c);
+                if attempt > 0 {
+                    last = format!("a daemon of akb {version} is still running");
+                    break;
+                }
+                replace_daemon(&dir, wait);
+                last = format!("daemon of akb {version} replaced");
+            }
             Ok(c) => return Ok(Some(c)),
             Err(ConnectError::Incompatible { protocol, .. })
                 if protocol < PROTOCOL && attempt == 0 =>
             {
                 // Older daemon: ask it to drain and exit, then start ours.
-                if let Some(token) = read_token(&dir) {
-                    let _ = RemoteClient::connect_raw(
-                        &dir,
-                        serde_json::json!({"shutdown": true, "token": token}),
-                    );
-                }
-                let start = std::time::Instant::now();
-                while is_running(&dir) && start.elapsed() < wait {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
+                replace_daemon(&dir, wait);
                 last = format!("daemon protocol {protocol} replaced");
             }
             Err(ConnectError::Incompatible {

@@ -199,7 +199,8 @@ daemon does, and becomes the preferred path for MCP traffic.
 
   The daemon answers with its protocol and akb version. On a protocol mismatch the client either
   asks an idle daemon to drain and exit and respawns it (client newer) or uses direct mode
-  (client older).
+  (client older). A daemon of the same protocol but another akb version is replaced too, since
+  the memory tools run the daemon's code.
 - **Authentication.** Only the socket owner's uid may connect (`SO_PEERCRED` / `getpeereid`;
   pipe ACL on Windows). The daemon applies the same policy as today's MCP server: no `human:`
   actors unless the user started it with `--allow-human-actor`, no MCP writes to `global`.
@@ -445,8 +446,10 @@ Changes made while implementing this ADR:
   ref routes to, both layers of a promotion, taken in a stable order), so a bundle whose lock
   is held elsewhere does not delay writes to other layers. Each write still takes its bundle
   lock.
-- **Upgrades.** A client whose protocol is newer asks the daemon to drain (`{shutdown, token}`
-  in `hello`) and then starts its own. An older client falls back to direct mode. A draining
+- **Upgrades.** A client whose protocol is newer, or whose akb version differs from the
+  daemon's, asks the daemon to drain (`{shutdown, token}` in `hello`) and then starts its own;
+  `akb memory daemon start` does the same. An older-protocol client falls back to direct mode.
+  The protocol is bumped whenever the memory tools change behavior. A draining
   daemon refuses new connections, so clients use direct mode until it exits.
 - **Windows client.** The client reads responses on the calling thread, because synchronous
   pipe handles serialise reads and writes. Notifications are therefore delivered during calls

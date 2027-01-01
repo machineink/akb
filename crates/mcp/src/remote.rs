@@ -19,8 +19,28 @@ use serde_json::{Value, json};
 
 use crate::tools::Config;
 
-/// Wire protocol version.
-pub const PROTOCOL: u64 = 1;
+/// Wire protocol version. Bump it whenever the daemon's memory tools change behavior, so that
+/// an upgraded client does not keep using a daemon that runs the old code. 2: the path guards,
+/// strict arguments and `Config.now`.
+pub const PROTOCOL: u64 = 2;
+
+/// Whether a daemon's hello reply comes from another akb build than this one. Its `memory_*`
+/// tools run that build's code, so `akb mcp` and `akb memory daemon start` replace it.
+pub fn is_other_build(info: &Value) -> bool {
+    info["akb_version"].as_str() != Some(env!("CARGO_PKG_VERSION"))
+}
+
+/// Ask the daemon in `dir` to drain and exit (it stops accepting connections at once), and wait
+/// up to `wait` for its last connection to close.
+pub fn replace_daemon(dir: &Path, wait: Duration) {
+    if let Some(token) = read_token(dir) {
+        let _ = RemoteClient::connect_raw(dir, json!({"shutdown": true, "token": token}));
+    }
+    let start = std::time::Instant::now();
+    while is_running(dir) && start.elapsed() < wait {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
 
 /// JSON-RPC error code: protocol versions differ (`data.protocol` is the daemon's).
 pub const ERR_PROTOCOL: i64 = -32001;

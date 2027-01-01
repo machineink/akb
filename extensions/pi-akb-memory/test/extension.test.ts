@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 
 import { fakePi } from "./helpers.ts";
 import { briefingRefs, createExtension, DEFAULTS, type Exec, openTransport, render, retrieve, type Settings } from "../src/index.ts";
+import { PROTOCOL } from "../src/transport.ts";
 
 const BIN = resolve(process.env.PI_AKB_TEST_BIN ?? join(import.meta.dirname, "../../../target/debug/akb"));
 const KNOWLEDGE = resolve(join(import.meta.dirname, "../../../knowledge"));
@@ -152,6 +153,8 @@ describe("transports", () => {
     const id = { agent: "pi", actor: "pi/agent", session: "k1", memoryConfig: process.env.AKB_MEMORY_CONFIG };
     const s = await openTransport(exec, BIN, id, "socket");
     assert.equal(s.kind, "socket");
+    // The extension speaks the akb daemon's protocol, so an upgraded akb is not refused.
+    assert.equal((s as any).info.protocol, PROTOCOL);
     const st = await (s as any).status();
     assert.ok(st.connections >= 1);
     s.close();

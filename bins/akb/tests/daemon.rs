@@ -530,3 +530,110 @@ fn mcp_spawns_daemon_and_falls_back() {
         .unwrap();
     assert!(!out.status.success());
 }
+
+/// A daemon of another akb build that answers `hello` and exits when asked to drain. Returns
+/// a flag set when it received the shutdown request.
+#[cfg(unix)]
+fn fake_old_daemon(dir: &Path) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::fs::DirBuilderExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .unwrap();
+    std::fs::write(dir.join("token"), "old-token\n").unwrap();
+    let sock = dir.join("memory.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    let asked = std::sync::Arc::new(AtomicBool::new(false));
+    let flag = std::sync::Arc::clone(&asked);
+    std::thread::spawn(move || {
+        for s in listener.incoming() {
+            let Ok(mut s) = s else { continue };
+            let mut line = String::new();
+            let _ = BufReader::new(s.try_clone().unwrap()).read_line(&mut line);
+            let v: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+            let p = &v["params"];
+            if p["shutdown"] == true && p["token"] == "old-token" {
+                flag.store(true, Ordering::SeqCst);
+                let _ = writeln!(
+                    s,
+                    "{}",
+                    json!({"jsonrpc": "2.0", "id": v["id"], "result": {"draining": true}})
+                );
+                let _ = std::fs::remove_file(&sock);
+                return;
+            }
+            let _ = writeln!(
+                s,
+                "{}",
+                json!({"jsonrpc": "2.0", "id": v["id"], "result": {"protocol": PROTOCOL, "akb_version": "0.0.0-old", "pid": 1}})
+            );
+        }
+    });
+    asked
+}
+
+/// An upgraded client replaces a daemon of another akb build, even one that speaks the same
+/// protocol: its memory tools would run the old code.
+#[cfg(unix)]
+#[test]
+fn clients_replace_a_daemon_of_another_build() {
+    use std::sync::atomic::Ordering;
+    let d = tempfile::tempdir().unwrap();
+    let stop = |run: &Path| {
+        let _ = akb()
+            .args(["memory", "daemon", "stop"])
+            .env("AKB_DAEMON_DIR", run)
+            .output();
+        wait_for("daemon stop", 10, || !is_running(run));
+    };
+
+    // `akb memory daemon start` (what pi-akb-memory runs first).
+    let run = d.path().join("run1");
+    let asked = fake_old_daemon(&run);
+    let out = akb()
+        .args(["memory", "daemon", "start"])
+        .env("AKB_DAEMON_DIR", &run)
+        .output()
+        .unwrap();
+    let st: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(asked.load(Ordering::SeqCst), "{st}");
+    assert_eq!(
+        (&st["running"], st["akb_version"].as_str()),
+        (&json!(true), Some(env!("CARGO_PKG_VERSION"))),
+        "{st}"
+    );
+    stop(&run);
+
+    // `akb mcp` with AKB_DAEMON=required.
+    let run = d.path().join("run2");
+    let asked = fake_old_daemon(&run);
+    let (mut child, mut stdin, mut lines) = mcp_session(
+        &[
+            ("AKB_DAEMON", "required".into()),
+            ("AKB_DAEMON_DIR", run.display().to_string()),
+        ],
+        d.path(),
+    );
+    let r = mcp_call(
+        &mut stdin,
+        &mut lines,
+        1,
+        "memory_recall",
+        json!({"query": "anything"}),
+    );
+    assert!(r["isError"] != true, "{r}");
+    assert!(asked.load(Ordering::SeqCst));
+    let c = RemoteClient::connect_raw(
+        &run,
+        json!({"protocol": PROTOCOL, "token": read_token(&run).unwrap()}),
+    )
+    .unwrap();
+    assert_eq!(c.info["akb_version"], env!("CARGO_PKG_VERSION"));
+    drop(c);
+    drop(stdin);
+    let _ = child.wait();
+    stop(&run);
+}
