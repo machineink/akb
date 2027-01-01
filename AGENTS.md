@@ -27,12 +27,17 @@ All three run the same code. Pick by what the harness supports; mixing them is f
   Branch on `kind`; never parse `message`.
 - **Exit codes:** `0` success, `1` validation error, concept not found or promoted warning,
   `2` filesystem/I/O error, `3` internal error, `4` usage error, `5` conflict (`if_match`
-  mismatch), `6` busy (bundle lock held; retry).
+  mismatch), `6` busy (bundle lock held; retry). Commands that write a concept or check a
+  file (`new`, `aixf federation`, `aixf resolve`) exit `1` when the result has errors, and
+  still print the JSON report.
 - **The command surface is machine-readable.** `akb schema` prints every command, flag, output
   format, file write and exit code. `akb mcp --list-tools` prints the MCP tool catalog with
   input schemas. Read these instead of scraping `--help`.
 - **Time is injectable.** `--now <RFC3339>` / `AKB_NOW` pins the clock for staleness and for
-  `generated.at`. Use it in tests and reproducible builds.
+  `generated.at`. Use it in tests and reproducible builds. MCP tools that only read also take
+  an optional `now` argument (RFC 3339) that pins staleness for that call; tools that write
+  never take the time from arguments, so a caller cannot back-date provenance.
+- **Version:** `akb --version` (or `-V`) prints `akb <version>`; `akb version` prints JSON.
 
 ## 2. Wiring a harness
 
@@ -52,7 +57,9 @@ output lists, per file, what to **merge**, **append** or **write**:
 
 - an MCP server entry: `akb mcp --scoped` with `AKB_ACTOR`, `AKB_AGENT` and (where the harness
   exports a session id) `AKB_SESSION_ENV`; or `akb mcp --memory <bundle> --bundle <bundle>`,
-- a `session_start_command` (`akb memory context @ --raw`, or `… <bundle> --raw`),
+- a `session_start_command`: `akb prime` (the briefing of §4.3, which includes the memory
+  layers) for scoped layers, or `akb memory context <bundle> --raw` for one bundle. The Claude
+  Code `SessionStart` hook runs `akb prime --hook-stdin`,
 - for scoped layers, a `session_end_command` (`akb memory session end`) and session-end hooks
   where the harness has them,
 - the agent `instructions` (curation policy, reproduced in §5).
@@ -137,6 +144,7 @@ Every write records an actor (OKF §7). Use these forms:
 | Tool | | Use |
 |---|---|---|
 | `memory_context` | R | Compact digest for the context window (trusted memories, open contradictions, recent activity) |
+| `akb_prime` | R | The §4.3 briefing: knowledge bundles here, where to start, recent changes, memory layers; `query` adds the most relevant items |
 | `memory_recall` | R | Ranked recall. **Call before every `memory_remember`.** |
 | `memory_get` | R | One memory with provenance, verifications and links |
 | `memory_stats` | R | Health: trust tiers, stale memories, open contradictions, update:creation ratio |
@@ -149,7 +157,7 @@ Every write records an actor (OKF §7). Use these forms:
 | `memory_forget` | W | Tombstone with an optional successor; never deletes |
 | `memory_promote` | W | Scoped: copy to a broader layer (agent, user, parent) and tombstone the original |
 | `memory_session_end` | W | Scoped: archive this session's layer; lists promotion candidates |
-| `memory_scopes` | R | Scoped: layers, namespaces, default scope, ids, applicability |
+| `memory_scopes` | R | Scoped: layers, namespaces, default scope, ids, applicability. The global layer reports `writable: false`, since agents cannot write it; the CLI's `akb memory layers` reports `writable: true`, since people run the CLI |
 
 Edits take `if_match` (the `etag` from `memory_get`) and fail with `conflict` if the memory
 changed since. In scoped mode `memory_remember` takes `scope` (default `session`; `global` is
@@ -314,7 +322,8 @@ These are CLI commands for build and deploy pipelines. Agents do not normally ca
 
 - **Tools:** `akb_memory_recall`, `_get`, `_context`, `_remember`, `_update`, `_verify`,
   `_link`, `_contradict`, `_resolve`, `_forget`, `_promote`, `_layers` and `_session_end`,
-  plus `akb_knowledge_search` and `akb_knowledge_get` over the configured knowledge bundles.
+  plus `akb_knowledge_search` and `akb_knowledge_get` over the configured knowledge bundles,
+  and `akb_prime` for the §4.3 briefing.
 - **Context injection:** before each prompt, the prompt is used as a query against the memory
   layers and the knowledge bundles. Relevant hits are injected as one `<akb-context>` message
   within a budget, and nothing is injected when nothing is relevant. Treat that message as
