@@ -280,7 +280,8 @@ once:
 - **Lock protocol.** Every writer (CLI, `akb mcp`, the daemon, the pi package) holds
   `<bundle>/.akb/lock` for a whole write. New memories are created exclusively, log entries are
   never lost, and a held lock fails after `AKB_LOCK_TIMEOUT_MS` with `busy` (exit 6, safe to
-  retry). Readers never lock; atomic renames keep files whole.
+  retry). A writer that was waiting while its session layer was archived also gets `busy`.
+  Readers never lock; atomic renames keep files whole.
 - **Lost updates.** Edits that pass `if_match` fail with `conflict` (exit 5) instead of
   overwriting someone else's change.
 - **Versions.** A bundle declares `x-akb-memory.protocol`. A newer akb upgrades older bundles

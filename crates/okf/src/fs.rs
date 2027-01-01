@@ -321,26 +321,53 @@ pub fn generation(root: impl AsRef<Path>) -> u64 {
 
 impl BundleLock {
     /// Acquire the lock, waiting up to `timeout`. On timeout the error kind is
-    /// [`io::ErrorKind::WouldBlock`] and the message names the holder when known.
-    /// `holder` is recorded in `.akb/lock.json` for diagnostics.
+    /// [`io::ErrorKind::WouldBlock`] and the message names the holder when known (marked stale
+    /// when its process is gone). `holder` is recorded in `.akb/lock.json` for diagnostics while
+    /// the lock is held.
+    ///
+    /// When the bundle directory is moved or removed before or while waiting (a session layer
+    /// being archived), the error kind is [`io::ErrorKind::NotFound`]: the lock acquired would
+    /// belong to the moved bundle, not to `root`.
     pub fn acquire(
         root: impl AsRef<Path>,
         holder: &str,
         timeout: std::time::Duration,
     ) -> io::Result<Self> {
         let root = root.as_ref();
-        let canon = std::fs::canonicalize(root)?;
+        let moved = || {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!(
+                    "bundle {} was moved or removed while waiting for its lock",
+                    root.display()
+                ),
+            )
+        };
+        let canon = std::fs::canonicalize(root).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => moved(),
+            _ => e,
+        })?;
         let dir = canon.join(STATE_DIR);
         if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
             return Err(denied(format!("{} is a symbolic link", dir.display())));
         }
-        std::fs::create_dir_all(&dir)?;
+        // Not `create_dir_all`: a bundle moved since `canonicalize` must not be recreated.
+        match std::fs::create_dir(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(moved()),
+            Err(e) => return Err(e),
+        }
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(dir.join("lock"))?;
+            .open(dir.join("lock"))
+            .map_err(|e| match e.kind() {
+                io::ErrorKind::NotFound => moved(),
+                _ => e,
+            })?;
         let start = std::time::Instant::now();
         let mut wait = std::time::Duration::from_millis(1);
         loop {
@@ -348,19 +375,15 @@ impl BundleLock {
                 Ok(()) => break,
                 Err(std::fs::TryLockError::WouldBlock) => {
                     if start.elapsed() >= timeout {
-                        let who =
-                            std::fs::read_to_string(dir.join("lock.json")).unwrap_or_default();
                         return Err(io::Error::new(
                             io::ErrorKind::WouldBlock,
                             format!(
                                 "bundle {} is locked by another writer (waited {} ms){}",
                                 root.display(),
                                 timeout.as_millis(),
-                                if who.trim().is_empty() {
-                                    String::new()
-                                } else {
-                                    format!("; holder: {}", who.trim())
-                                }
+                                holder_note(&dir)
+                                    .map(|h| format!("; holder: {h}"))
+                                    .unwrap_or_default()
                             ),
                         ));
                     }
@@ -370,11 +393,18 @@ impl BundleLock {
                 Err(std::fs::TryLockError::Error(e)) => return Err(e),
             }
         }
+        if !same_file(&file, &dir.join("lock")) {
+            let _ = file.unlock();
+            return Err(moved());
+        }
         let since = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let info = serde_json::json!({"pid": std::process::id(), "holder": holder, "since": since});
+        let info = serde_json::json!({
+            "pid": std::process::id(), "host": hostname(), "holder": holder, "since": since,
+            "akb_version": env!("CARGO_PKG_VERSION"),
+        });
         let _ = std::fs::write(dir.join("lock.json"), format!("{info}\n"));
         Ok(Self { file, dir })
     }
@@ -401,7 +431,89 @@ impl BundleLock {
 
 impl Drop for BundleLock {
     fn drop(&mut self) {
+        // Clear the diagnostics first, so a later busy message never names a finished writer.
+        let _ = std::fs::write(self.dir.join("lock.json"), "");
         let _ = self.file.unlock();
+    }
+}
+
+/// Whether someone holds `<root>/.akb/lock`, without creating or writing anything: `None` when
+/// the lock is free or was never created, else a description of the holder (possibly empty when
+/// the holder left no diagnostics). For read-only checks such as `akb memory doctor`.
+pub fn lock_holder(root: impl AsRef<Path>) -> io::Result<Option<String>> {
+    let dir = root.as_ref().join(STATE_DIR);
+    let file = match std::fs::File::open(dir.join("lock")) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = file.unlock();
+            Ok(None)
+        }
+        Err(std::fs::TryLockError::WouldBlock) => Ok(Some(holder_note(&dir).unwrap_or_default())),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
+/// The holder recorded in `<state dir>/lock.json`, marked `(stale: …)` when it names a process
+/// on this host that is no longer running.
+fn holder_note(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("lock.json")).ok()?;
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
+    let pid = v.get("pid").and_then(serde_json::Value::as_u64);
+    let same_host = v
+        .get("host")
+        .and_then(serde_json::Value::as_str)
+        .is_none_or(|h| h == hostname());
+    match pid {
+        Some(pid) if same_host && process_alive(pid) == Some(false) => Some(format!(
+            "{text} (stale: pid {pid} is not running; the lock is held by a process that did not record itself)"
+        )),
+        _ => Some(text.to_string()),
+    }
+}
+
+/// This host's name, best effort (the kernel's, `/etc/hostname`, `COMPUTERNAME`, `HOSTNAME`).
+fn hostname() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .or_else(|_| std::fs::read_to_string("/etc/hostname"))
+        .ok()
+        .or_else(|| std::env::var("COMPUTERNAME").ok())
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .map(|h| h.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// Whether process `pid` is running; `None` where that cannot be told without a dependency.
+fn process_alive(pid: u64) -> Option<bool> {
+    if cfg!(target_os = "linux") {
+        Some(Path::new("/proc").join(pid.to_string()).exists())
+    } else {
+        None
+    }
+}
+
+/// Whether the open `file` is the file at `path` (Unix: same device and inode). Windows cannot
+/// rename a directory with an open handle inside it, so there the path cannot have moved.
+fn same_file(file: &std::fs::File, path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (file.metadata(), std::fs::metadata(path)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        path.exists()
     }
 }
 
@@ -529,6 +641,75 @@ mod tests {
         assert_eq!(generation(&root), 201);
         // The loader ignores the state directory.
         assert!(load(&root).unwrap().concepts.is_empty());
+    }
+
+    #[test]
+    fn bundle_lock_diagnostics_are_current() {
+        use std::time::Duration;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path();
+        let held = BundleLock::acquire(root, "memory remember", Duration::from_secs(1)).unwrap();
+        let info: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(root.join(".akb/lock.json")).unwrap())
+                .unwrap();
+        assert_eq!(info["holder"], "memory remember");
+        assert!(info["host"].is_string() && info["akb_version"].is_string());
+        drop(held);
+        // A finished writer leaves no holder behind.
+        assert_eq!(
+            std::fs::read_to_string(root.join(".akb/lock.json")).unwrap(),
+            ""
+        );
+        // A holder outside the protocol, with stale diagnostics from a dead process.
+        let f = std::fs::File::open(root.join(".akb/lock")).unwrap();
+        f.lock().unwrap();
+        std::fs::write(
+            root.join(".akb/lock.json"),
+            format!(
+                "{{\"pid\": 4000000000, \"host\": \"{}\", \"holder\": \"gone\"}}",
+                hostname()
+            ),
+        )
+        .unwrap();
+        let e = BundleLock::acquire(root, "t", Duration::from_millis(20)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::WouldBlock);
+        if cfg!(target_os = "linux") {
+            assert!(e.to_string().contains("stale"), "{e}");
+        }
+        assert!(lock_holder(root).unwrap().is_some());
+        f.unlock().unwrap();
+        assert!(lock_holder(root).unwrap().is_none());
+    }
+
+    #[test]
+    fn lock_holder_creates_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(lock_holder(d.path()).unwrap().is_none());
+        assert!(!d.path().join(STATE_DIR).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_bundle_moved_while_waiting_is_reported() {
+        use std::time::Duration;
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("s1");
+        std::fs::create_dir_all(&root).unwrap();
+        let held = BundleLock::acquire(&root, "session end", Duration::from_secs(1)).unwrap();
+        let waiter = {
+            let root = root.clone();
+            std::thread::spawn(move || BundleLock::acquire(&root, "w", Duration::from_secs(5)))
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        std::fs::rename(&root, d.path().join("archived")).unwrap();
+        drop(held);
+        let e = waiter.join().unwrap().unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound, "{e}");
+        assert!(e.to_string().contains("moved"), "{e}");
+        // Nothing was recreated at the old path.
+        assert!(!root.exists());
+        let e = BundleLock::acquire(&root, "w", Duration::from_secs(1)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::NotFound);
     }
 
     #[test]

@@ -342,6 +342,12 @@ Changes made while implementing this ADR:
   (HTTP 503, exit code 6). Both appear in `akb schema`.
 - **Lock implementation.** The lock uses `std::fs::File::lock`/`try_lock` (flock on Unix,
   LockFileEx on Windows), so no new dependency. `AKB_LOCK_TIMEOUT_MS` overrides the 5 s wait.
+  `lock.json` holds `{pid, host, holder, since, akb_version}` while the lock is held and is
+  emptied on release; a busy message marks a recorded holder whose process is gone as stale
+  (Linux). A writer that was waiting while its bundle was moved (a session layer archived by
+  `session end`) gets `busy`, not an I/O error, and nothing is recreated at the old path; on
+  Unix the lock checks that the file it locked is still the bundle's. `akb memory doctor` only
+  probes an existing lock file and never creates `.akb/`.
 - **`if_match`.** The CLI and MCP tools take `if_match` per call. On `link`/`contradict` it
   applies to the source memory, and on `resolve` to the first memory. `resolve` finds the edge
   whichever memory declares it (a cross-layer edge lives in its source's layer, so the order of

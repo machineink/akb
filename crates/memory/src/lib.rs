@@ -73,10 +73,14 @@ fn lock(
     timeout: Option<std::time::Duration>,
 ) -> Result<okffs::BundleLock, OkfError> {
     okffs::BundleLock::acquire(root, holder, timeout.unwrap_or_else(lock_timeout)).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::WouldBlock {
-            OkfError::busy(e.to_string()).with_hint("another writer holds the bundle lock; retry")
-        } else {
-            io(e)
+        match e.kind() {
+            std::io::ErrorKind::WouldBlock => OkfError::busy(e.to_string())
+                .with_hint("another writer holds the bundle lock; retry"),
+            // The bundle moved while this writer waited: a session layer being archived.
+            std::io::ErrorKind::NotFound => OkfError::busy(e.to_string()).with_hint(
+                "the memory layer was archived or moved (session ended?); retry, and the write goes to a fresh layer",
+            ),
+            _ => io(e),
         }
     })
 }
@@ -392,10 +396,18 @@ impl MemoryStore {
         now: Instant,
     ) -> Result<Self, OkfError> {
         let root = root.into();
+        let actor = actor.into();
         if !root.join("index.md").exists() {
             Self::init(&root, namespace, now)?;
         }
-        Self::open(root, actor)
+        match Self::open(&root, actor.clone()) {
+            // Moved away after the check (a session layer being archived): start a fresh one.
+            Err(_) if !root.is_dir() => {
+                Self::init(&root, namespace, now)?;
+                Self::open(root, actor)
+            }
+            r => r,
+        }
     }
 
     /// Create a memory bundle. Existing files are left untouched.

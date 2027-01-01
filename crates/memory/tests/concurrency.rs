@@ -259,3 +259,90 @@ fn legacy_bundle_is_upgraded_on_first_write() {
     let gi = std::fs::read_to_string(root.join(".gitignore")).unwrap();
     assert!(gi.contains("*.md.tmp") && gi.contains(".akb/") && gi.contains("*.okf-tmp"));
 }
+
+#[test]
+fn writers_racing_session_end_get_busy_not_io_errors() {
+    use akb_memory::federation::{LayerConfig, MemoryConfig, MemoryFederation, Scope};
+    for round in 0..3 {
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = MemoryConfig {
+            agent: Some("pi".into()),
+            session: Some("s1".into()),
+            layers: vec![LayerConfig {
+                scope: Scope::Session,
+                path: dir.path().join("sessions/{session}").display().to_string(),
+                namespace: None,
+                writable: None,
+            }],
+            ..Default::default()
+        };
+        let f = MemoryFederation::open(cfg, "pi/agent", dir.path()).unwrap();
+        f.remember(
+            &Remember {
+                title: "Seed".into(),
+                content: "x".into(),
+                ..Default::default()
+            },
+            None,
+            t(),
+        )
+        .unwrap();
+        let gate = Arc::new(Barrier::new(13));
+        let mut hs: Vec<_> = (0..12)
+            .map(|i| {
+                let (f, gate) = (f.clone(), gate.clone());
+                std::thread::spawn(move || {
+                    gate.wait();
+                    f.remember(
+                        &Remember {
+                            title: format!("Note {round} {i}"),
+                            content: "x".into(),
+                            ..Default::default()
+                        },
+                        None,
+                        t(),
+                    )
+                    .map(|_| ())
+                })
+            })
+            .collect();
+        let (f2, g2) = (f.clone(), gate.clone());
+        hs.push(std::thread::spawn(move || {
+            g2.wait();
+            f2.end_session(t()).map(|_| ())
+        }));
+        for h in hs {
+            if let Err(e) = h.join().unwrap() {
+                assert_eq!(e.kind, Kind::Busy, "round {round}: {e:?}");
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_writer_waiting_on_an_archived_layer_gets_busy() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("s1");
+    let s = MemoryStore::open_or_init(&root, "a/1", Some("session-s1"), t()).unwrap();
+    let lock =
+        akb_okf::fs::BundleLock::acquire(&root, "session end", std::time::Duration::from_secs(5))
+            .unwrap();
+    let w = std::thread::spawn(move || {
+        s.remember(
+            &Remember {
+                title: "Late".into(),
+                content: "x".into(),
+                ..Default::default()
+            },
+            t(),
+        )
+    });
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    std::fs::rename(&root, dir.path().join("archived")).unwrap();
+    drop(lock);
+    let e = w.join().unwrap().unwrap_err();
+    assert_eq!(e.kind, Kind::Busy, "{e:?}");
+    assert!(!root.exists());
+    assert!(!dir.path().join("archived/memories/late.md").exists());
+}
