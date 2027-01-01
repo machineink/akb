@@ -415,7 +415,13 @@ Changes made while implementing this ADR:
 - **Notifications in MCP.** The daemon's `memory/changed` becomes MCP
   `notifications/resources/updated` with URI `akb-memory://<namespace>`. It is sent to clients
   that subscribed to that URI or to `akb-memory://`. MCP logging was not used because the SDK
-  marks it deprecated (SEP-2577).
+  marks it deprecated (SEP-2577). `resources/list` lists one such URI per existing layer (the
+  single memory bundle without scopes), and `resources/read` returns the layer's
+  `memory_context` digest as Markdown, or every layer's for `akb-memory://`. A server whose
+  tool filter leaves no `memory_*` tool lists no resources.
+- **JSON-RPC details.** A stdin line that is not JSON gets a `-32700` parse error with
+  `id: null` (the SDK itself drops such lines). `tools/call` for a tool that `tools/list` does
+  not show is `-32602` (invalid params). `prompts/list` answers with an empty list.
 - **Write queue.** The daemon keeps one in-process queue per bundle, as §7 specifies. A write
   waits only for writes to the bundles it touches (the layer a `remember` targets, the layer a
   ref routes to, both layers of a promotion, taken in a stable order), so a bundle whose lock

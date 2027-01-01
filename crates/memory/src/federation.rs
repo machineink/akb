@@ -892,6 +892,25 @@ impl MemoryFederation {
         Ok(s.trim_end().to_string() + "\n")
     }
 
+    /// The digest of one existing layer, by namespace, as [`Self::context`] renders that layer
+    /// (same filters); `None` when no such layer exists.
+    pub fn layer_context(
+        &self,
+        namespace: &str,
+        budget: usize,
+        now: Instant,
+    ) -> Result<Option<String>, OkfError> {
+        let layers = self.read_layers(None, false);
+        let Some(l) = layers.iter().find(|l| l.namespace == namespace) else {
+            return Ok(None);
+        };
+        let hidden = self.hidden(&layers);
+        self.store(l)?
+            .with_view(self.view(l, &hidden, None))
+            .context(None, budget, now)
+            .map(Some)
+    }
+
     /// Resolve a ref to its layer and local id. `namespace/id` names the layer; an unqualified
     /// ref is searched most specific first and must match exactly one layer.
     pub fn route(&self, r: &str) -> Result<(Layer, String), OkfError> {

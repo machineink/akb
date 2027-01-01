@@ -298,7 +298,9 @@ once:
   (`akb memory serve`) that it starts on demand; a server that offers no `memory_*` tool
   never connects to or starts it. The daemon caches layers, notifies other
   sessions of changes (`notifications/resources/updated`, URI `akb-memory://<namespace>`) and
-  archives sessions after their last connection closes. If it is unavailable, calls run in
+  archives sessions after their last connection closes. `resources/list` lists one
+  `akb-memory://<namespace>` per existing layer and `resources/read` returns that layer's
+  `memory_context` digest (`akb-memory://` reads all layers). If it is unavailable, calls run in
   process with identical results. `akb memory daemon status|start|stop` manage it.
 - **Limits.** Advisory locks are unreliable on network filesystems, so keep writable layers on
   a local disk (`akb memory doctor` warns). Syncing writable layers between machines is not

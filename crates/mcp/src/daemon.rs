@@ -417,7 +417,13 @@ async fn handle(
         st.touch();
         let msg: Value = match serde_json::from_str(&line) {
             Ok(v) => v,
-            Err(_) => continue,
+            Err(_) => {
+                let _ = tx.send(reply(
+                    &Value::Null,
+                    Err((-32700, "parse error".into(), Value::Null)),
+                ));
+                continue;
+            }
         };
         let rid = msg["id"].clone();
         let params = msg["params"].clone();

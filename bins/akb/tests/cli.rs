@@ -1367,3 +1367,88 @@ fn mcp_without_memory_tools_never_needs_the_daemon() {
     drop(stdin);
     assert!(child.wait().unwrap().success());
 }
+
+#[test]
+fn mcp_stdio_resources_and_protocol_errors() {
+    use std::io::{BufRead, BufReader, Write};
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    akb(&["memory", "init", &m, "--namespace", "team"]);
+    akb(&[
+        "memory",
+        "remember",
+        &m,
+        "--title",
+        "Resources are readable",
+        "--content",
+        "x",
+    ]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .args(["mcp", "--memory", &m])
+        .env("AKB_DAEMON", "off")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut send = |line: String| -> Value {
+        writeln!(stdin, "{line}").unwrap();
+        stdin.flush().unwrap();
+        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+    };
+    let init = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}});
+    let v = send(init.to_string());
+    assert_eq!(
+        v["result"]["capabilities"]["resources"]["subscribe"], true,
+        "{v}"
+    );
+    writeln!(
+        stdin,
+        "{}",
+        serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    )
+    .unwrap();
+    let mut send = |line: String| -> Value {
+        writeln!(stdin, "{line}").unwrap();
+        stdin.flush().unwrap();
+        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+    };
+    // F28: malformed JSON gets a parse error with a null id.
+    let v = send("{not json".into());
+    assert_eq!(v["error"]["code"], -32700, "{v}");
+    assert!(v["id"].is_null());
+    // F14: resources/list and resources/read.
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "resources/list"}).to_string(),
+    );
+    assert_eq!(
+        v["result"]["resources"][0]["uri"], "akb-memory://team",
+        "{v}"
+    );
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "akb-memory://team"}})
+            .to_string(),
+    );
+    let text = v["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("Resources are readable"), "{v}");
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "akb-memory://nope"}})
+            .to_string(),
+    );
+    assert!(v["error"]["code"].is_i64(), "{v}");
+    // F28: prompts/list answers, and an unknown tool is invalid params.
+    let v =
+        send(serde_json::json!({"jsonrpc": "2.0", "id": 5, "method": "prompts/list"}).to_string());
+    assert_eq!(v["result"]["prompts"], serde_json::json!([]), "{v}");
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "no_such_tool", "arguments": {}}})
+            .to_string(),
+    );
+    assert_eq!(v["error"]["code"], -32602, "{v}");
+    drop(send);
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}

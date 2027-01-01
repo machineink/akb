@@ -99,6 +99,75 @@ fn applies_prop() -> Value {
     json!({"type": "array", "items": {"type": "string"}, "description": "Applicability, e.g. project:github.com/o/r, lang:rust. On reads: the caller's (default: the detected project; [\"*\"] for all). On writes: where the memory applies (x-akb-applies-to)."})
 }
 
+/// URI scheme of memory resources: `akb-memory://<namespace>` is one layer (or the single memory
+/// bundle), `akb-memory://` all of them. The daemon's change notifications use the same URIs.
+pub const RESOURCE_SCHEME: &str = "akb-memory://";
+
+impl Toolbox {
+    /// MCP resources: one `akb-memory://<namespace>` per memory layer that exists (or the single
+    /// memory bundle). None when the server offers no `memory_*` tool.
+    pub fn resources(&self) -> Vec<Value> {
+        let entry = |ns: &str, title: String, path: &std::path::Path| {
+            json!({
+                "uri": format!("{RESOURCE_SCHEME}{ns}"), "name": ns, "title": title,
+                "description": format!("Memory digest of {} (memory_context for this layer)", path.display()),
+                "mimeType": "text/markdown",
+            })
+        };
+        if !self.uses_memory_daemon() {
+            return vec![];
+        }
+        if let Ok(Some(f)) = self.federation(&self.config.actor) {
+            return f
+                .layers
+                .iter()
+                .filter(|l| l.exists())
+                .map(|l| {
+                    entry(
+                        &l.namespace,
+                        format!("{} memory ({})", l.scope, l.namespace),
+                        &l.path,
+                    )
+                })
+                .collect();
+        }
+        self.memory_path(&Map::new())
+            .ok()
+            .and_then(|p| MemoryStore::open(&p, "akb-mcp").ok())
+            .filter(|st| st.root().join("index.md").is_file())
+            .map(|st| {
+                let ns = st.namespace();
+                vec![entry(&ns, format!("memory ({ns})"), st.root())]
+            })
+            .unwrap_or_default()
+    }
+
+    /// The Markdown of a memory resource: the `memory_context` digest of that layer, or of every
+    /// layer for `akb-memory://`.
+    pub fn read_resource(&self, uri: &str) -> Result<String, OkfError> {
+        let unknown = || {
+            OkfError::validation(format!("unknown resource {uri}"))
+                .with_hint("resources/list names the memory resources")
+        };
+        let ns = uri.strip_prefix(RESOURCE_SCHEME).ok_or_else(unknown)?;
+        if !self.uses_memory_daemon() {
+            return Err(unknown());
+        }
+        let budget = 6000;
+        if let Some(f) = self.federation(&self.config.actor)? {
+            if ns.is_empty() {
+                return f.context(None, budget, None, self.now());
+            }
+            return f.layer_context(ns, budget, self.now())?.ok_or_else(unknown);
+        }
+        let st = MemoryStore::open(self.memory_path(&Map::new())?, "akb-mcp")?;
+        if ns.is_empty() || ns == st.namespace() {
+            return st.context(None, budget, self.now());
+        }
+        Err(unknown())
+    }
+}
+
 pub(crate) fn tools() -> Vec<Entry> {
     vec![
         Entry {
