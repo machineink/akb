@@ -18,7 +18,8 @@
 //!
 //! **Token endpoint** (Docker token flow, as oras and docker use it): `GET /akb/v1/token?
 //! service=akb-server&scope=repository:<name>:pull,push` with Basic credentials (password = a
-//! configured secret) returns `{token, access_token, expires_in, issued_at}`. The issued token
+//! configured secret) returns `{token, access_token, expires_in, issued_at, scope}`. `POST
+//! /akb/v1/token` takes the OAuth2 form (`grant_type=password&username=…&password=…&scope=…`). The issued token
 //! grants the intersection of the requested and the allowed actions (possibly none). It is an
 //! HMAC-SHA256-signed claim set whose key derives from the configured secrets, so every
 //! instance with the same tokens accepts it and changing the tokens revokes it.
@@ -715,6 +716,64 @@ pub fn require(
     }
 }
 
+/// The scopes of `requested` in challenge form (`repository:<name>:<actions>` …).
+fn scope_list(requested: &Requested) -> String {
+    let mut scopes: Vec<String> = requested
+        .repositories
+        .iter()
+        .map(|r| {
+            format!(
+                "repository:{}:{}",
+                r.name,
+                r.actions.iter().cloned().collect::<Vec<_>>().join(",")
+            )
+        })
+        .collect();
+    if requested.catalog {
+        scopes.push("registry:catalog:*".into());
+    }
+    scopes.join(" ")
+}
+
+/// Issue a token for the requested scopes `access` allows: `{token, access_token, expires_in,
+/// issued_at, scope, access}`.
+fn grant(state: &AppState, access: &Access, requested: &Requested) -> Response {
+    let granted = intersect(access, requested);
+    let token = state.auth.issue(&granted);
+    let issued_at = akb_okf::Instant::now().to_rfc3339();
+    let mut access_list = vec![];
+    let mut scopes = vec![];
+    for (names, actions) in [
+        (&granted.push, vec![Action::Pull, Action::Push]),
+        (&granted.pull, vec![Action::Pull]),
+    ] {
+        for n in names {
+            let actions: Vec<&str> = actions.iter().map(|a| a.as_str()).collect();
+            scopes.push(format!("repository:{n}:{}", actions.join(",")));
+            access_list.push(json!({
+                "type": "repository",
+                "name": n,
+                "actions": actions,
+            }));
+        }
+    }
+    if requested.catalog {
+        scopes.push("registry:catalog:*".into());
+    }
+    (
+        StatusCode::OK,
+        axum::Json(json!({
+            "token": token,
+            "access_token": token,
+            "expires_in": TOKEN_TTL_SECS,
+            "issued_at": issued_at,
+            "scope": scopes.join(" "),
+            "access": access_list,
+        })),
+    )
+        .into_response()
+}
+
 /// `GET /akb/v1/token`: exchange Basic credentials (password = a configured secret) or a
 /// Bearer secret for a token limited to the requested scopes the secret allows.
 pub fn token_endpoint(
@@ -729,49 +788,49 @@ pub fn token_endpoint(
             .map(|(_, v)| v.as_str()),
     );
     let Some(Principal::Secret(access)) = state.auth.principal(headers) else {
-        let mut scopes: Vec<String> = requested
-            .repositories
-            .iter()
-            .map(|r| {
-                format!(
-                    "repository:{}:{}",
-                    r.name,
-                    r.actions.iter().cloned().collect::<Vec<_>>().join(",")
-                )
-            })
-            .collect();
-        if requested.catalog {
-            scopes.push("registry:catalog:*".into());
-        }
-        return challenge(state, headers, Some(&scopes.join(" "))).into_response();
+        return challenge(state, headers, Some(&scope_list(&requested))).into_response();
     };
-    let granted = intersect(&access, &requested);
-    let token = state.auth.issue(&granted);
-    let issued_at = akb_okf::Instant::now().to_rfc3339();
-    let mut access_list = vec![];
-    for (names, actions) in [
-        (&granted.push, vec![Action::Pull, Action::Push]),
-        (&granted.pull, vec![Action::Pull]),
-    ] {
-        for n in names {
-            access_list.push(json!({
-                "type": "repository",
-                "name": n,
-                "actions": actions.iter().map(|a| a.as_str()).collect::<Vec<_>>(),
-            }));
+    grant(state, &access, &requested)
+}
+
+/// `POST /akb/v1/token`: the OAuth2 form flow (`grant_type=password`, `username`,
+/// `password` = a configured secret, space-separated `scope`). Without `grant_type`, the
+/// request's Basic or Bearer credentials are used as with `GET`; `refresh_token` and other
+/// grants get `400 unsupported_grant_type` (this server issues no refresh tokens).
+pub fn token_form_endpoint(
+    state: &AppState,
+    headers: &HeaderMap,
+    form: &[(String, String)],
+) -> Response {
+    let field = |k: &str| form.iter().find(|(f, _)| f == k).map(|(_, v)| v.as_str());
+    let requested = parse_scopes(
+        form.iter()
+            .filter(|(k, _)| k == "scope")
+            .map(|(_, v)| v.as_str()),
+    );
+    let access = match field("grant_type") {
+        Some("password") => field("password")
+            .and_then(|p| state.auth.secret(p))
+            .cloned(),
+        None => match state.auth.principal(headers) {
+            Some(Principal::Secret(a)) => Some(a),
+            _ => None,
+        },
+        Some(other) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                axum::Json(json!({
+                    "error": "unsupported_grant_type",
+                    "error_description": format!("grant_type {other:?} is not supported; use password (this server issues no refresh tokens)"),
+                })),
+            )
+                .into_response();
         }
+    };
+    match access {
+        Some(a) => grant(state, &a, &requested),
+        None => challenge(state, headers, Some(&scope_list(&requested))).into_response(),
     }
-    (
-        StatusCode::OK,
-        axum::Json(json!({
-            "token": token,
-            "access_token": token,
-            "expires_in": TOKEN_TTL_SECS,
-            "issued_at": issued_at,
-            "access": access_list,
-        })),
-    )
-        .into_response()
 }
 
 #[cfg(test)]

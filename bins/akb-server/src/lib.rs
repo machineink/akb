@@ -135,7 +135,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/akb/v1/concepts/{namespace}/{*id}", get(api::concept))
         .route("/akb/v1/search", get(api::search_all))
         .route("/akb/v1/schemas/{file}", get(api::schema))
-        .route("/akb/v1/token", get(api::token))
+        .route("/akb/v1/token", get(api::token).post(api::token_form))
+        .route_layer(axum::middleware::from_fn(api::track))
         .layer(
             ServiceBuilder::new()
                 .layer(RequestBodyLimitLayer::new(1 << 20))

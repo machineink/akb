@@ -8,7 +8,7 @@
 //! | `GET /akb/v1/concepts/<namespace>/<id>` | one concept with bundle provenance (§9.8), or JSON-LD when `Accept` prefers it |
 //! | `GET /akb/v1/search?q=[&namespace=][&limit=]` | BM25 across held bundles (§9.7) |
 //! | `GET /akb/v1/schemas/{okf,aixf}[.jsonld\|.json\|.shacl.ttl]` | LinkML schemas and generated artifacts |
-//! | `GET /akb/v1/token` | token exchange for registry clients |
+//! | `GET /akb/v1/token`, `POST /akb/v1/token` | token exchange for registry clients (Docker token flow; OAuth2 form flow) |
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -461,6 +461,52 @@ pub async fn token(
     Query(query): Query<Vec<(String, String)>>,
 ) -> Response {
     auth::token_endpoint(&state, &headers, &query)
+}
+
+/// `POST /akb/v1/token` with an `application/x-www-form-urlencoded` body: the OAuth2 flow of
+/// the Docker token spec (`grant_type=password` with `username`/`password`, where the
+/// password is a configured secret, or Basic/Bearer credentials; space-separated `scope`).
+pub async fn token_form(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    axum::extract::RawForm(body): axum::extract::RawForm,
+) -> Response {
+    let form: Vec<(String, String)> = url_form(&body);
+    auth::token_form_endpoint(&state, &headers, &form)
+}
+
+/// Decode an `application/x-www-form-urlencoded` body.
+fn url_form(body: &[u8]) -> Vec<(String, String)> {
+    let decode = |s: &str| {
+        percent_encoding::percent_decode_str(&s.replace('+', " "))
+            .decode_utf8_lossy()
+            .to_string()
+    };
+    String::from_utf8_lossy(body)
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let (k, v) = p.split_once('=').unwrap_or((p, ""));
+            (decode(k), decode(v))
+        })
+        .collect()
+}
+
+/// Request metrics of `/akb/v1/*`: `akb_api_requests_total` and
+/// `akb_api_request_duration_seconds`, labelled with the route pattern, method and status.
+pub async fn track(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let route = req
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map_or_else(|| "unknown".to_string(), |p| p.as_str().to_string());
+    let method = req.method().to_string();
+    let start = std::time::Instant::now();
+    let resp = next.run(req).await;
+    let status = resp.status().as_u16().to_string();
+    metrics::counter!("akb_api_requests_total", "route" => route.clone(), "method" => method.clone(), "status" => status.clone()).increment(1);
+    metrics::histogram!("akb_api_request_duration_seconds", "route" => route, "method" => method, "status" => status)
+        .record(start.elapsed().as_secs_f64());
+    resp
 }
 
 /// `GET /healthz`.

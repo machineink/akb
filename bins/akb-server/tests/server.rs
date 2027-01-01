@@ -1239,6 +1239,21 @@ async fn health_endpoints_and_unknown_routes() {
         r.headers()["docker-distribution-api-version"],
         "registry/2.0"
     );
+    // I8: an unknown endpoint is not a NAME_UNKNOWN repository.
+    let r = http
+        .get(format!("{}/v2/kb/x/nonsense", s.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 404);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["errors"][0]["code"], "UNSUPPORTED", "{v}");
+    assert!(
+        v["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("no such endpoint")
+    );
     let r = http
         .get(format!("{}/v2/kb/x/manifests/nope", s.url()))
         .send()
@@ -2890,4 +2905,116 @@ async fn gc_subcommand_refuses_memory_and_missing_directories_and_reaps_uploads(
             .next()
             .is_none()
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn token_endpoint_takes_the_oauth2_form_post() {
+    // I8: POST /akb/v1/token (the OAuth2 flow) answered 405.
+    let s = start(&["--memory", "--token", "ci:s3cret:push:kb/*"]).await;
+    let http = reqwest::Client::new();
+    let url = format!("{}/akb/v1/token", s.url());
+    let r = http
+        .post(&url)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("grant_type=password&username=ci&password=s3cret&service=akb-server&client_id=test&scope=repository%3Akb%2Fa%3Apull%2Cpush+repository%3Aother%2Fx%3Apull%2Cpush")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["scope"], "repository:kb/a:pull,push", "{v}");
+    let token = v["access_token"].as_str().unwrap().to_string();
+    upload_blob(&s, "kb/a", b"oauth2", Some(&token)).await;
+    // Wrong password: 401 with a challenge; refresh tokens are not issued.
+    let r = http
+        .post(&url)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("grant_type=password&username=ci&password=nope&scope=repository%3Akb%2Fa%3Apull")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    assert!(www_authenticate(&r).starts_with("Bearer realm="));
+    let r = http
+        .post(&url)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("grant_type=refresh_token&refresh_token=x")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["error"],
+        "unsupported_grant_type"
+    );
+    // Without grant_type, the request's credentials count, as with GET.
+    let r = http
+        .post(&url)
+        .basic_auth("ci", Some("s3cret"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("scope=repository%3Akb%2Fb%3Apull")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["scope"],
+        "repository:kb/b:pull"
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn federation_api_requests_and_held_bundles_are_measured() {
+    // I2: only /v2 requests were counted.
+    let s = start(&["--memory"]).await;
+    push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap();
+    let (status, _) = get_json(&format!("{}/akb/v1/bundles/data-eng", s.url())).await;
+    assert_eq!(status, 200);
+    let text = reqwest::get(format!("{}/metrics", s.url()))
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let line = text
+        .lines()
+        .find(|l| {
+            l.starts_with("akb_api_requests_total{")
+                && l.contains("route=\"/akb/v1/bundles/{namespace}\"")
+                && l.contains("status=\"200\"")
+        })
+        .unwrap_or_else(|| panic!("no akb_api_requests_total line:\n{text}"));
+    assert!(line.contains("method=\"GET\""), "{line}");
+    assert!(text.contains("akb_api_request_duration_seconds"), "{text}");
+    assert!(
+        text.lines().any(|l| l.starts_with("akb_bundles_held ")),
+        "{text}"
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn search_limit_zero_returns_no_results() {
+    // I3: `search?limit=0` returned one result.
+    let s = start(&["--memory"]).await;
+    push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap();
+    let (status, v) = get_json(&format!("{}/akb/v1/search?q=orders&limit=0", s.url())).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["count"], 0, "{v}");
+    let (_, v) = get_json(&format!("{}/akb/v1/search?q=orders&limit=1", s.url())).await;
+    assert_eq!(v["count"], 1, "{v}");
+    s.shutdown().await.unwrap();
 }

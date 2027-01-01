@@ -168,7 +168,9 @@ pub async fn handle(
     let label = route.as_ref().map_or("unknown", Route::label);
     let resp = match route {
         None => {
-            not_found(Code::NameUnknown, format!("no such endpoint: /v2/{rest}")).into_response()
+            // No repository is involved, so not NAME_UNKNOWN: the spec has no code for an
+            // unknown endpoint, and UNSUPPORTED says what happened.
+            not_found(Code::Unsupported, format!("no such endpoint: /v2/{rest}")).into_response()
         }
         Some(route) => {
             match dispatch(&state, &method, route, &query, &tags, &headers, body).await {
