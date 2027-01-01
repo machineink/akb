@@ -1178,6 +1178,16 @@ fn memory_doctor_hooks_and_native_session_ids() {
     );
     let v = run(&["memory", "session", "end", "--hook-stdin"], &hook);
     assert!(v["archived"].as_str().unwrap().contains("archive"), "{v}");
+    // A malformed hook payload is reported, not ignored.
+    let v = run(&["memory", "session", "end", "--hook-stdin"], "{not json");
+    assert_eq!(v["error"]["kind"], "usage", "{v}");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--hook-stdin"),
+        "{v}"
+    );
 
     // Install snippets for the scoped layers.
     let (_, v) = akb_env(

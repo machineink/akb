@@ -116,7 +116,19 @@ pub fn install_with(harness: &str, bundle: &str, pi_source: Option<String>) -> O
     } else {
         format!("akb memory context {target} --raw")
     };
-    let end_cmd = scoped.then(|| format!("AKB_AGENT={harness} akb memory session end"));
+    // Only where a session id reaches the command: Claude Code's hook payload, or a harness
+    // that exports its own id. Elsewhere there is no session layer to archive, and the daemon's
+    // session registry archives what the MCP server wrote.
+    let end_cmd = match harness {
+        _ if !scoped => None,
+        "claude-code" => Some(format!(
+            "AKB_AGENT={harness} akb memory session end --hook-stdin"
+        )),
+        h if native_session_var(h).is_some() => {
+            Some(format!("AKB_AGENT={harness} akb memory session end"))
+        }
+        _ => None,
+    };
     let text = instructions(scoped);
     let cli_args = if scoped {
         "akb mcp --scoped".to_string()
@@ -257,12 +269,14 @@ mod tests {
             assert!(v.get("session_end_command").is_none());
             let s = install(h, "@").unwrap();
             assert_eq!(s["scoped"], true);
-            assert!(
-                s["session_end_command"]
-                    .as_str()
-                    .unwrap()
-                    .contains("session end")
-            );
+            // Only harnesses whose end command can know the session id get one.
+            match s["session_end_command"].as_str() {
+                Some(c) => {
+                    assert!(matches!(h, "claude-code" | "pi"), "{h}: {c}");
+                    assert!(c.contains("session end"), "{c}");
+                }
+                None => assert!(!matches!(h, "claude-code" | "pi"), "{h}"),
+            }
             assert!(
                 s["instructions"]
                     .as_str()

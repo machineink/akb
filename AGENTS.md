@@ -57,7 +57,8 @@ output lists, per file, what to **merge**, **append** or **write**:
   exports a session id) `AKB_SESSION_ENV`; or `akb mcp --memory <bundle>`,
 - a `session_start_command` (`akb memory context @ --raw`, or `… <bundle> --raw`),
 - for scoped layers, a `session_end_command` (`akb memory session end`) and session-end hooks
-  where the harness has them,
+  where the command can know the session id (Claude Code's hook payload, pi's
+  `PI_SESSION_ID`); for the other harnesses the daemon archives sessions,
 - the agent `instructions` (curation policy, reproduced in §5).
 
 akb never edits harness configuration. The person or the installer applies the snippets.

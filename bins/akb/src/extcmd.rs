@@ -592,7 +592,19 @@ pub fn scope_config(sa: &ScopeArgs) -> Result<akb_memory::federation::MemoryConf
         let mut text = String::new();
         std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
             .map_err(|e| OkfError::io(e.to_string()))?;
-        let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let v: Value = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text)
+                .ok()
+                .filter(Value::is_object)
+                .ok_or_else(|| {
+                    OkfError::usage(format!(
+                        "--hook-stdin: expected the hook's JSON object on stdin, got {:?}",
+                        text.chars().take(80).collect::<String>()
+                    ))
+                })?
+        };
         hook_session = v["session_id"]
             .as_str()
             .or(v["sessionId"].as_str())
