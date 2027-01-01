@@ -276,7 +276,14 @@ async fn dispatch(
         Route::Manifest(name, reference) => match *method {
             Method::GET => manifest_get(state, &name, &reference, headers, false).await,
             Method::HEAD => manifest_get(state, &name, &reference, headers, true).await,
-            Method::PUT => manifest_put(state, &name, &reference, tag_params, headers, body).await,
+            Method::PUT => {
+                let push = ManifestPush {
+                    principal: principal.as_ref(),
+                    tag_params,
+                    headers,
+                };
+                manifest_put(state, &name, &reference, push, body).await
+            }
             Method::DELETE => manifest_delete(state, &name, &reference).await,
             _ => unsupported(),
         },
@@ -501,14 +508,40 @@ fn is_foreign(d: &Descriptor) -> bool {
     d.media_type.contains("nondistributable") || d.media_type.contains(".foreign.")
 }
 
+/// Who pushes a manifest, and how.
+struct ManifestPush<'a> {
+    /// The authenticated pusher (`None` without tokens).
+    principal: Option<&'a Principal>,
+    /// `?tag=` parameters.
+    tag_params: &'a [String],
+    /// Request headers.
+    headers: &'a HeaderMap,
+}
+
+/// A refused AI-XF bundle push must not leave a repository behind: when `name` holds no
+/// manifest, the blob links this manifest would have used are removed again.
+async fn unlink_refused(state: &AppState, name: &str, m: &ImageManifest) -> Result<()> {
+    if !state.storage.manifests(name).await?.is_empty() {
+        return Ok(());
+    }
+    for d in std::iter::once(&m.config).chain(m.layers.iter()) {
+        state.storage.unlink_blob(name, &d.digest).await?;
+    }
+    Ok(())
+}
+
 async fn manifest_put(
     state: &Arc<AppState>,
     name: &str,
     reference: &str,
-    tag_params: &[String],
-    headers: &HeaderMap,
+    push: ManifestPush<'_>,
     body: Body,
 ) -> Result<Response> {
+    let ManifestPush {
+        principal,
+        tag_params,
+        headers,
+    } = push;
     let bytes = read_limited(body, MAX_MANIFEST_BYTES).await?;
     // Garbage collection must not sweep the blobs checked below before the manifest is
     // stored.
@@ -628,13 +661,31 @@ async fn manifest_put(
         }
     }
     let candidate = match &aixf {
-        Some(m) => Some(
-            state
+        Some(m) => {
+            let auth = &state.auth;
+            let may_push = move |repo: &str| {
+                !auth.enabled()
+                    || principal.is_some_and(|p| auth.credential_allows(p, Action::Push, repo))
+            };
+            let admitted = state
                 .federation
-                .admit(state.storage.as_ref(), name, &new_tags, &digest, m)
-                .await
-                .map_err(|r| bad(Code::ManifestInvalid, r.message).detail(r.detail))?,
-        ),
+                .admit(
+                    state.storage.as_ref(),
+                    name,
+                    &new_tags,
+                    &digest,
+                    m,
+                    &may_push,
+                )
+                .await;
+            match admitted {
+                Ok(c) => Some(c),
+                Err(r) => {
+                    unlink_refused(state, name, m).await?;
+                    return Err(bad(Code::ManifestInvalid, r.message).detail(r.detail));
+                }
+            }
+        }
         None => None,
     };
     state
@@ -718,10 +769,18 @@ async fn manifest_delete(state: &Arc<AppState>, name: &str, reference: &str) -> 
         state.storage.referrer_remove(name, &s, &d).await?;
     }
     state.storage.manifest_delete(name, &d).await?;
-    state
+    let dropped = state
         .federation
         .forget_manifest(state.storage.as_ref(), name, &d)
         .await;
+    // Garbage collection must not sweep the unpacked entry of the fallback half-way.
+    let _gc = state.gc_lock.read().await;
+    for ns in dropped {
+        state
+            .federation
+            .fall_back(state.storage.as_ref(), name, &ns)
+            .await;
+    }
     Ok(StatusCode::ACCEPTED.into_response())
 }
 

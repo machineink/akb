@@ -260,6 +260,10 @@ pub struct Config {
     /// Largest accepted blob in bytes.
     #[arg(long, env = "AKB_SERVER_MAX_BLOB_SIZE", default_value_t = 1 << 30)]
     pub max_blob_size: u64,
+    /// Largest AI-XF bundle layer in bytes that the federation index unpacks; a bigger bundle
+    /// push is refused (`MANIFEST_INVALID`). Layers are streamed to disk, never held in memory.
+    #[arg(long, env = "AKB_SERVER_MAX_BUNDLE_SIZE", default_value_t = 256 << 20)]
+    pub max_bundle_size: u64,
     /// Upload sessions idle for longer than this are deleted (e.g. `24h`, `30m`).
     #[arg(long, env = "AKB_SERVER_UPLOAD_TTL", default_value = "24h", value_parser = parse_duration)]
     pub upload_ttl: Duration,
@@ -283,7 +287,10 @@ pub struct Config {
         default_value = "sha512"
     )]
     pub bundle_digest: BundleDigest,
-    /// Namespace policy for pushed AI-XF bundles.
+    /// Namespace policy for pushed AI-XF bundles. Under `any`, a namespace already held from
+    /// one repository is only taken over by a push to another repository when the pusher may
+    /// also push to the holding repository or to `<prefix>/<namespace>`; without tokens every
+    /// pusher may, so keep `match` for registries shared by teams.
     #[arg(
         long,
         env = "AKB_SERVER_NAMESPACE_POLICY",
@@ -365,8 +372,11 @@ impl std::fmt::Debug for MetricsToken {
     }
 }
 
-/// `akb-server gc`: one mark-and-sweep garbage collection.
+/// `akb-server gc`: one mark-and-sweep garbage collection. `--memory` is refused (an
+/// in-memory store is always empty here), and so is a `--storage` directory that does not
+/// exist (it is never created).
 #[derive(Debug, Clone, Args)]
+#[command(mut_arg("memory", |a| a.hide(true)))]
 pub struct GcArgs {
     /// Storage.
     #[command(flatten)]
@@ -378,6 +388,10 @@ pub struct GcArgs {
     /// manifest has not been pushed yet survive.
     #[arg(long, default_value = "1h", value_parser = parse_duration)]
     pub grace: Duration,
+    /// Upload sessions idle for longer than this are deleted (as a running server's
+    /// `--upload-ttl` does).
+    #[arg(long, env = "AKB_SERVER_UPLOAD_TTL", default_value = "24h", value_parser = parse_duration)]
+    pub upload_ttl: Duration,
 }
 
 /// Subcommands.
@@ -505,10 +519,13 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        let c = Cli::try_parse_from(["akb-server", "gc", "--memory"])
+        let c = Cli::try_parse_from(["akb-server", "gc", "--storage", "/r"])
             .unwrap()
             .into_command();
-        assert!(matches!(c, Command::Gc(g) if g.grace == Duration::from_secs(3600)));
+        assert!(
+            matches!(c, Command::Gc(g) if g.grace == Duration::from_secs(3600)
+            && g.upload_ttl == Duration::from_secs(86_400))
+        );
         // Serve flags do not combine with a subcommand.
         assert!(Cli::try_parse_from(["akb-server", "--memory", "gc"]).is_err());
     }

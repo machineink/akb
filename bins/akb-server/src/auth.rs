@@ -422,6 +422,24 @@ impl Authenticator {
         found
     }
 
+    /// `true` when the configured credential behind `p` allows `action` on `repo`, whatever
+    /// the request's own scope: a secret's access, or for an issued token the access of the
+    /// configured secrets named like its subject (every one of them must allow it). Used for
+    /// namespace ownership, which concerns repositories other than the one pushed to.
+    pub fn credential_allows(&self, p: &Principal, action: Action, repo: &str) -> bool {
+        match p {
+            Principal::Secret(a) => a.allows(action, repo),
+            Principal::Issued(a) => {
+                let mut named = self.secrets.iter().filter(|s| s.access.name == a.name);
+                let mut any = false;
+                named.all(|s| {
+                    any = true;
+                    s.access.allows(action, repo)
+                }) && any
+            }
+        }
+    }
+
     /// Issue a token for `access`.
     pub fn issue(&self, access: &Access) -> String {
         let claims = Claims {
@@ -932,6 +950,25 @@ mod tests {
         assert!(a.verify_issued(&bad).is_none());
         let other = Authenticator::new(&["different".into()], None, None).unwrap();
         assert!(other.verify_issued(&t).is_none());
+    }
+
+    #[test]
+    fn issued_tokens_carry_their_credentials_ownership() {
+        let a =
+            Authenticator::new(&["admin".into(), "team:t:push:team/*".into()], None, None).unwrap();
+        let narrow = |name: &str| Access {
+            name: name.into(),
+            push: vec!["team/x".into()],
+            ..Default::default()
+        };
+        let admin = Principal::Issued(narrow("token-1"));
+        let team = Principal::Issued(narrow("team"));
+        assert!(a.credential_allows(&admin, Action::Push, "kb/a"));
+        assert!(!a.credential_allows(&team, Action::Push, "kb/a"));
+        assert!(a.credential_allows(&team, Action::Push, "team/y"));
+        assert!(!a.credential_allows(&Principal::Issued(narrow("nobody")), Action::Push, "team/x"));
+        let secret = Principal::Secret(a.secrets[1].access.clone());
+        assert!(!a.credential_allows(&secret, Action::Push, "kb/a"));
     }
 
     #[test]

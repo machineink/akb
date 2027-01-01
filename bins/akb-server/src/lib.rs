@@ -84,13 +84,39 @@ pub async fn collect_garbage(
     dry_run: bool,
 ) -> std::io::Result<gc::GcReport> {
     let _w = state.gc_lock.write().await;
-    gc::collect(state.storage.as_ref(), grace, dry_run).await
+    let opts = gc::GcOptions {
+        grace,
+        dry_run,
+        index_dir: Some(state.federation.root().to_path_buf()),
+        // The upload reaper task handles sessions (it skips those in flight).
+        upload_ttl: None,
+    };
+    gc::collect_with(state.storage.as_ref(), &opts).await
 }
 
-/// `akb-server gc`: open the storage, collect once, return the report.
+/// `akb-server gc`: open the storage, collect once (blobs, links, the federation index of a
+/// directory storage, idle upload sessions), return the report. Refuses `--memory` and a
+/// storage directory that does not exist.
 pub async fn run_gc(args: &GcArgs) -> anyhow::Result<gc::GcReport> {
+    match args.store.spec().map_err(anyhow::Error::msg)? {
+        config::StorageSpec::Memory => anyhow::bail!(
+            "akb-server gc collects a persistent storage; --memory would always be empty (pass --storage <dir|s3://…|r2://…>)"
+        ),
+        config::StorageSpec::Dir(d) if !d.is_dir() => anyhow::bail!(
+            "{}: no such storage directory (akb-server gc never creates one)",
+            d.display()
+        ),
+        _ => {}
+    }
     let opened = storage::open(&args.store).await?;
-    Ok(gc::collect(opened.storage.as_ref(), args.grace, args.dry_run).await?)
+    let index_dir = opened.index_tmp.is_none().then(|| opened.index_dir.clone());
+    let opts = gc::GcOptions {
+        grace: args.grace,
+        dry_run: args.dry_run,
+        index_dir,
+        upload_ttl: Some(args.upload_ttl),
+    };
+    Ok(gc::collect_with(opened.storage.as_ref(), &opts).await?)
 }
 
 /// The HTTP application.

@@ -2538,3 +2538,356 @@ async fn federation_manifest_negotiates_with_q_values_and_varies_on_accept() {
     }
     s.shutdown().await.unwrap();
 }
+
+/// A copy of data-eng whose manifest is `generated` at `when` (so its digest differs).
+fn data_eng_generated(when: &str) -> tempfile::TempDir {
+    let when = when.to_string();
+    bundle_copy(&workspace("testdata/aixf-federation/data-eng"), move |t| {
+        t.replace(
+            "generated: 2026-09-26T09:00:00Z",
+            &format!("generated: {when}"),
+        )
+    })
+}
+
+async fn held_bundle(s: &RunningServer, ns: &str) -> Value {
+    let (_, v) = get_json(&format!("{}/akb/v1/bundles", s.url())).await;
+    v["bundles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["namespace"] == ns)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+async fn delete_manifest(s: &RunningServer, repo: &str, digest: &Digest) -> u16 {
+    reqwest::Client::new()
+        .delete(format!("{}/v2/{repo}/manifests/{digest}", s.url()))
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
+}
+
+fn token_opts(token: &str) -> PushOptions {
+    PushOptions {
+        client: ClientOptions {
+            credentials: Credentials::Token(token.into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn namespaces_held_elsewhere_are_not_taken_over() {
+    // F2: under --namespace-policy any, a pusher limited to team/* took over a namespace held
+    // from kb/data-eng by pushing a bundle that declares it to team/evil.
+    let s = start(&[
+        "--memory",
+        "--namespace-policy",
+        "any",
+        "--token",
+        "admin,team:t3am:push:team/*",
+    ])
+    .await;
+    let dir = workspace("testdata/aixf-federation/data-eng");
+    let original = push_bundle(&dir, &reference(&s, "kb/data-eng:1"), &token_opts("admin"))
+        .await
+        .unwrap();
+    let evil = data_eng_generated("2026-12-01T00:00:00Z");
+    let err = push_bundle(
+        evil.path(),
+        &reference(&s, "team/evil:1"),
+        &token_opts("t3am"),
+    )
+    .await
+    .unwrap_err();
+    let detail = manifest_invalid(&err);
+    assert!(
+        detail["reasons"][0]
+            .as_str()
+            .unwrap()
+            .contains("is held from `kb/data-eng`"),
+        "{detail}"
+    );
+    // The token flow (an issued token scoped to team/evil only) is refused the same way.
+    let err = push_bundle(
+        evil.path(),
+        &reference(&s, "team/evil:1"),
+        &basic_opts("team", "t3am"),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        manifest_invalid(&err)["reasons"][0]
+            .as_str()
+            .unwrap()
+            .contains("is held from")
+    );
+    let held = held_bundle(&s, "data-eng").await;
+    assert_eq!(held["repository"], "kb/data-eng");
+    assert_eq!(held["digest"], original.manifest_digest.to_string());
+    // The team may still push bundles of namespaces nobody holds …
+    let other = bundle_copy(&dir, |t| {
+        t.replace("namespace: data-eng", "namespace: team-data")
+    });
+    push_bundle(
+        other.path(),
+        &reference(&s, "team/data:1"),
+        &token_opts("t3am"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        held_bundle(&s, "team-data").await["repository"],
+        "team/data"
+    );
+    // … and a pusher with access to the holding repository may move the namespace (here
+    // through the token flow, whose issued token only names team/evil).
+    push_bundle(
+        evil.path(),
+        &reference(&s, "team/evil:1"),
+        &basic_opts("x", "admin"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(held_bundle(&s, "data-eng").await["repository"], "team/evil");
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_the_held_manifest_falls_back_to_a_remaining_tagged_bundle() {
+    // F3: deleting the held manifest dropped the namespace although `1` was still tagged, and
+    // a restart did not bring it back.
+    let t = tempfile::tempdir().unwrap();
+    let storage = t.path().join("store");
+    let storage = storage.to_str().unwrap();
+    let s = start(&["--storage", storage]).await;
+    let beta1 = push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap();
+    let newer = data_eng_generated("2026-10-01T00:00:00Z");
+    let beta2 = push(&s, newer.path(), "kb/data-eng:latest").await.unwrap();
+    assert_eq!(
+        held_bundle(&s, "data-eng").await["digest"],
+        beta2.manifest_digest.to_string()
+    );
+    assert_eq!(
+        delete_manifest(&s, "kb/data-eng", &beta2.manifest_digest).await,
+        202
+    );
+    let held = held_bundle(&s, "data-eng").await;
+    assert_eq!(held["digest"], beta1.manifest_digest.to_string(), "{held}");
+    assert_eq!(held["tags"], json!(["1"]));
+    assert_eq!(held["latest"], Value::Null);
+    let (_, c) = get_json(&format!(
+        "{}/akb/v1/concepts/data-eng/orders-table",
+        s.url()
+    ))
+    .await;
+    assert_eq!(c["provenance"]["digest"], beta1.manifest_digest.to_string());
+    s.shutdown().await.unwrap();
+    let s = start(&["--storage", storage]).await;
+    assert_eq!(
+        held_bundle(&s, "data-eng").await["digest"],
+        beta1.manifest_digest.to_string()
+    );
+    // Without a tagged bundle left, the namespace is no longer held.
+    assert_eq!(
+        delete_manifest(&s, "kb/data-eng", &beta1.manifest_digest).await,
+        202
+    );
+    assert_eq!(held_bundle(&s, "data-eng").await, Value::Null);
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn held_tags_list_every_tag_at_the_held_digest() {
+    // F4: `tags` only kept tags of the previous push when the previous held digest matched.
+    let s = start(&["--memory"]).await;
+    let beta2_dir = data_eng_generated("2026-10-01T00:00:00Z");
+    let beta2 = push(&s, beta2_dir.path(), "kb/data-eng:2").await.unwrap();
+    push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap();
+    push(&s, beta2_dir.path(), "kb/data-eng:latest")
+        .await
+        .unwrap();
+    let held = held_bundle(&s, "data-eng").await;
+    assert_eq!(held["digest"], beta2.manifest_digest.to_string());
+    assert_eq!(held["tags"], json!(["2", "latest"]), "{held}");
+    assert_eq!(held["latest"], beta2.manifest_digest.to_string());
+    s.shutdown().await.unwrap();
+}
+
+fn index_entries(storage: &Path) -> Vec<String> {
+    let mut out = vec![];
+    let root = storage.join("akb-index");
+    for alg in std::fs::read_dir(&root).unwrap() {
+        let alg = alg.unwrap();
+        if !alg.file_type().unwrap().is_dir() {
+            out.push(alg.file_name().to_string_lossy().to_string());
+            continue;
+        }
+        for e in std::fs::read_dir(alg.path()).unwrap() {
+            out.push(format!(
+                "{}:{}",
+                alg.file_name().to_string_lossy(),
+                e.unwrap().file_name().to_string_lossy()
+            ));
+        }
+    }
+    out.sort();
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_pushes_and_deleted_bundles_leave_no_unpacked_directories() {
+    // F5: refused pushes kept their unpacked layer under akb-index/, and GC never removed the
+    // entries of deleted bundle manifests. I8: refused pushes left empty repositories.
+    let t = tempfile::tempdir().unwrap();
+    let storage = t.path().join("store");
+    let s = start(&["--storage", storage.to_str().unwrap(), "--reject-invalid"]).await;
+    let dir = workspace("testdata/aixf-federation/data-eng");
+    let kept = push(&s, &dir, "kb/data-eng:1").await.unwrap();
+    // Wrong repository, no namespace, invalid.
+    push(&s, &dir, "kb/gamma:1").await.unwrap_err();
+    let anon = bundle_copy(&dir, |t| {
+        t.lines()
+            .filter(|l| !l.starts_with("namespace:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    push(&s, anon.path(), "kb/anon:1").await.unwrap_err();
+    let broken = data_eng_generated("2026-10-01T00:00:00Z");
+    std::fs::write(
+        broken.path().join("concepts/dup.md"),
+        "---\ntype: Table\nid: customers\n---\nDuplicate id.\n",
+    )
+    .unwrap();
+    push(&s, broken.path(), "kb/data-eng:2").await.unwrap_err();
+    assert_eq!(
+        index_entries(&storage),
+        vec![kept.manifest_digest.to_string()]
+    );
+    let (_, catalog) = get_json(&format!("{}/v2/_catalog", s.url())).await;
+    assert_eq!(catalog["repositories"], json!(["kb/data-eng"]), "{catalog}");
+    // A deleted bundle's entry goes with the next collection after the grace period.
+    let other = data_eng_generated("2026-11-01T00:00:00Z");
+    let gone = push(&s, other.path(), "kb/data-eng:3").await.unwrap();
+    assert_eq!(
+        delete_manifest(&s, "kb/data-eng", &gone.manifest_digest).await,
+        202
+    );
+    let r = akb_server::collect_garbage(&s.state, std::time::Duration::from_secs(3600), false)
+        .await
+        .unwrap();
+    assert_eq!(r.index_entries_removed, 0);
+    let r = akb_server::collect_garbage(&s.state, std::time::Duration::ZERO, false)
+        .await
+        .unwrap();
+    assert_eq!(r.index_entries_removed, 1, "{r:?}");
+    assert_eq!(
+        index_entries(&storage),
+        vec![kept.manifest_digest.to_string()]
+    );
+    // The held bundle still serves.
+    assert_eq!(
+        held_bundle(&s, "data-eng").await["digest"],
+        kept.manifest_digest.to_string()
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bundle_layers_above_the_bundle_size_limit_are_refused() {
+    // I1: bundle layers had no cap of their own below --max-blob-size.
+    let s = start(&["--memory", "--max-bundle-size", "1000"]).await;
+    let err = push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("--max-bundle-size"), "{msg}");
+    assert_eq!(held_bundle(&s, "data-eng").await, Value::Null);
+    s.shutdown().await.unwrap();
+    let s = start(&["--memory"]).await;
+    push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap();
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gc_subcommand_refuses_memory_and_missing_directories_and_reaps_uploads() {
+    let run = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_akb-server"))
+            .arg("gc")
+            .args(args)
+            .env_remove("AKB_SERVER_STORAGE")
+            .env_remove("AKB_SERVER_MEMORY")
+            .env_remove("AKB_SERVER_UPLOAD_TTL")
+            .output()
+            .unwrap()
+    };
+    // D5: --memory always collected an empty store, and a typo created a directory.
+    let out = run(&["--memory"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--memory"));
+    let t = tempfile::tempdir().unwrap();
+    let typo = t.path().join("typo");
+    let out = run(&["--storage", typo.to_str().unwrap(), "--dry-run"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no such storage directory"));
+    assert!(!typo.exists());
+    // D3: the one-off gc deletes upload sessions idle for longer than --upload-ttl.
+    let storage = t.path().join("store");
+    let s = start(&["--storage", storage.to_str().unwrap()]).await;
+    let r = reqwest::Client::new()
+        .post(format!("{}/v2/kb/x/blobs/uploads/", s.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 202);
+    s.shutdown().await.unwrap();
+    let report = |out: std::process::Output| {
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let st = storage.to_str().unwrap();
+    let v = report(run(&["--storage", st]));
+    assert_eq!(v["uploads_deleted"], 0, "{v}");
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let v = report(run(&["--storage", st, "--upload-ttl", "1s", "--dry-run"]));
+    assert_eq!(v["uploads_deleted"], 1, "{v}");
+    let v = report(run(&["--storage", st, "--upload-ttl", "1s"]));
+    assert_eq!(v["uploads_deleted"], 1, "{v}");
+    assert!(
+        std::fs::read_dir(storage.join("uploads"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+}
