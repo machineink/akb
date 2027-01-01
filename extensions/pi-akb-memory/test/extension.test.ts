@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { fakePi } from "./helpers.ts";
-import { briefingRefs, createExtension, DEFAULTS, type Exec, openTransport, render, retrieve, type Settings } from "../src/index.ts";
+import { briefingRefs, createExtension, DEFAULTS, type Exec, openTransport, prime, render, retrieve, type Settings } from "../src/index.ts";
 import { PROTOCOL } from "../src/transport.ts";
 
 const BIN = resolve(process.env.PI_AKB_TEST_BIN ?? join(import.meta.dirname, "../../../target/debug/akb"));
@@ -223,6 +223,21 @@ describe("context injection", () => {
     assert.equal(custom, undefined, "only user prompts are queries");
     await emit("session_shutdown", { reason: "reload" }, c);
     assert.ok(!existsSync(join(root, "inject/sessions/archive")), "reload keeps the session");
+  });
+
+  test("a discovered bundle that cannot be read does not drop the briefing or its memory part", async () => {
+    process.env.AKB_MEMORY_CONFIG = await isolateAsync("broken-discovery");
+    const broken = join(root, "broken-discovery", "kb-gone");
+    const r = await prime(exec, settings({ bundles: [KNOWLEDGE, broken], bundlesFrom: "discovered" })(root), { session: "b1", cwd: root });
+    assert.ok("markdown" in r, JSON.stringify(r));
+    assert.match(r.markdown, /## Knowledge bundles \(1\)/);
+    assert.match(r.markdown, /## Memory/);
+    const only = await prime(exec, settings({ bundles: [broken], bundlesFrom: "discovered" })(root), { session: "b1", cwd: root });
+    assert.ok("markdown" in only, JSON.stringify(only));
+    assert.match(only.markdown, /## Memory/);
+    // Bundles named in settings must still load.
+    const named = await prime(exec, settings({ bundles: [broken], bundlesFrom: "settings" })(root), { session: "b1", cwd: root });
+    assert.ok("error" in named, JSON.stringify(named));
   });
 
   test("injection can be turned off, and the budget is respected", async () => {

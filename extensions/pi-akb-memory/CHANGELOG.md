@@ -3,7 +3,8 @@
 ## [Unreleased]
 
 - Needs an akb release after 0.1.0: the briefing passes `akb prime --no-knowledge` / `--bundle`,
-  so `bundles: []`, `discover: false` and `exclude` apply to it too.
+  so `bundles: []`, `discover: false` and `exclude` apply to it too. Discovered bundles are
+  passed with `--bundle-optional`, so one unreadable bundle does not drop the briefing.
 - Security: bundle and memory text is put on one line with `<`/`>` replaced, and the briefing
   has its own `<akb-briefing>` frame. An untrusted project's `.pi` settings are ignored, and
   no project can set `agent` or `actor`. `akb_knowledge_*` only read the knowledge bundles

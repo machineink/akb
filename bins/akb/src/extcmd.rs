@@ -1228,6 +1228,7 @@ pub fn prime(a: PrimeArgs, now: Instant) -> CmdResult {
         prime::PrimeOptions {
             query: a.query,
             bundles,
+            bundles_optional: a.bundle_optional,
             no_knowledge: a.no_knowledge,
             exclude: a.exclude.iter().map(canonical).collect(),
             memory,

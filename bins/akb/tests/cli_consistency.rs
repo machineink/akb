@@ -750,6 +750,27 @@ fn repo_memory_yaml_cannot_pick_layers_or_widen_path_roots() {
 }
 
 #[test]
+fn prime_bundle_optional_keeps_the_briefing() {
+    let d = tempfile::tempdir().unwrap();
+    let missing = d.path().join("missing").display().to_string();
+    let r = akb(&["prime", "--no-memory", "--bundle", &missing]);
+    assert_eq!(r.code, 2, "{}", r.stdout);
+    // Bundles a caller discovered itself: an unreadable one is a warning, as with discovery.
+    let r = akb(&[
+        "prime",
+        "--no-memory",
+        "--bundle",
+        &missing,
+        "--bundle-optional",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("# akb briefing"), "{}", r.stdout);
+    assert!(r.stderr.contains(&missing), "{}", r.stderr);
+    let r = akb(&["prime", "--bundle-optional"]);
+    assert_eq!(r.code, 4, "{}", r.stderr);
+}
+
+#[test]
 fn mcp_tool_filters_and_memory_settings() {
     let r = akb(&["mcp", "--tools", " okf_get , okf_list ", "--list-tools"]);
     assert_eq!(

@@ -881,6 +881,10 @@ pub struct PrimeArgs {
     /// directory, its subdirectories and the repository root).
     #[arg(long = "bundle")]
     pub bundles: Vec<String>,
+    /// The --bundle directories stand in for discovery (a caller that discovers bundles
+    /// itself): one that cannot be read is a warning, even when none can.
+    #[arg(long, requires = "bundles")]
+    pub bundle_optional: bool,
     /// Leave out the knowledge bundles: no discovery and no knowledge section.
     #[arg(long, conflicts_with = "bundles")]
     pub no_knowledge: bool,

@@ -75,7 +75,9 @@ test("F3: the briefing uses the extension's bundles: none, exactly these, or dis
   const [none, some, discovered] = f.calls.map((c) => c.args);
   assert.ok(none.includes("--no-knowledge") && !none.includes("--bundle"), `${none}`);
   assert.ok(!some.includes("--no-knowledge") && some.join(" ").includes("--bundle /k/a") && !some.includes("--exclude"), `${some}`);
-  assert.ok(discovered.join(" ").includes("--bundle /k/a --exclude /k/x"), `${discovered}`);
+  assert.ok(!some.includes("--bundle-optional"), `${some}`);
+  // Discovered bundles are optional: one unreadable bundle does not drop the briefing.
+  assert.ok(discovered.join(" ").includes("--bundle /k/a --bundle-optional --exclude /k/x"), `${discovered}`);
 });
 
 test("F4: titles, refs and summaries cannot leave the <akb-context> frame; the briefing has its own", () => {

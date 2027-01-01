@@ -180,10 +180,14 @@ export async function prime(
   if (opts.session) args.push("--session", opts.session);
   if (process.env.AKB_MEMORY_CONFIG) args.push("--memory-config", process.env.AKB_MEMORY_CONFIG);
   // The extension names the bundles itself, so akb's own discovery never overrides `bundles: []`,
-  // `discover: false` or `exclude`.
+  // `discover: false` or `exclude`. Discovered bundles stay optional, as in akb's discovery: an
+  // unreadable one is a warning and does not drop the briefing (or its memory part).
   if (s.bundles.length === 0) args.push("--no-knowledge");
   for (const b of s.bundles) args.push("--bundle", b);
-  if (s.bundlesFrom === "discovered") for (const e of s.exclude) args.push("--exclude", e);
+  if (s.bundlesFrom === "discovered") {
+    if (s.bundles.length) args.push("--bundle-optional");
+    for (const e of s.exclude) args.push("--exclude", e);
+  }
   const q = opts.query ? queryOf(opts.query) : "";
   if (q) args.push("--query", q);
   const r = await exec(s.bin, args, { timeout: 20000, cwd: opts.cwd, signal: opts.signal });

@@ -495,6 +495,19 @@ fn unreadable_and_empty_bundles() {
     )
     .unwrap_err();
     assert_eq!(e.exit_code(), 2, "{e:?}");
+    // Unless they stand in for discovery: then the briefing (and its memory part) is still made.
+    let b = brief(
+        &repo,
+        PrimeOptions {
+            bundles: Some(vec![repo.join("missing")]),
+            bundles_optional: true,
+            ..Default::default()
+        },
+        t(),
+    )
+    .unwrap();
+    assert!(b.bundles.is_empty());
+    assert_eq!(b.warnings.len(), 1, "{:?}", b.warnings);
 }
 
 #[test]

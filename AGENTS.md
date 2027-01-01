@@ -225,7 +225,8 @@ directory:
 - with `-q "<task>"`, the concepts and memories most relevant to the task.
 
 It never fails because memory is unset, and a bundle it cannot read is a warning (on stderr and
-in the briefing) unless every `--bundle` fails. Use `--budget`, `--bundle`, `--exclude <dir>`,
+in the briefing) unless every `--bundle` fails; with `--bundle-optional` (for bundles a caller
+discovered itself) that is a warning too. Use `--budget`, `--bundle`, `--exclude <dir>`,
 `--no-knowledge`, `--no-memory` and `--json` to adjust it. Titles, descriptions and log entries
 are printed on one line with `<` and `>` replaced (`‹` `›`), so bundle content cannot open or
 close a prompt frame. The pi package injects it automatically, in an `<akb-briefing>` frame, on
@@ -361,7 +362,8 @@ pi` prints the settings to add.
 ancestors up to the repository root, and the subdirectories of each. A directory counts if it
 has a non-empty `manifest.ai-xf.yaml` (other than a memory bundle's) or an `index.md` with
 `okf_version`; in this repository that is `knowledge/`. The briefing describes the same
-bundles (`akb prime --bundle …`, or `--no-knowledge` when there are none), and the
+bundles (`akb prime --bundle … --bundle-optional`, or `--no-knowledge` when there are none),
+so an unreadable bundle is only a warning, and the
 `akb_knowledge_*` tools read only these unless `unrestricted` is set.
 
 Configure it under `akbMemory` in `.pi/settings.json` (project) or `~/.pi/agent/settings.json`

@@ -212,6 +212,9 @@ pub struct PrimeOptions {
     pub query: Option<String>,
     /// Bundles to describe instead of discovering them.
     pub bundles: Option<Vec<PathBuf>>,
+    /// `bundles` stand in for discovery (a caller that discovers bundles itself): one that cannot
+    /// be read is only a warning, even when none can.
+    pub bundles_optional: bool,
     /// Leave the knowledge bundles out: no discovery, and `bundles` is ignored.
     pub no_knowledge: bool,
     /// Directories left out of the knowledge bundles (discovered or given), with everything
@@ -530,7 +533,7 @@ pub fn brief(cwd: &Path, opts: PrimeOptions, now: Instant) -> Result<Briefing, O
         }
     }
     // Bundles that were asked for by name must load; one that loads is enough.
-    if opts.bundles.is_some() && !dirs.is_empty() && bundles.is_empty() {
+    if opts.bundles.is_some() && !opts.bundles_optional && !dirs.is_empty() && bundles.is_empty() {
         return Err(OkfError::io(format!(
             "no bundle could be read: {}",
             warnings.join("; ")
