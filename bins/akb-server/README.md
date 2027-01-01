@@ -42,19 +42,49 @@ object, so concurrent writers never rewrite a shared index (a tag write is atomi
 writer wins, as pushing a tag means). The federation state document and upload sessions
 assume one writing instance per prefix.
 
+## Federation index
+
+Every pushed AI-XF bundle is verified, unpacked under `akb-index/<alg>/<hex>/bundle` (in the
+storage directory, or a temporary directory for `--memory` and S3), loaded and checked against
+the push policy (`--namespace-policy`, `--require-level`, `--reject-invalid`,
+`--bundle-digest`). The layer is streamed from storage into a spool file while it is hashed,
+then unpacked from it, so memory use does not grow with the bundle; `--max-bundle-size`
+(`AKB_SERVER_MAX_BUNDLE_SIZE`, default 256 MiB) caps it. A refused push answers
+`400 MANIFEST_INVALID` and leaves neither its unpacked directory nor, when the repository holds
+no manifest, the repository itself behind.
+
+- **Held version:** the newest *push* of a namespace is held, not the highest version, so
+  re-pushing an old tag makes it current again. Its `tags` are every tag of the repository that
+  points at it.
+- **Deleting the held manifest** falls back to the remaining bundle of that namespace tagged in
+  the same repository (tagged `latest`, else the newest `org.opencontainers.image.created`),
+  checked against the policy again; without one, the namespace is no longer held.
+- **Ownership:** a namespace held from repository *R* is federated from another repository only
+  when the pusher's credential may also push to *R* or to `<prefix>/<namespace>` (an issued
+  token counts with the configured secret it was issued for). This matters under
+  `--namespace-policy any`: without it, a token scoped to `team/*` could take over any
+  namespace. Without tokens every pusher may push everywhere, so keep `match` for registries
+  shared by teams.
+
 ## Garbage collection
 
-`akb-server gc [--storage …|--memory] [--dry-run] [--grace 1h]` and, in a running server,
+`akb-server gc --storage … [--dry-run] [--grace 1h] [--upload-ttl 24h]` and, in a running server,
 `--gc-interval <duration>` (`AKB_SERVER_GC_INTERVAL`) with `--gc-grace` (`AKB_SERVER_GC_GRACE`,
 default `1h`). Mark and sweep: every manifest of every repository marks itself, its config,
 layers, subject and index children (recursively); referrers are manifests and mark themselves.
 Unreferenced blobs and repository blob links older than the grace period are deleted, so
-uploads whose manifest is not pushed yet survive. The report:
+uploads whose manifest is not pushed yet survive. Repositories left without any link leave
+`_catalog`. Unpacked federation index entries (`akb-index/<alg>/<hex>/` of a directory storage,
+the server's own index otherwise) whose manifest no repository holds are removed after the
+grace period too. The one-off `gc` also deletes upload sessions idle for longer than
+`--upload-ttl`; it refuses `--memory` (always empty) and a `--storage` directory that does not
+exist (it never creates one). The report:
 
 ```json
 {"dry_run": false, "grace_seconds": 3600, "repositories": 3, "manifests_scanned": 7,
  "blobs_scanned": 20, "blobs_kept": 18, "blobs_deleted": 2, "bytes_freed": 5120,
- "links_removed": 2, "deleted": ["sha256:…", "sha512:…"]}
+ "links_removed": 2, "deleted": ["sha256:…", "sha512:…"], "index_entries_removed": 1,
+ "uploads_deleted": 0}
 ```
 
 In a server, collection holds a write lock that manifest PUTs, upload finalizes and mounts
@@ -72,7 +102,8 @@ deleted by a background reaper; any request on an expired session gets
 
 - `--token` / `AKB_SERVER_TOKENS` (comma-separated): a plain `<secret>` has full access;
   `<name>:<secret>:<scope>[,<scope>]` with scopes `pull:<pattern>` / `push:<pattern>`, e.g.
-  `ci:s3cret:push:kb/*,pull:*`.
+  `ci:s3cret:push:kb/*,pull:*`. A scope item extends the scoped token before it; one that
+  follows no scoped token (`plain,pull:*`) is refused at startup instead of becoming a secret.
 - `--tokens-file` / `AKB_SERVER_TOKENS_FILE`, or the same list inline in `--tokens-json` /
   `AKB_SERVER_TOKENS_JSON` (JSON or YAML): `[{token, name?, push: [patterns], pull: [patterns]}]`.
 - Patterns: a repository, `<prefix>/*` (any depth below it) or `*`. Push implies pull.
@@ -81,7 +112,10 @@ Writes need push access to the repository; with `--private`, reads need pull acc
 catalog lists only pullable repositories and the federation API needs pull access to every
 repository holding a federated bundle. `GET /akb/v1/token?service=akb-server&scope=repository:<name>:pull,push`
 (Basic credentials, password = a secret) issues a one-hour token limited to the intersection
-of the requested and allowed scopes (Docker token flow, used by oras and docker). Refusals:
+of the requested and allowed scopes (Docker token flow, used by oras and docker). `POST
+/akb/v1/token` takes the OAuth2 form (`grant_type=password&username=…&password=<secret>&scope=…`,
+or the request's credentials without `grant_type`; other grants get `400
+unsupported_grant_type`). Secrets are compared in constant time. Refusals:
 `401` with `WWW-Authenticate: Bearer realm=…,service="akb-server",scope=…` without credentials;
 `401 … error="insufficient_scope"` for an issued token lacking the scope (the client exchanges
 again); `403 DENIED … error="insufficient_scope"` for a configured secret lacking it. Token
@@ -95,14 +129,19 @@ base URL: `--public-url` (`AKB_SERVER_PUBLIC_URL`) when set. Otherwise
 `X-Forwarded-Proto` (`http` or `https`, else `http`) and the host from `X-Forwarded-Host`
 (else `Host`); the first value of a comma-separated list is used, and `Location` headers
 become absolute (`<scheme>://<host>/v2/…`). Without either, the base is `http://<Host>` and
-`Location` headers are relative. Set the flag only behind a proxy that overwrites these
+`Location` headers are relative. A `Host` or `X-Forwarded-Host` that is not a plain
+`host[:port]` is ignored (the listen address stands in), and `--public-url` must be an
+`http(s)://` URL with a plain host, checked at startup. Set the flag only behind a proxy that overwrites these
 headers (the Cloudflare Worker does).
 
 ## Metrics
 
 `GET /metrics` serves Prometheus text. With `--metrics-token` (`AKB_SERVER_METRICS_TOKEN`) it
 requires `Authorization: Bearer <token>` and answers `401` otherwise; unset, it is open. The
-token is never logged or shown by `--help`.
+token is never logged or shown by `--help`. Besides the `/v2` request metrics
+(`akb_http_requests_total`, `akb_http_request_duration_seconds`), `/akb/v1` requests are counted
+and timed as `akb_api_requests_total` and `akb_api_request_duration_seconds` (labels: route
+pattern, method, status), and `akb_bundles_held` gauges the federation index.
 
 ## Referrers and validation reports
 
@@ -166,7 +205,8 @@ Any other name answers `404` with a JSON error envelope.
 ## Manifest content negotiation
 
 Manifests are served as pushed. When the request's `Accept` excludes the stored media type
-(no `*/*`, `<type>/*` or exact match with `q > 0`), the answer is `404 MANIFEST_UNKNOWN`: the
+(the most specific matching range, exact over `<type>/*` over `*/*`, has `q = 0`, or none
+matches; the `q` name is case-insensitive), the answer is `404 MANIFEST_UNKNOWN`: the
 registry does not convert formats, the distribution-spec has no `406` error code, and the
 reference registry answers the same way. Without `Accept`, the stored bytes are returned.
 
@@ -174,6 +214,7 @@ reference registry answers the same way. Without `Accept`, the stored bytes are 
 
 `--bundle-digest sha512|any` (`AKB_SERVER_BUNDLE_DIGEST`, default `sha512`) applies to AI-XF
 bundle manifests only: under `sha512`, the manifest and its bundle layer must be sha512 digests
+(the config is the OCI empty descriptor, whose digest stays sha256)
 (`akb push` produces them by default; `akb push --digest-algorithm sha256` is the opt-out for
 registries that only take sha256). A bundle manifest pushed by tag is addressed with its layer's
 algorithm, so `oras copy` keeps the sha512 digest. Federation pins are then sha512 and

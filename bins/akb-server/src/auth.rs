@@ -18,7 +18,8 @@
 //!
 //! **Token endpoint** (Docker token flow, as oras and docker use it): `GET /akb/v1/token?
 //! service=akb-server&scope=repository:<name>:pull,push` with Basic credentials (password = a
-//! configured secret) returns `{token, access_token, expires_in, issued_at}`. The issued token
+//! configured secret) returns `{token, access_token, expires_in, issued_at, scope}`. `POST
+//! /akb/v1/token` takes the OAuth2 form (`grant_type=password&username=…&password=…&scope=…`). The issued token
 //! grants the intersection of the requested and the allowed actions (possibly none). It is an
 //! HMAC-SHA256-signed claim set whose key derives from the configured secrets, so every
 //! instance with the same tokens accepts it and changing the tokens revokes it.
@@ -306,6 +307,11 @@ fn b64() -> base64::engine::GeneralPurpose {
     base64::engine::general_purpose::URL_SAFE_NO_PAD
 }
 
+/// `true` when `a == b`, in time that depends only on the lengths.
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 /// `true` for a `pull:<pattern>` / `push:<pattern>` scope item.
 fn is_scope_item(s: &str) -> bool {
     s.starts_with("pull:") || s.starts_with("push:")
@@ -361,6 +367,13 @@ impl Authenticator {
                     });
                     scoped_open = true;
                 }
+                _ if is_scope_item(raw) => {
+                    // A stray scope (`plain,pull:*`, or a reordered list) must not become a
+                    // guessable full-access secret.
+                    anyhow::bail!(
+                        "token scope {raw:?} follows no <name>:<secret>:<scope> token; put it after the scoped token it belongs to"
+                    );
+                }
                 _ => {
                     secrets.push(Secret {
                         secret: raw.to_string(),
@@ -397,10 +410,35 @@ impl Authenticator {
     }
 
     fn secret(&self, presented: &str) -> Option<&Access> {
-        self.secrets
-            .iter()
-            .find(|s| s.secret == presented)
-            .map(|s| &s.access)
+        // Every configured secret is compared, each in constant time over its SHA-256, so
+        // neither the position nor the length of a match leaks through timing.
+        let presented = Sha256::digest(presented.as_bytes());
+        let mut found = None;
+        for s in &self.secrets {
+            if constant_time_eq(&Sha256::digest(s.secret.as_bytes()), &presented) && found.is_none()
+            {
+                found = Some(&s.access);
+            }
+        }
+        found
+    }
+
+    /// `true` when the configured credential behind `p` allows `action` on `repo`, whatever
+    /// the request's own scope: a secret's access, or for an issued token the access of the
+    /// configured secrets named like its subject (every one of them must allow it). Used for
+    /// namespace ownership, which concerns repositories other than the one pushed to.
+    pub fn credential_allows(&self, p: &Principal, action: Action, repo: &str) -> bool {
+        match p {
+            Principal::Secret(a) => a.allows(action, repo),
+            Principal::Issued(a) => {
+                let mut named = self.secrets.iter().filter(|s| s.access.name == a.name);
+                let mut any = false;
+                named.all(|s| {
+                    any = true;
+                    s.access.allows(action, repo)
+                }) && any
+            }
+        }
     }
 
     /// Issue a token for `access`.
@@ -421,8 +459,7 @@ impl Authenticator {
         let (body, sig) = token.strip_prefix(ISSUED_PREFIX)?.split_once('.')?;
         let want = hmac_sha256(&self.key, body.as_bytes());
         let got = b64().decode(sig).ok()?;
-        // Constant-time comparison.
-        if got.len() != want.len() || got.iter().zip(want).fold(0u8, |a, (x, y)| a | (x ^ y)) != 0 {
+        if !constant_time_eq(&got, &want) {
             return None;
         }
         let claims: Claims = serde_json::from_slice(&b64().decode(body).ok()?).ok()?;
@@ -549,7 +586,7 @@ fn first_header_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str>
 }
 
 /// `true` for a `host[:port]` that can go into a URL as is (DNS name, IPv4 or bracketed IPv6).
-fn is_plain_host(h: &str) -> bool {
+pub fn is_plain_host(h: &str) -> bool {
     !h.is_empty()
         && h.len() <= 255
         && h.bytes()
@@ -564,7 +601,9 @@ pub fn uses_forwarded_base(state: &AppState) -> bool {
 
 /// The public base URL: `--public-url`; else, with `--trust-forwarded-headers`,
 /// `<X-Forwarded-Proto>://<X-Forwarded-Host>` (each falling back to `http` and `Host`); else
-/// `http://<Host>`.
+/// `http://<Host>`. A `Host` or `X-Forwarded-Host` that is not a plain `host[:port]` is
+/// ignored (the listen address stands in), so request headers cannot inject text into
+/// challenges, `Location`s or federation refs.
 pub fn base_url(state: &AppState, headers: &HeaderMap) -> String {
     if let Some(u) = &state.config.public_url {
         return u.trim_end_matches('/').to_string();
@@ -573,6 +612,7 @@ pub fn base_url(state: &AppState, headers: &HeaderMap) -> String {
         headers
             .get(header::HOST)
             .and_then(|h| h.to_str().ok())
+            .filter(|h| is_plain_host(h))
             .map(str::to_string)
             .unwrap_or_else(|| state.config.listen.to_string())
     };
@@ -676,6 +716,64 @@ pub fn require(
     }
 }
 
+/// The scopes of `requested` in challenge form (`repository:<name>:<actions>` …).
+fn scope_list(requested: &Requested) -> String {
+    let mut scopes: Vec<String> = requested
+        .repositories
+        .iter()
+        .map(|r| {
+            format!(
+                "repository:{}:{}",
+                r.name,
+                r.actions.iter().cloned().collect::<Vec<_>>().join(",")
+            )
+        })
+        .collect();
+    if requested.catalog {
+        scopes.push("registry:catalog:*".into());
+    }
+    scopes.join(" ")
+}
+
+/// Issue a token for the requested scopes `access` allows: `{token, access_token, expires_in,
+/// issued_at, scope, access}`.
+fn grant(state: &AppState, access: &Access, requested: &Requested) -> Response {
+    let granted = intersect(access, requested);
+    let token = state.auth.issue(&granted);
+    let issued_at = akb_okf::Instant::now().to_rfc3339();
+    let mut access_list = vec![];
+    let mut scopes = vec![];
+    for (names, actions) in [
+        (&granted.push, vec![Action::Pull, Action::Push]),
+        (&granted.pull, vec![Action::Pull]),
+    ] {
+        for n in names {
+            let actions: Vec<&str> = actions.iter().map(|a| a.as_str()).collect();
+            scopes.push(format!("repository:{n}:{}", actions.join(",")));
+            access_list.push(json!({
+                "type": "repository",
+                "name": n,
+                "actions": actions,
+            }));
+        }
+    }
+    if requested.catalog {
+        scopes.push("registry:catalog:*".into());
+    }
+    (
+        StatusCode::OK,
+        axum::Json(json!({
+            "token": token,
+            "access_token": token,
+            "expires_in": TOKEN_TTL_SECS,
+            "issued_at": issued_at,
+            "scope": scopes.join(" "),
+            "access": access_list,
+        })),
+    )
+        .into_response()
+}
+
 /// `GET /akb/v1/token`: exchange Basic credentials (password = a configured secret) or a
 /// Bearer secret for a token limited to the requested scopes the secret allows.
 pub fn token_endpoint(
@@ -690,49 +788,49 @@ pub fn token_endpoint(
             .map(|(_, v)| v.as_str()),
     );
     let Some(Principal::Secret(access)) = state.auth.principal(headers) else {
-        let mut scopes: Vec<String> = requested
-            .repositories
-            .iter()
-            .map(|r| {
-                format!(
-                    "repository:{}:{}",
-                    r.name,
-                    r.actions.iter().cloned().collect::<Vec<_>>().join(",")
-                )
-            })
-            .collect();
-        if requested.catalog {
-            scopes.push("registry:catalog:*".into());
-        }
-        return challenge(state, headers, Some(&scopes.join(" "))).into_response();
+        return challenge(state, headers, Some(&scope_list(&requested))).into_response();
     };
-    let granted = intersect(&access, &requested);
-    let token = state.auth.issue(&granted);
-    let issued_at = akb_okf::Instant::now().to_rfc3339();
-    let mut access_list = vec![];
-    for (names, actions) in [
-        (&granted.push, vec![Action::Pull, Action::Push]),
-        (&granted.pull, vec![Action::Pull]),
-    ] {
-        for n in names {
-            access_list.push(json!({
-                "type": "repository",
-                "name": n,
-                "actions": actions.iter().map(|a| a.as_str()).collect::<Vec<_>>(),
-            }));
+    grant(state, &access, &requested)
+}
+
+/// `POST /akb/v1/token`: the OAuth2 form flow (`grant_type=password`, `username`,
+/// `password` = a configured secret, space-separated `scope`). Without `grant_type`, the
+/// request's Basic or Bearer credentials are used as with `GET`; `refresh_token` and other
+/// grants get `400 unsupported_grant_type` (this server issues no refresh tokens).
+pub fn token_form_endpoint(
+    state: &AppState,
+    headers: &HeaderMap,
+    form: &[(String, String)],
+) -> Response {
+    let field = |k: &str| form.iter().find(|(f, _)| f == k).map(|(_, v)| v.as_str());
+    let requested = parse_scopes(
+        form.iter()
+            .filter(|(k, _)| k == "scope")
+            .map(|(_, v)| v.as_str()),
+    );
+    let access = match field("grant_type") {
+        Some("password") => field("password")
+            .and_then(|p| state.auth.secret(p))
+            .cloned(),
+        None => match state.auth.principal(headers) {
+            Some(Principal::Secret(a)) => Some(a),
+            _ => None,
+        },
+        Some(other) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                axum::Json(json!({
+                    "error": "unsupported_grant_type",
+                    "error_description": format!("grant_type {other:?} is not supported; use password (this server issues no refresh tokens)"),
+                })),
+            )
+                .into_response();
         }
+    };
+    match access {
+        Some(a) => grant(state, &a, &requested),
+        None => challenge(state, headers, Some(&scope_list(&requested))).into_response(),
     }
-    (
-        StatusCode::OK,
-        axum::Json(json!({
-            "token": token,
-            "access_token": token,
-            "expires_in": TOKEN_TTL_SECS,
-            "issued_at": issued_at,
-            "access": access_list,
-        })),
-    )
-        .into_response()
 }
 
 #[cfg(test)]
@@ -787,6 +885,45 @@ mod tests {
         let a = Authenticator::new(&["user:pass".into()], None, None).unwrap();
         assert!(a.secrets[0].access.is_full());
         assert_eq!(a.secrets[0].secret, "user:pass");
+    }
+
+    #[test]
+    fn stray_scope_items_are_refused_not_full_access_secrets() {
+        // F1: a scope after a plain secret, or first in the list, used to become a guessable
+        // full-access secret (`Authorization: Bearer pull:*`).
+        for tokens in [
+            vec!["plainsecret", "pull:*"],
+            vec!["pull:*"],
+            vec!["ro:x:pull:kb/a", "admin", "pull:*"],
+            vec!["push:kb/*", "ci:s:push:kb/*"],
+        ] {
+            let tokens: Vec<String> = tokens.into_iter().map(String::from).collect();
+            let e = Authenticator::new(&tokens, None, None)
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("follows no"), "{tokens:?}: {e}");
+        }
+        // A scope right after a scoped token still extends it.
+        let tokens: Vec<String> = ["admin", "ro:x:pull:kb/a", "pull:other/*"]
+            .map(String::from)
+            .to_vec();
+        let a = Authenticator::new(&tokens, None, None).unwrap();
+        assert_eq!(a.secrets.len(), 2);
+        assert!(a.secrets[1].access.allows(Action::Pull, "other/b"));
+        let mut h = HeaderMap::new();
+        h.insert(header::AUTHORIZATION, "Bearer pull:*".parse().unwrap());
+        assert_eq!(a.principal(&h), None);
+    }
+
+    #[test]
+    fn secrets_compare_in_constant_time() {
+        // I7: configured secrets go through `constant_time_eq`, like issued tokens.
+        assert!(constant_time_eq(b"abc", b"abc"));
+        assert!(!constant_time_eq(b"abc", b"abd") && !constant_time_eq(b"abc", b"ab"));
+        let a = Authenticator::new(&["first".into(), "second".into()], None, None).unwrap();
+        assert_eq!(a.secret("second").unwrap().name, "token-2");
+        assert_eq!(a.secret("first").unwrap().name, "token-1");
+        assert!(a.secret("secon").is_none() && a.secret("").is_none());
     }
 
     #[test]
@@ -872,6 +1009,25 @@ mod tests {
         assert!(a.verify_issued(&bad).is_none());
         let other = Authenticator::new(&["different".into()], None, None).unwrap();
         assert!(other.verify_issued(&t).is_none());
+    }
+
+    #[test]
+    fn issued_tokens_carry_their_credentials_ownership() {
+        let a =
+            Authenticator::new(&["admin".into(), "team:t:push:team/*".into()], None, None).unwrap();
+        let narrow = |name: &str| Access {
+            name: name.into(),
+            push: vec!["team/x".into()],
+            ..Default::default()
+        };
+        let admin = Principal::Issued(narrow("token-1"));
+        let team = Principal::Issued(narrow("team"));
+        assert!(a.credential_allows(&admin, Action::Push, "kb/a"));
+        assert!(!a.credential_allows(&team, Action::Push, "kb/a"));
+        assert!(a.credential_allows(&team, Action::Push, "team/y"));
+        assert!(!a.credential_allows(&Principal::Issued(narrow("nobody")), Action::Push, "team/x"));
+        let secret = Principal::Secret(a.secrets[1].access.clone());
+        assert!(!a.credential_allows(&secret, Action::Push, "kb/a"));
     }
 
     #[test]

@@ -8,6 +8,7 @@
 //!   the `--bundle-digest` policy (AI-XF bundle manifests are sha512 by default).
 //! - [`federation`]: the index of held bundles and the push policy.
 //! - [`reports`]: `--attach-reports`, validation reports attached to pushed bundles.
+//! - [`accept`]: `Accept` negotiation with `q` values and range specificity.
 //! - [`api`]: `/akb/v1/` federation, bundles, resolve, concepts, search, schemas, token.
 //! - [`storage`]: filesystem, S3-compatible (R2) and in-memory backends.
 //! - [`gc`]: garbage collection of unreferenced blobs.
@@ -17,6 +18,7 @@
 //! Background tasks of [`serve`]: the federation index reload, the reaper of upload sessions
 //! idle for longer than `--upload-ttl`, and (with `--gc-interval`) periodic garbage collection.
 
+pub mod accept;
 pub mod api;
 pub mod auth;
 pub mod config;
@@ -82,13 +84,39 @@ pub async fn collect_garbage(
     dry_run: bool,
 ) -> std::io::Result<gc::GcReport> {
     let _w = state.gc_lock.write().await;
-    gc::collect(state.storage.as_ref(), grace, dry_run).await
+    let opts = gc::GcOptions {
+        grace,
+        dry_run,
+        index_dir: Some(state.federation.root().to_path_buf()),
+        // The upload reaper task handles sessions (it skips those in flight).
+        upload_ttl: None,
+    };
+    gc::collect_with(state.storage.as_ref(), &opts).await
 }
 
-/// `akb-server gc`: open the storage, collect once, return the report.
+/// `akb-server gc`: open the storage, collect once (blobs, links, the federation index of a
+/// directory storage, idle upload sessions), return the report. Refuses `--memory` and a
+/// storage directory that does not exist.
 pub async fn run_gc(args: &GcArgs) -> anyhow::Result<gc::GcReport> {
+    match args.store.spec().map_err(anyhow::Error::msg)? {
+        config::StorageSpec::Memory => anyhow::bail!(
+            "akb-server gc collects a persistent storage; --memory would always be empty (pass --storage <dir|s3://…|r2://…>)"
+        ),
+        config::StorageSpec::Dir(d) if !d.is_dir() => anyhow::bail!(
+            "{}: no such storage directory (akb-server gc never creates one)",
+            d.display()
+        ),
+        _ => {}
+    }
     let opened = storage::open(&args.store).await?;
-    Ok(gc::collect(opened.storage.as_ref(), args.grace, args.dry_run).await?)
+    let index_dir = opened.index_tmp.is_none().then(|| opened.index_dir.clone());
+    let opts = gc::GcOptions {
+        grace: args.grace,
+        dry_run: args.dry_run,
+        index_dir,
+        upload_ttl: Some(args.upload_ttl),
+    };
+    Ok(gc::collect_with(opened.storage.as_ref(), &opts).await?)
 }
 
 /// The HTTP application.
@@ -107,7 +135,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/akb/v1/concepts/{namespace}/{*id}", get(api::concept))
         .route("/akb/v1/search", get(api::search_all))
         .route("/akb/v1/schemas/{file}", get(api::schema))
-        .route("/akb/v1/token", get(api::token))
+        .route("/akb/v1/token", get(api::token).post(api::token_form))
+        .route_layer(axum::middleware::from_fn(api::track))
         .layer(
             ServiceBuilder::new()
                 .layer(RequestBodyLimitLayer::new(1 << 20))
@@ -186,6 +215,9 @@ pub async fn serve(
 ) -> anyhow::Result<RunningServer> {
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     let addr = listener.local_addr()?;
+    // The bound address (with its real port) stands in for a missing or unusable Host.
+    let mut config = config;
+    config.listen = addr;
     let state = build_state(config).await?;
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     {

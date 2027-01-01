@@ -1652,8 +1652,14 @@ fn oci_err(e: akb_oci::OciError) -> OkfError {
         E::Refused(_) => OkfError::usage(e.to_string()),
         E::Digest(_) | E::Invalid(_) => OkfError::validation(e.to_string()),
         E::Registry { status: 400, .. } => OkfError::validation(e.to_string()),
-        E::Unauthorized { .. } => OkfError::io(e.to_string()).with_hint(
-            "set AKB_REGISTRY_TOKEN, or AKB_REGISTRY_USERNAME and AKB_REGISTRY_PASSWORD",
+        E::Unauthorized { .. } | E::Registry { status: 401, .. } => OkfError::auth(e.to_string())
+            .with_hint(
+                "set AKB_REGISTRY_TOKEN, or AKB_REGISTRY_USERNAME and AKB_REGISTRY_PASSWORD",
+            ),
+        E::Registry {
+            status: 403 | 405, ..
+        } => OkfError::auth(e.to_string()).with_hint(
+            "the credentials lack this scope, or the registry refuses the operation (read-only)",
         ),
         _ => OkfError::io(e.to_string()),
     }
@@ -1713,10 +1719,12 @@ fn server_json(url: &str, insecure: bool) -> Result<Value, OkfError> {
         .as_str()
         .map(str::to_string)
         .unwrap_or_else(|| format!("{url}: HTTP {status}"));
-    Err(if status.as_u16() == 404 || status.as_u16() == 400 {
-        OkfError::validation(msg)
-    } else {
-        OkfError::io(msg)
+    Err(match status.as_u16() {
+        400 | 404 => OkfError::validation(msg),
+        401 | 403 | 405 => OkfError::auth(msg).with_hint(
+            "set AKB_REGISTRY_TOKEN, or AKB_REGISTRY_USERNAME and AKB_REGISTRY_PASSWORD, with pull access",
+        ),
+        _ => OkfError::io(msg),
     })
 }
 
@@ -1835,6 +1843,7 @@ pub fn push(a: PushArgs, now: Instant) -> CmdResult {
         "files": r.files,
         "layer_uploaded": r.layer_uploaded,
         "skipped_symlinks": r.skipped_symlinks,
+        "skipped_hidden": r.skipped_hidden,
         "annotations": r.annotations,
         "report": report,
     }))

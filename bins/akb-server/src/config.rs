@@ -76,6 +76,29 @@ pub fn parse_duration(s: &str) -> Result<Duration, String> {
     Ok(total)
 }
 
+/// Parse `--public-url`: `http://` or `https://`, a plain `host[:port]` (no user info) and an
+/// optional path of unreserved characters (no query or fragment), since the value goes into
+/// token realms, `Location` headers and federation refs verbatim.
+pub fn parse_public_url(s: &str) -> Result<String, String> {
+    let rest = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+        .ok_or_else(|| format!("{s:?}: expected an http:// or https:// URL"))?;
+    let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    if !crate::auth::is_plain_host(host) {
+        return Err(format!("{s:?}: {host:?} is not a host[:port]"));
+    }
+    let path_ok = path
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'.' | b'_' | b'~' | b'%'));
+    if !path_ok {
+        return Err(format!(
+            "{s:?}: the path may only hold letters, digits and - . _ ~ % / (no query or fragment)"
+        ));
+    }
+    Ok(s.to_string())
+}
+
 /// Where the registry keeps its data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StorageSpec {
@@ -202,9 +225,9 @@ pub struct Config {
     /// Storage.
     #[command(flatten)]
     pub store: StorageArgs,
-    /// Public base URL (`https://registry.example.com`); its host is used in federation refs.
-    /// Default: the request's Host header.
-    #[arg(long, env = "AKB_SERVER_PUBLIC_URL")]
+    /// Public base URL (`https://registry.example.com`, optionally with a path); its host is
+    /// used in federation refs. Default: the request's Host header.
+    #[arg(long, env = "AKB_SERVER_PUBLIC_URL", value_parser = parse_public_url)]
     pub public_url: Option<String>,
     /// Repository prefix of federated bundles: `<prefix>/<namespace>`.
     #[arg(long, env = "AKB_SERVER_REPO_PREFIX", default_value = "kb")]
@@ -214,8 +237,9 @@ pub struct Config {
     pub read_only: bool,
     /// Tokens (comma-separated). A plain `<secret>` has full access; `<name>:<secret>:<scope>`
     /// with scopes `pull:<pattern>` or `push:<pattern>` (push implies pull; a pattern is a
-    /// repository, `<prefix>/*` or `*`), e.g. `ci:s3cret:push:kb/*,pull:*`. Without any
-    /// token (here or in --tokens-file), pushes are anonymous.
+    /// repository, `<prefix>/*` or `*`), e.g. `ci:s3cret:push:kb/*,pull:*`. A scope item
+    /// extends the scoped token before it; one that follows no scoped token is refused at
+    /// startup. Without any token (here or in --tokens-file), pushes are anonymous.
     #[arg(
         long = "token",
         env = "AKB_SERVER_TOKENS",
@@ -236,6 +260,10 @@ pub struct Config {
     /// Largest accepted blob in bytes.
     #[arg(long, env = "AKB_SERVER_MAX_BLOB_SIZE", default_value_t = 1 << 30)]
     pub max_blob_size: u64,
+    /// Largest AI-XF bundle layer in bytes that the federation index unpacks; a bigger bundle
+    /// push is refused (`MANIFEST_INVALID`). Layers are streamed to disk, never held in memory.
+    #[arg(long, env = "AKB_SERVER_MAX_BUNDLE_SIZE", default_value_t = 256 << 20)]
+    pub max_bundle_size: u64,
     /// Upload sessions idle for longer than this are deleted (e.g. `24h`, `30m`).
     #[arg(long, env = "AKB_SERVER_UPLOAD_TTL", default_value = "24h", value_parser = parse_duration)]
     pub upload_ttl: Duration,
@@ -259,7 +287,10 @@ pub struct Config {
         default_value = "sha512"
     )]
     pub bundle_digest: BundleDigest,
-    /// Namespace policy for pushed AI-XF bundles.
+    /// Namespace policy for pushed AI-XF bundles. Under `any`, a namespace already held from
+    /// one repository is only taken over by a push to another repository when the pusher may
+    /// also push to the holding repository or to `<prefix>/<namespace>`; without tokens every
+    /// pusher may, so keep `match` for registries shared by teams.
     #[arg(
         long,
         env = "AKB_SERVER_NAMESPACE_POLICY",
@@ -331,8 +362,7 @@ impl MetricsToken {
 
     /// `true` when `presented` is the token (constant-time comparison).
     pub fn matches(&self, presented: &str) -> bool {
-        let (a, b) = (self.0.as_bytes(), presented.as_bytes());
-        a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+        crate::auth::constant_time_eq(self.0.as_bytes(), presented.as_bytes())
     }
 }
 
@@ -342,8 +372,11 @@ impl std::fmt::Debug for MetricsToken {
     }
 }
 
-/// `akb-server gc`: one mark-and-sweep garbage collection.
+/// `akb-server gc`: one mark-and-sweep garbage collection. `--memory` is refused (an
+/// in-memory store is always empty here), and so is a `--storage` directory that does not
+/// exist (it is never created).
 #[derive(Debug, Clone, Args)]
+#[command(mut_arg("memory", |a| a.hide(true)))]
 pub struct GcArgs {
     /// Storage.
     #[command(flatten)]
@@ -355,6 +388,10 @@ pub struct GcArgs {
     /// manifest has not been pushed yet survive.
     #[arg(long, default_value = "1h", value_parser = parse_duration)]
     pub grace: Duration,
+    /// Upload sessions idle for longer than this are deleted (as a running server's
+    /// `--upload-ttl` does).
+    #[arg(long, env = "AKB_SERVER_UPLOAD_TTL", default_value = "24h", value_parser = parse_duration)]
+    pub upload_ttl: Duration,
 }
 
 /// Subcommands.
@@ -482,10 +519,13 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        let c = Cli::try_parse_from(["akb-server", "gc", "--memory"])
+        let c = Cli::try_parse_from(["akb-server", "gc", "--storage", "/r"])
             .unwrap()
             .into_command();
-        assert!(matches!(c, Command::Gc(g) if g.grace == Duration::from_secs(3600)));
+        assert!(
+            matches!(c, Command::Gc(g) if g.grace == Duration::from_secs(3600)
+            && g.upload_ttl == Duration::from_secs(86_400))
+        );
         // Serve flags do not combine with a subcommand.
         assert!(Cli::try_parse_from(["akb-server", "--memory", "gc"]).is_err());
     }

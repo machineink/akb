@@ -209,23 +209,24 @@ A running container keeps the environment it started with. After you change a va
 | `AKB_SERVER_R2_ACCOUNT_ID` | var | (set at deploy) | Account that owns the bucket. The endpoint is `https://<account>.r2.cloudflarestorage.com`. |
 | `AKB_SERVER_S3_ACCESS_KEY_ID`, `AKB_SERVER_S3_SECRET_ACCESS_KEY` | **secret** (required) | none | R2 API token with Object Read & Write on the bucket. |
 | `AKB_SERVER_S3_REGION` | var | `auto` (akb-server) | Rarely needed for R2. |
-| `AKB_SERVER_PUBLIC_URL` | var | empty | Public base URL, for example `https://registry.example.com`. Federation `ref`s and the `WWW-Authenticate` token realm use it. When it is empty, akb-server falls back to `http://<Host>`. The Worker preserves the `Host` header, but the scheme is `http`, so set this for HTTPS clients. |
-| `AKB_SERVER_TOKENS` | **secret** | none | Comma-separated bearer tokens with full push (and, with `--private`, pull) rights. |
+| `AKB_SERVER_PUBLIC_URL` | var | empty | Public base URL, for example `https://registry.example.com` (must be `http(s)://` with a plain host; checked at startup). Federation `ref`s and the `WWW-Authenticate` token realm use it. When it is empty, akb-server falls back to `http://<Host>` (a `Host` that is not a plain `host[:port]` is ignored). The Worker preserves the `Host` header, but the scheme is `http`, so set this for HTTPS clients. |
+| `AKB_SERVER_TOKENS` | **secret** | none | Comma-separated bearer tokens with full push (and, with `--private`, pull) rights, or `<name>:<secret>:<scope>` entries. A `pull:`/`push:` item that follows no scoped entry is refused at startup (it would otherwise be a guessable secret). |
 | `AKB_SERVER_TOKENS_JSON` | **secret** | none | Scoped tokens, inline, using the `--tokens-file` schema: `[{"token": "…", "push": ["kb/team-*"], "pull": ["kb/*"]}]`. `AKB_SERVER_TOKENS_FILE` (the path form) is not used on Cloudflare because the container disk is ephemeral. Size limits: a Worker secret holds at most **5 KB** ([Workers limits](https://developers.cloudflare.com/workers/platform/limits/#environment-variables), dateModified 2026-12-22), and a container environment variable at most 16,000 bytes (name plus value; 640,000 bytes in total, per [Containers limits](https://developers.cloudflare.com/containers/platform/limits/#environment-variable-limits)). The 5 KB Worker limit is the one that binds. |
 | `AKB_ALLOW_ANONYMOUS_PUSH` | var (Worker only) | `false` | The Worker refuses to start the container without `AKB_SERVER_TOKENS`/`AKB_SERVER_TOKENS_JSON` unless this is `true` or `AKB_SERVER_READ_ONLY` is set. |
 | `AKB_SERVER_PRIVATE` | var | unset | `true` requires a token for pulls and the federation API too. |
 | `AKB_SERVER_READ_ONLY` | var | unset | `true` refuses all writes. Use it for read replicas or a backup window. |
-| `AKB_SERVER_NAMESPACE_POLICY` | var | `match` | `match`: `kb/<ns>` must declare namespace `<ns>` (AI-XF §9.1). `any`: any repository is accepted. |
-| `AKB_SERVER_BUNDLE_DIGEST` | var | `sha512` | `sha512`: AI-XF bundle manifests and all their descriptors must use `sha512:` digests (what `akb push` produces by default); other OCI artifacts may use sha256. `any`: accept sha256 bundles too (for `akb push --digest-algorithm sha256` or third-party tools). Federation manifests pin bundles by `sha512:` digests. |
+| `AKB_SERVER_NAMESPACE_POLICY` | var | `match` | `match`: `kb/<ns>` must declare namespace `<ns>` (AI-XF §9.1). `any`: any repository is accepted, but a namespace already held from one repository is only taken over by a pusher that may also push to the holding repository or to `kb/<ns>`. Keep `match` when teams share the registry. |
+| `AKB_SERVER_BUNDLE_DIGEST` | var | `sha512` | `sha512`: the manifest and the bundle layer of AI-XF bundles must use `sha512:` digests (what `akb push` produces by default; the config stays the OCI empty descriptor, whose digest is sha256); other OCI artifacts may use sha256. `any`: accept sha256 bundles too (for `akb push --digest-algorithm sha256` or third-party tools). Federation manifests pin bundles by `sha512:` digests. |
 | `AKB_SERVER_ATTACH_REPORTS` | var | `true` | Generate a validation report (OKF, AI-XF level, LinkML, SHACL findings) for each pushed AI-XF bundle and store it as an OCI referrer (`application/vnd.akb.validation-report.v1+json`). Consumers check it with `akb discover` or `akb federation pull --require-report`. |
 | `AKB_SERVER_TRUST_FORWARDED_HEADERS` | var | `true` | Derive the public scheme and host from the Worker's `X-Forwarded-Proto`/`X-Forwarded-Host` when `AKB_SERVER_PUBLIC_URL` is empty, so token realms and `Location` headers use `https://`. |
 | `AKB_SERVER_METRICS_TOKEN` | secret | (unset) | When set, `/metrics` requires `Authorization: Bearer <token>`; otherwise it is public. |
 | `AKB_SERVER_REQUIRE_LEVEL` | var | unset | Reject AI-XF bundles below conformance level 0–3. |
 | `AKB_SERVER_REJECT_INVALID` | var | unset | `true` rejects bundles with OKF/AI-XF validation errors. |
 | `AKB_SERVER_MAX_BLOB_SIZE` | var | 1 GiB | Largest accepted blob. |
+| `AKB_SERVER_MAX_BUNDLE_SIZE` | var | 256 MiB | Largest AI-XF bundle layer the federation index unpacks (bigger bundle pushes are refused). Layers are streamed to the container disk, so memory use does not grow with the bundle. |
 | `AKB_SERVER_REPO_PREFIX`, `AKB_SERVER_FEDERATION`, `AKB_SERVER_PRECEDENCE`, `AKB_SERVER_VOCAB_TYPES`, `AKB_SERVER_VOCAB_RELS`, `AKB_SERVER_API_TIMEOUT` | var | akb-server defaults | Federation settings; see `akb-server --help`. |
 | `AKB_SERVER_GC_INTERVAL` | var | `6h` | Background garbage collection while the container is running (see GC below). |
-| `AKB_SERVER_UPLOAD_TTL` | var | `24h` | Abandoned upload sessions older than this are removed. |
+| `AKB_SERVER_UPLOAD_TTL` | var | `24h` | Abandoned upload sessions idle for longer than this are removed (by the running server, and by the one-off `akb-server gc`). |
 | `AKB_SERVER_LOG_FORMAT` | var | `json` | `json` (one object per line; best for Cloudflare logs) or `pretty`. |
 | `RUST_LOG` | var | `info` | tracing filter, for example `info,akb_server=debug`. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | var | empty | OTLP/HTTP collector base URL. akb-server appends `/v1/traces`. Empty: no trace export. |
@@ -298,6 +299,8 @@ Deleting manifests or moving tags leaves unreferenced blobs, and abandoned uploa
     -e AKB_SERVER_S3_ACCESS_KEY_ID=… -e AKB_SERVER_S3_SECRET_ACCESS_KEY=… \
     akb-server gc          # see `akb-server gc --help`
   ```
+
+  The one-off run deletes unreferenced blobs and links older than `--grace` (1h), and upload sessions idle for longer than `--upload-ttl` (`AKB_SERVER_UPLOAD_TTL`, 24h). It refuses `--memory`, and a `--storage` directory that does not exist.
 
   Run it at a quiet time. The grace period protects blobs uploaded moments ago that are not yet referenced by a manifest. You can schedule this as a cron job, for example a scheduled GitHub Actions workflow.
 

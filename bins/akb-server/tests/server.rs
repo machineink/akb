@@ -1239,6 +1239,21 @@ async fn health_endpoints_and_unknown_routes() {
         r.headers()["docker-distribution-api-version"],
         "registry/2.0"
     );
+    // I8: an unknown endpoint is not a NAME_UNKNOWN repository.
+    let r = http
+        .get(format!("{}/v2/kb/x/nonsense", s.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 404);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["errors"][0]["code"], "UNSUPPORTED", "{v}");
+    assert!(
+        v["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("no such endpoint")
+    );
     let r = http
         .get(format!("{}/v2/kb/x/manifests/nope", s.url()))
         .send()
@@ -1865,6 +1880,9 @@ async fn bundle_digest_policy_requires_sha512_for_aixf_bundles() {
             .unwrap()
             .starts_with("sha256:")
     );
+    // I8: the refused push leaves no repository behind.
+    let (_, catalog) = get_json(&format!("{}/v2/_catalog", s.url())).await;
+    assert_eq!(catalog["repositories"], json!([]), "{catalog}");
     // … sha512 ones are held, pinned by their sha512 digest.
     let pushed = push(&s, &dir, "kb/household:v1").await.unwrap();
     let (_, v) = get_json(&format!("{}/akb/v1/bundles/household", s.url())).await;
@@ -2418,5 +2436,588 @@ async fn metrics_token_guards_metrics() {
         .await
         .unwrap();
     assert_eq!(r.status(), 200);
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn host_headers_that_are_not_plain_hosts_are_ignored() {
+    // F7: the Host header went unchecked into WWW-Authenticate and federation refs.
+    let s = start(&["--memory", "--token", "sekret"]).await;
+    let http = reqwest::Client::new();
+    let resp = http
+        .post(format!("{}/v2/t/a/blobs/uploads/", s.url()))
+        .header("host", "a\",error=\"x")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 401);
+    let challenge = www_authenticate(&resp);
+    assert!(
+        challenge.starts_with(&format!("Bearer realm=\"{}/akb/v1/token\",", s.url())),
+        "{challenge}"
+    );
+    assert!(!challenge.contains("error=\"x"), "{challenge}");
+    // A plain Host is still used as is.
+    let resp = http
+        .post(format!("{}/v2/t/a/blobs/uploads/", s.url()))
+        .header("host", "kb.example.com:5000")
+        .send()
+        .await
+        .unwrap();
+    assert!(www_authenticate(&resp).contains("realm=\"http://kb.example.com:5000/akb/v1/token\""));
+    let opts = PushOptions {
+        client: ClientOptions {
+            credentials: Credentials::Token("sekret".into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    push_bundle(
+        &workspace("testdata/aixf-federation/data-eng"),
+        &reference(&s, "kb/data-eng:v1"),
+        &opts,
+    )
+    .await
+    .unwrap();
+    let v: Value = http
+        .get(format!("{}/akb/v1/federation", s.url()))
+        .header("host", "evil.example/x y")
+        .header("accept", "application/json")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        v["bundles"][0]["ref"],
+        format!("{}/kb/data-eng:v1", s.registry()),
+        "{v}"
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[test]
+fn public_urls_are_validated_at_startup() {
+    // I6: `--public-url` must be an http(s) URL with a plain host.
+    let parse = |u: &str| Config::try_parse_from(["akb-server", "--memory", "--public-url", u]);
+    for good in [
+        "https://kb.example.com",
+        "http://127.0.0.1:5000/",
+        "https://[::1]:8443/registry",
+    ] {
+        assert!(parse(good).is_ok(), "{good}");
+    }
+    for bad in [
+        "ftp://x y/",
+        "kb.example.com",
+        "https://",
+        "https://a\"b",
+        "https://kb.example.com/a b",
+        "https://kb.example.com/?q=1",
+        "https://user@kb.example.com",
+    ] {
+        assert!(parse(bad).is_err(), "{bad}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn federation_manifest_negotiates_with_q_values_and_varies_on_accept() {
+    // F6: `application/json;q=0` got JSON, and the response did not say it varies by Accept.
+    let s = start(&["--memory"]).await;
+    let http = reqwest::Client::new();
+    let url = format!("{}/akb/v1/federation", s.url());
+    for (accept, want) in [
+        ("application/json;q=0, application/yaml", "application/yaml"),
+        ("application/yaml, application/json", "application/yaml"),
+        ("application/json", "application/json"),
+        ("*/*", "application/yaml"),
+    ] {
+        let r = http
+            .get(&url)
+            .header("accept", accept)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        let ct = r.headers()["content-type"].to_str().unwrap().to_string();
+        assert!(ct.starts_with(want), "{accept}: {ct}");
+        let vary: Vec<String> = r
+            .headers()
+            .get_all("vary")
+            .iter()
+            .map(|v| v.to_str().unwrap().to_ascii_lowercase())
+            .collect();
+        assert!(
+            vary.iter()
+                .any(|v| v.split(',').any(|p| p.trim() == "accept")),
+            "{accept}: {vary:?}"
+        );
+    }
+    s.shutdown().await.unwrap();
+}
+
+/// A copy of data-eng whose manifest is `generated` at `when` (so its digest differs).
+fn data_eng_generated(when: &str) -> tempfile::TempDir {
+    let when = when.to_string();
+    bundle_copy(&workspace("testdata/aixf-federation/data-eng"), move |t| {
+        t.replace(
+            "generated: 2026-09-26T09:00:00Z",
+            &format!("generated: {when}"),
+        )
+    })
+}
+
+async fn held_bundle(s: &RunningServer, ns: &str) -> Value {
+    let (_, v) = get_json(&format!("{}/akb/v1/bundles", s.url())).await;
+    v["bundles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["namespace"] == ns)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+async fn delete_manifest(s: &RunningServer, repo: &str, digest: &Digest) -> u16 {
+    reqwest::Client::new()
+        .delete(format!("{}/v2/{repo}/manifests/{digest}", s.url()))
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .as_u16()
+}
+
+fn token_opts(token: &str) -> PushOptions {
+    PushOptions {
+        client: ClientOptions {
+            credentials: Credentials::Token(token.into()),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn namespaces_held_elsewhere_are_not_taken_over() {
+    // F2: under --namespace-policy any, a pusher limited to team/* took over a namespace held
+    // from kb/data-eng by pushing a bundle that declares it to team/evil.
+    let s = start(&[
+        "--memory",
+        "--namespace-policy",
+        "any",
+        "--token",
+        "admin,team:t3am:push:team/*",
+    ])
+    .await;
+    let dir = workspace("testdata/aixf-federation/data-eng");
+    let original = push_bundle(&dir, &reference(&s, "kb/data-eng:1"), &token_opts("admin"))
+        .await
+        .unwrap();
+    let evil = data_eng_generated("2026-12-01T00:00:00Z");
+    let err = push_bundle(
+        evil.path(),
+        &reference(&s, "team/evil:1"),
+        &token_opts("t3am"),
+    )
+    .await
+    .unwrap_err();
+    let detail = manifest_invalid(&err);
+    assert!(
+        detail["reasons"][0]
+            .as_str()
+            .unwrap()
+            .contains("is held from `kb/data-eng`"),
+        "{detail}"
+    );
+    // The token flow (an issued token scoped to team/evil only) is refused the same way.
+    let err = push_bundle(
+        evil.path(),
+        &reference(&s, "team/evil:1"),
+        &basic_opts("team", "t3am"),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        manifest_invalid(&err)["reasons"][0]
+            .as_str()
+            .unwrap()
+            .contains("is held from")
+    );
+    let held = held_bundle(&s, "data-eng").await;
+    assert_eq!(held["repository"], "kb/data-eng");
+    assert_eq!(held["digest"], original.manifest_digest.to_string());
+    // The team may still push bundles of namespaces nobody holds …
+    let other = bundle_copy(&dir, |t| {
+        t.replace("namespace: data-eng", "namespace: team-data")
+    });
+    push_bundle(
+        other.path(),
+        &reference(&s, "team/data:1"),
+        &token_opts("t3am"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        held_bundle(&s, "team-data").await["repository"],
+        "team/data"
+    );
+    // … and a pusher with access to the holding repository may move the namespace (here
+    // through the token flow, whose issued token only names team/evil).
+    push_bundle(
+        evil.path(),
+        &reference(&s, "team/evil:1"),
+        &basic_opts("x", "admin"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(held_bundle(&s, "data-eng").await["repository"], "team/evil");
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_the_held_manifest_falls_back_to_a_remaining_tagged_bundle() {
+    // F3: deleting the held manifest dropped the namespace although `1` was still tagged, and
+    // a restart did not bring it back.
+    let t = tempfile::tempdir().unwrap();
+    let storage = t.path().join("store");
+    let storage = storage.to_str().unwrap();
+    let s = start(&["--storage", storage]).await;
+    let beta1 = push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap();
+    let newer = data_eng_generated("2026-10-01T00:00:00Z");
+    let beta2 = push(&s, newer.path(), "kb/data-eng:latest").await.unwrap();
+    assert_eq!(
+        held_bundle(&s, "data-eng").await["digest"],
+        beta2.manifest_digest.to_string()
+    );
+    assert_eq!(
+        delete_manifest(&s, "kb/data-eng", &beta2.manifest_digest).await,
+        202
+    );
+    let held = held_bundle(&s, "data-eng").await;
+    assert_eq!(held["digest"], beta1.manifest_digest.to_string(), "{held}");
+    assert_eq!(held["tags"], json!(["1"]));
+    assert_eq!(held["latest"], Value::Null);
+    let (_, c) = get_json(&format!(
+        "{}/akb/v1/concepts/data-eng/orders-table",
+        s.url()
+    ))
+    .await;
+    assert_eq!(c["provenance"]["digest"], beta1.manifest_digest.to_string());
+    s.shutdown().await.unwrap();
+    let s = start(&["--storage", storage]).await;
+    assert_eq!(
+        held_bundle(&s, "data-eng").await["digest"],
+        beta1.manifest_digest.to_string()
+    );
+    // Without a tagged bundle left, the namespace is no longer held.
+    assert_eq!(
+        delete_manifest(&s, "kb/data-eng", &beta1.manifest_digest).await,
+        202
+    );
+    assert_eq!(held_bundle(&s, "data-eng").await, Value::Null);
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn held_tags_list_every_tag_at_the_held_digest() {
+    // F4: `tags` only kept tags of the previous push when the previous held digest matched.
+    let s = start(&["--memory"]).await;
+    let beta2_dir = data_eng_generated("2026-10-01T00:00:00Z");
+    let beta2 = push(&s, beta2_dir.path(), "kb/data-eng:2").await.unwrap();
+    push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap();
+    push(&s, beta2_dir.path(), "kb/data-eng:latest")
+        .await
+        .unwrap();
+    let held = held_bundle(&s, "data-eng").await;
+    assert_eq!(held["digest"], beta2.manifest_digest.to_string());
+    assert_eq!(held["tags"], json!(["2", "latest"]), "{held}");
+    assert_eq!(held["latest"], beta2.manifest_digest.to_string());
+    s.shutdown().await.unwrap();
+}
+
+fn index_entries(storage: &Path) -> Vec<String> {
+    let mut out = vec![];
+    let root = storage.join("akb-index");
+    for alg in std::fs::read_dir(&root).unwrap() {
+        let alg = alg.unwrap();
+        if !alg.file_type().unwrap().is_dir() {
+            out.push(alg.file_name().to_string_lossy().to_string());
+            continue;
+        }
+        for e in std::fs::read_dir(alg.path()).unwrap() {
+            out.push(format!(
+                "{}:{}",
+                alg.file_name().to_string_lossy(),
+                e.unwrap().file_name().to_string_lossy()
+            ));
+        }
+    }
+    out.sort();
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn refused_pushes_and_deleted_bundles_leave_no_unpacked_directories() {
+    // F5: refused pushes kept their unpacked layer under akb-index/, and GC never removed the
+    // entries of deleted bundle manifests. I8: refused pushes left empty repositories.
+    let t = tempfile::tempdir().unwrap();
+    let storage = t.path().join("store");
+    let s = start(&["--storage", storage.to_str().unwrap(), "--reject-invalid"]).await;
+    let dir = workspace("testdata/aixf-federation/data-eng");
+    let kept = push(&s, &dir, "kb/data-eng:1").await.unwrap();
+    // Wrong repository, no namespace, invalid.
+    push(&s, &dir, "kb/gamma:1").await.unwrap_err();
+    let anon = bundle_copy(&dir, |t| {
+        t.lines()
+            .filter(|l| !l.starts_with("namespace:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    push(&s, anon.path(), "kb/anon:1").await.unwrap_err();
+    let broken = data_eng_generated("2026-10-01T00:00:00Z");
+    std::fs::write(
+        broken.path().join("concepts/dup.md"),
+        "---\ntype: Table\nid: customers\n---\nDuplicate id.\n",
+    )
+    .unwrap();
+    push(&s, broken.path(), "kb/data-eng:2").await.unwrap_err();
+    assert_eq!(
+        index_entries(&storage),
+        vec![kept.manifest_digest.to_string()]
+    );
+    let (_, catalog) = get_json(&format!("{}/v2/_catalog", s.url())).await;
+    assert_eq!(catalog["repositories"], json!(["kb/data-eng"]), "{catalog}");
+    // A deleted bundle's entry goes with the next collection after the grace period.
+    let other = data_eng_generated("2026-11-01T00:00:00Z");
+    let gone = push(&s, other.path(), "kb/data-eng:3").await.unwrap();
+    assert_eq!(
+        delete_manifest(&s, "kb/data-eng", &gone.manifest_digest).await,
+        202
+    );
+    let r = akb_server::collect_garbage(&s.state, std::time::Duration::from_secs(3600), false)
+        .await
+        .unwrap();
+    assert_eq!(r.index_entries_removed, 0);
+    let r = akb_server::collect_garbage(&s.state, std::time::Duration::ZERO, false)
+        .await
+        .unwrap();
+    assert_eq!(r.index_entries_removed, 1, "{r:?}");
+    assert_eq!(
+        index_entries(&storage),
+        vec![kept.manifest_digest.to_string()]
+    );
+    // The held bundle still serves.
+    assert_eq!(
+        held_bundle(&s, "data-eng").await["digest"],
+        kept.manifest_digest.to_string()
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bundle_layers_above_the_bundle_size_limit_are_refused() {
+    // I1: bundle layers had no cap of their own below --max-blob-size.
+    let s = start(&["--memory", "--max-bundle-size", "1000"]).await;
+    let err = push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap_err();
+    let msg = err.to_string();
+    assert!(msg.contains("--max-bundle-size"), "{msg}");
+    assert_eq!(held_bundle(&s, "data-eng").await, Value::Null);
+    s.shutdown().await.unwrap();
+    let s = start(&["--memory"]).await;
+    push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap();
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gc_subcommand_refuses_memory_and_missing_directories_and_reaps_uploads() {
+    let run = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_akb-server"))
+            .arg("gc")
+            .args(args)
+            .env_remove("AKB_SERVER_STORAGE")
+            .env_remove("AKB_SERVER_MEMORY")
+            .env_remove("AKB_SERVER_UPLOAD_TTL")
+            .output()
+            .unwrap()
+    };
+    // D5: --memory always collected an empty store, and a typo created a directory.
+    let out = run(&["--memory"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--memory"));
+    let t = tempfile::tempdir().unwrap();
+    let typo = t.path().join("typo");
+    let out = run(&["--storage", typo.to_str().unwrap(), "--dry-run"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no such storage directory"));
+    assert!(!typo.exists());
+    // D3: the one-off gc deletes upload sessions idle for longer than --upload-ttl.
+    let storage = t.path().join("store");
+    let s = start(&["--storage", storage.to_str().unwrap()]).await;
+    let r = reqwest::Client::new()
+        .post(format!("{}/v2/kb/x/blobs/uploads/", s.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 202);
+    s.shutdown().await.unwrap();
+    let report = |out: std::process::Output| {
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let st = storage.to_str().unwrap();
+    let v = report(run(&["--storage", st]));
+    assert_eq!(v["uploads_deleted"], 0, "{v}");
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let v = report(run(&["--storage", st, "--upload-ttl", "1s", "--dry-run"]));
+    assert_eq!(v["uploads_deleted"], 1, "{v}");
+    let v = report(run(&["--storage", st, "--upload-ttl", "1s"]));
+    assert_eq!(v["uploads_deleted"], 1, "{v}");
+    assert!(
+        std::fs::read_dir(storage.join("uploads"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn token_endpoint_takes_the_oauth2_form_post() {
+    // I8: POST /akb/v1/token (the OAuth2 flow) answered 405.
+    let s = start(&["--memory", "--token", "ci:s3cret:push:kb/*"]).await;
+    let http = reqwest::Client::new();
+    let url = format!("{}/akb/v1/token", s.url());
+    let r = http
+        .post(&url)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("grant_type=password&username=ci&password=s3cret&service=akb-server&client_id=test&scope=repository%3Akb%2Fa%3Apull%2Cpush+repository%3Aother%2Fx%3Apull%2Cpush")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    let v: Value = r.json().await.unwrap();
+    assert_eq!(v["scope"], "repository:kb/a:pull,push", "{v}");
+    let token = v["access_token"].as_str().unwrap().to_string();
+    upload_blob(&s, "kb/a", b"oauth2", Some(&token)).await;
+    // Wrong password: 401 with a challenge; refresh tokens are not issued.
+    let r = http
+        .post(&url)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("grant_type=password&username=ci&password=nope&scope=repository%3Akb%2Fa%3Apull")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 401);
+    assert!(www_authenticate(&r).starts_with("Bearer realm="));
+    let r = http
+        .post(&url)
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("grant_type=refresh_token&refresh_token=x")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 400);
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["error"],
+        "unsupported_grant_type"
+    );
+    // Without grant_type, the request's credentials count, as with GET.
+    let r = http
+        .post(&url)
+        .basic_auth("ci", Some("s3cret"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body("scope=repository%3Akb%2Fb%3Apull")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 200);
+    assert_eq!(
+        r.json::<Value>().await.unwrap()["scope"],
+        "repository:kb/b:pull"
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn federation_api_requests_and_held_bundles_are_measured() {
+    // I2: only /v2 requests were counted.
+    let s = start(&["--memory"]).await;
+    push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap();
+    let (status, _) = get_json(&format!("{}/akb/v1/bundles/data-eng", s.url())).await;
+    assert_eq!(status, 200);
+    let text = reqwest::get(format!("{}/metrics", s.url()))
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let line = text
+        .lines()
+        .find(|l| {
+            l.starts_with("akb_api_requests_total{")
+                && l.contains("route=\"/akb/v1/bundles/{namespace}\"")
+                && l.contains("status=\"200\"")
+        })
+        .unwrap_or_else(|| panic!("no akb_api_requests_total line:\n{text}"));
+    assert!(line.contains("method=\"GET\""), "{line}");
+    assert!(text.contains("akb_api_request_duration_seconds"), "{text}");
+    assert!(
+        text.lines().any(|l| l.starts_with("akb_bundles_held ")),
+        "{text}"
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn search_limit_zero_returns_no_results() {
+    // I3: `search?limit=0` returned one result.
+    let s = start(&["--memory"]).await;
+    push(
+        &s,
+        &workspace("testdata/aixf-federation/data-eng"),
+        "kb/data-eng:1",
+    )
+    .await
+    .unwrap();
+    let (status, v) = get_json(&format!("{}/akb/v1/search?q=orders&limit=0", s.url())).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["count"], 0, "{v}");
+    let (_, v) = get_json(&format!("{}/akb/v1/search?q=orders&limit=1", s.url())).await;
+    assert_eq!(v["count"], 1, "{v}");
     s.shutdown().await.unwrap();
 }

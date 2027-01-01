@@ -30,7 +30,8 @@ All three run the same code. Pick by what the harness supports; mixing them is f
   Branch on `kind`; never parse `message`.
 - **Exit codes:** `0` success, `1` validation error, concept not found or promoted warning,
   `2` filesystem/I/O error, `3` internal error, `4` usage error, `5` conflict (`if_match`
-  mismatch), `6` busy (bundle lock held; retry).
+  mismatch), `6` busy (bundle lock held; retry), `7` auth (a registry or akb-server refused
+  the credentials or the operation: HTTP 401, 403 or 405; `kind: auth`).
 - **The command surface is machine-readable.** `akb schema` prints every command, flag, output
   format, file write and exit code. `akb mcp --list-tools` prints the MCP tool catalog with
   input schemas. Read these instead of scraping `--help`.

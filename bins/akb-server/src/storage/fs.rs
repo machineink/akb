@@ -42,7 +42,16 @@ async fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
             .unwrap_or_default(),
         uuid::Uuid::new_v4().simple()
     ));
-    tokio::fs::write(&tmp, bytes).await?;
+    if let Err(e) = tokio::fs::write(&tmp, bytes).await {
+        // An unlink may have pruned the (empty) directory in between; create it again.
+        if e.kind() != io::ErrorKind::NotFound {
+            return Err(e);
+        }
+        if let Some(parent) = path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::write(&tmp, bytes).await?;
+    }
     tokio::fs::rename(&tmp, path).await.inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
@@ -260,7 +269,19 @@ impl Storage for FsStorage {
     }
 
     async fn unlink_blob(&self, repo: &str, d: &Digest) -> io::Result<bool> {
-        remove(&self.layer_link(repo, d)).await
+        let link = self.layer_link(repo, d);
+        let removed = remove(&link).await?;
+        // Prune directories left empty (`_layers/<algo>`, `_layers`, the repository and its
+        // parents), so a repository with nothing left in it leaves `_catalog`.
+        let top = self.root.join("repositories");
+        let mut dir = link.parent().map(Path::to_path_buf);
+        while let Some(d) = dir.filter(|d| d.starts_with(&top) && *d != top) {
+            if tokio::fs::remove_dir(&d).await.is_err() {
+                break;
+            }
+            dir = d.parent().map(Path::to_path_buf);
+        }
+        Ok(removed)
     }
 
     async fn blob_linked(&self, repo: &str, d: &Digest) -> io::Result<bool> {
