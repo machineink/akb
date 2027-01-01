@@ -81,7 +81,8 @@ next to them. Later sources win:
 2. `~/.pi/agent/settings.json` → `akbMemory`, then `~/.pi/agent/akb-memory.json` (pi's agent
    directory: `PI_CODING_AGENT_DIR` or `--agent-dir` move it)
 3. `<project>/.pi/settings.json` → `akbMemory`, then `<project>/.pi/akb-memory.json`, only when
-   the project is trusted (`ctx.isProjectTrusted()`)
+   the project is trusted (`ctx.isProjectTrusted()`). A pi without `isProjectTrusted` cannot say,
+   so the project's settings are ignored there (listed in `/akb-memory`)
 4. environment variables
 
 ```json

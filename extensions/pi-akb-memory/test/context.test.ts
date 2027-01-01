@@ -67,6 +67,22 @@ test("F1: a missing or too old akb is named, and the automatic briefing warns on
   assert.match(notes[0], /^akb briefing unavailable: akb at `\/fake\/akb` is too old/);
 });
 
+test("F6: a pi without isProjectTrusted counts the project as untrusted", async () => {
+  for (const [extra, want] of [[{}, false], [{ isProjectTrusted: () => true }, true], [{ isProjectTrusted: () => false }, false]] as const) {
+    const seen: boolean[] = [];
+    const { pi, tools } = fakePi();
+    createExtension({
+      exec: fakeExec(() => ({ stdout: BRIEFING })).exec,
+      settings: (_cwd, trusted) => {
+        seen.push(trusted);
+        return settings({ inject: false });
+      },
+    })(pi);
+    await run(tools, ctx("/tmp", "t1", undefined, extra), "akb_prime", {});
+    assert.deepEqual(seen, [want], JSON.stringify(Object.keys(extra)));
+  }
+});
+
 test("F3: the briefing uses the extension's bundles: none, exactly these, or discovered minus exclude", async () => {
   const f = fakeExec(() => ({ stdout: BRIEFING }));
   await prime(f.exec, settings({ bundles: [], bundlesFrom: "settings" }), {});

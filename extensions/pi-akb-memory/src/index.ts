@@ -132,7 +132,8 @@ export function createExtension(deps: Deps = {}) {
 
     const conf = (ctx?: Ctx) => {
       if (ctx?.cwd) cwd = ctx.cwd;
-      const trusted = typeof ctx?.isProjectTrusted === "function" ? ctx.isProjectTrusted() : true;
+      // A pi without isProjectTrusted cannot say the project is trusted: its `.pi` is ignored.
+      const trusted = typeof ctx?.isProjectTrusted === "function" ? ctx.isProjectTrusted() : false;
       settings ??= (deps.settings ?? defaultSettings)(cwd, trusted);
       return settings;
     };

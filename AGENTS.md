@@ -370,8 +370,8 @@ Configure it under `akbMemory` in `.pi/settings.json` (project) or `~/.pi/agent/
 (user; pi's agent directory), in `akb-memory.json` next to either, or with `PI_AKB_*` variables:
 `bundles` (replaces discovery; `[]` for none), `discover`, `exclude`, `budget`, `minScore`
 (knowledge), `memoryMinScore`, `relativeScore`, `inject`, `transport` and `unrestricted`.
-Project settings apply only in trusted projects, and a project's `.pi` cannot set `bin`,
-`agent` or `actor`. The actor is `PI_AKB_ACTOR`, else `AKB_ACTOR` (§2.4), else `pi/agent`.
+Project settings apply only in trusted projects (a pi without `isProjectTrusted` counts as
+untrusted), and a project's `.pi` cannot set `bin`, `agent` or `actor`. The actor is `PI_AKB_ACTOR`, else `AKB_ACTOR` (§2.4), else `pi/agent`.
 
 ## 9. Quick reference
 

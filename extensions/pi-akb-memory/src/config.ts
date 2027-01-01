@@ -181,7 +181,7 @@ function paths(v: string, cwd: string): string[] {
 export interface LoadOptions {
   /**
    * Is the project trusted (`ctx.isProjectTrusted()`)? An untrusted project's `.pi` settings are
-   * ignored. Default true.
+   * ignored. Default true; the extension passes false when pi has no `isProjectTrusted`.
    */
   trusted?: boolean;
   /** pi's agent directory (`getAgentDir()`). Default: PI_CODING_AGENT_DIR, else ~/.pi/agent. */
@@ -207,7 +207,7 @@ export function loadSettings(
   const user = layer(options.agentDir ?? agentDirOf(env, home), false, cwd, invalid);
   const project = options.trusted === false ? {} : layer(join(cwd, ".pi"), true, cwd, invalid);
   if (options.trusted === false && existsSync(join(cwd, ".pi"))) {
-    invalid.push(`${join(cwd, ".pi")}: ignored: the project is not trusted`);
+    invalid.push(`${join(cwd, ".pi")}: ignored: the project is not trusted (or this pi cannot tell: it has no isProjectTrusted)`);
   }
   const s: Settings = { ...DEFAULTS, ...user, ...project, bundles: [], invalid };
   const configured = project.bundles ?? user.bundles;

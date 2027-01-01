@@ -6,8 +6,9 @@
   so `bundles: []`, `discover: false` and `exclude` apply to it too. Discovered bundles are
   passed with `--bundle-optional`, so one unreadable bundle does not drop the briefing.
 - Security: bundle and memory text is put on one line with `<`/`>` replaced, and the briefing
-  has its own `<akb-briefing>` frame. An untrusted project's `.pi` settings are ignored, and
-  no project can set `agent` or `actor`. `akb_knowledge_*` only read the knowledge bundles
+  has its own `<akb-briefing>` frame. An untrusted project's `.pi` settings are ignored (also
+  on a pi without `isProjectTrusted`, which cannot say), and no project can set `bin`, `agent`
+  or `actor`. `akb_knowledge_*` only read the knowledge bundles
   (by namespace, name or path) unless `unrestricted` is set.
 - `AKB_ACTOR` sets the actor (`PI_AKB_ACTOR` still wins); pi's agent directory
   (`PI_CODING_AGENT_DIR`) is honoured; relative user-level bundle paths resolve from the
