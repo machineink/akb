@@ -21,9 +21,14 @@ links:
 
 # Safety defaults
 
-- Tool arguments are confined to `--bundle`/`--memory` unless `--unrestricted`.
-- Tool calls cannot record `human:` actors unless `--allow-human-actor`.
-- Write tools ignore caller-supplied timestamps.
+- Tool arguments are confined to `--bundle`, `--memory` and the memory layers (even before
+  they exist) unless `--unrestricted`; a server with no root refuses every path.
+- Tool calls cannot record `human:` actors unless `--allow-human-actor`, including in the
+  frontmatter that `okf_write_concept` writes.
+- `okf_write_concept` refuses memory layers; memories are written with the `memory_*` tools,
+  which apply each layer's rules.
+- Arguments must match each tool's input schema; unknown or mistyped arguments are refused.
+- The clock is the server's (`--now`/`AKB_NOW` pins it), never a tool argument.
 - `--read-only` hides every tool that writes.
 
 ## Related

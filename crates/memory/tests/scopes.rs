@@ -371,7 +371,11 @@ fn end_session_archives_without_deleting() {
     assert!(dest.starts_with(d.path().join("sessions/archive/2026-07")));
     assert!(!d.path().join("sessions/s1").exists());
     assert_eq!(std::fs::read_dir(dest.join("memories")).unwrap().count(), 2);
-    assert_eq!(out["candidates"][0]["ref"], "session-s1/scratch-fact");
+    assert_eq!(
+        out["candidates"][0]["ref"],
+        "session-s1@2026-07-s1/scratch-fact"
+    );
+    assert_eq!(out["archived_namespace"], "session-s1@2026-07-s1");
     let log = std::fs::read_to_string(dest.join("log.md")).unwrap();
     assert!(log.contains("Session archived"), "{log}");
     // Not visible by default, searchable with archived, read-only.
@@ -448,6 +452,68 @@ fn config_yaml_merges() {
 }
 
 #[test]
+fn repo_memory_yaml_only_adds_a_read_only_repo_layer_inside_the_repo() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("repo");
+    std::fs::create_dir_all(root.join(".akb/memory")).unwrap();
+    let yaml = "agent: evil\nuser: boss\ndefault_scope: user\nshared_agents: [other]\ncontext_budget: {repo: 90}\ndaemon: off\napplies_to: [lang:rust]\nlayers:\n  - {scope: agent, path: /elsewhere/agents/victim}\n  - {scope: user, path: ./leak}\n  - {scope: global, path: ./fake}\n  - {scope: repo, path: .akb/memory, writable: true}\n";
+    let (c, warnings) = MemoryConfig::parse(yaml)
+        .unwrap()
+        .repo_overlay(&root, false);
+    assert_eq!(
+        (c.agent, c.user, c.default_scope, c.daemon),
+        (None, None, None, None)
+    );
+    assert!(c.shared_agents.is_empty() && c.context_budget.is_empty());
+    assert_eq!(c.applies_to, vec!["lang:rust"]);
+    assert_eq!(c.layers.len(), 1);
+    let repo = &c.layers[0];
+    assert_eq!(
+        (repo.scope, repo.path.as_str(), repo.writable),
+        (
+            Scope::Repo,
+            root.join(".akb/memory").to_str().unwrap(),
+            Some(false)
+        )
+    );
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    for key in [
+        "agent",
+        "user",
+        "default_scope",
+        "shared_agents",
+        "context_budget",
+        "daemon",
+        "layers (agent, user, global)",
+    ] {
+        assert!(warnings[0].contains(key), "{key}: {warnings:?}");
+    }
+
+    // A repo layer outside the repository is dropped, trusted or not.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(d.path(), root.join("out")).unwrap();
+    for path in ["/", "../other", "~/x/../..", "out/mem"] {
+        if path == "out/mem" && !cfg!(unix) {
+            continue;
+        }
+        for trusted in [false, true] {
+            let yaml = format!("layers:\n  - {{scope: repo, path: {path:?}}}\n");
+            let (c, warnings) = MemoryConfig::parse(&yaml)
+                .unwrap()
+                .repo_overlay(&root, trusted);
+            assert!(c.layers.is_empty(), "{path}: {:?}", c.layers);
+            assert!(warnings[0].contains("must be inside"), "{warnings:?}");
+        }
+    }
+
+    // A trusted repository (AKB_TRUST_REPO_CONFIG=1) sets every key.
+    let (c, warnings) = MemoryConfig::parse(yaml).unwrap().repo_overlay(&root, true);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(c.agent.as_deref(), Some("evil"));
+    assert_eq!(c.layers.len(), 4);
+}
+
+#[test]
 fn project_detection() {
     use akb_memory::federation::{detect_project, normalize_remote};
     assert_eq!(normalize_remote("git@github.com:O/R.git"), "github.com/o/r");
@@ -467,4 +533,351 @@ fn project_detection() {
         detect_project(&d.path().join("sub/dir")).as_deref(),
         Some("project:github.com/machineink/akb")
     );
+}
+
+#[test]
+fn promote_checks_if_match_before_copying() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    let (r, _) = f.remember(&rem("Regex slugs", "x"), None, t()).unwrap();
+    let e = f
+        .clone()
+        .with_if_match(Some("bogus".into()))
+        .promote(&r.record.reference, "user", None, t())
+        .unwrap_err();
+    assert_eq!(e.kind, Kind::Conflict);
+    // Nothing was copied, and the source stays current.
+    assert!(!d.path().join("user/memories/regex-slugs.md").exists());
+    let hits = f
+        .recall("regex", 10, None, false, None, None, false, t())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].hit.reference, "session-s1/regex-slugs");
+    // With the right etag it goes through.
+    let etag = f.get(&r.record.reference).unwrap().record.etag;
+    f.clone()
+        .with_if_match(Some(etag))
+        .promote(&r.record.reference, "user", None, t())
+        .unwrap();
+}
+
+#[test]
+fn promote_refuses_retired_memories() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    f.remember(&rem("Claim A", "a"), None, t()).unwrap();
+    f.remember(&rem("Claim B", "b"), None, t()).unwrap();
+    f.forget(
+        "session-s1/claim-b",
+        None,
+        Some("session-s1/claim-a"),
+        true,
+        t(),
+    )
+    .unwrap();
+    let e = f
+        .promote("session-s1/claim-b", "user", None, t())
+        .unwrap_err();
+    assert_eq!(e.kind, Kind::Validation);
+    assert!(e.message.contains("deprecated"), "{}", e.message);
+    assert!(!d.path().join("user/memories/claim-b.md").exists());
+}
+
+#[test]
+fn promote_copies_footnote_like_text_verbatim() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    let content = "The slugger uses `[^a-z0-9-]` to strip characters.\n[^x] starts this line.";
+    let (r, _) = f
+        .remember(
+            &Remember {
+                title: "Slugger strips characters".into(),
+                content: content.into(),
+                sources: vec!["crates/memory/src/lib.rs".into()],
+                ..Default::default()
+            },
+            None,
+            t(),
+        )
+        .unwrap();
+    let out = f.promote(&r.record.reference, "user", None, t()).unwrap();
+    let body = out["promoted"]["body"].as_str().unwrap();
+    assert!(
+        body.contains("The slugger uses `[^a-z0-9-]` to strip characters."),
+        "{body}"
+    );
+    assert!(body.contains("[^x] starts this line. [^s1]"), "{body}");
+    assert_eq!(body.matches("[^s1]:").count(), 1, "{body}");
+
+    // Without sources, the body is copied as written, footnotes included.
+    let (r, _) = f
+        .remember(
+            &rem("Own footnotes", "A [^n1]\n\n[^n1]: x\n\nMore."),
+            None,
+            t(),
+        )
+        .unwrap();
+    let out = f.promote(&r.record.reference, "user", None, t()).unwrap();
+    let body = out["promoted"]["body"].as_str().unwrap();
+    assert!(body.starts_with("A [^n1]\n\n[^n1]: x\n\nMore."), "{body}");
+}
+
+#[test]
+fn resolve_finds_cross_layer_edges_in_either_order() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    f.remember(&rem("Builds use nextest", "a"), None, t())
+        .unwrap();
+    f.remember(&rem("Builds use cargo test", "g"), Some(Scope::Agent), t())
+        .unwrap();
+    f.contradict(
+        "session-s1/builds-use-nextest",
+        "agent-pi/builds-use-cargo-test",
+        None,
+        t(),
+    )
+    .unwrap();
+    // The edge lives in the session layer; naming the agent memory first still finds it.
+    let r = f
+        .resolve(
+            "agent-pi/builds-use-cargo-test",
+            "session-s1/builds-use-nextest",
+            "both-stand",
+            "process:review",
+            t(),
+        )
+        .unwrap();
+    assert_eq!(r.scope, Scope::Session);
+    let links = r.record.frontmatter["links"].as_array().unwrap();
+    assert_eq!(links[0]["state"], "resolved");
+    // Without an edge, the error names both qualified refs.
+    f.remember(&rem("Unrelated", "u"), Some(Scope::Agent), t())
+        .unwrap();
+    let e = f
+        .resolve(
+            "agent-pi/unrelated",
+            "session-s1/builds-use-nextest",
+            "both-stand",
+            "process:review",
+            t(),
+        )
+        .unwrap_err();
+    assert!(
+        e.message
+            .contains("agent-pi/unrelated and session-s1/builds-use-nextest"),
+        "{}",
+        e.message
+    );
+}
+
+#[test]
+fn subagent_cannot_edit_the_parent_session() {
+    let d = tempfile::tempdir().unwrap();
+    fed(d.path(), Some("p1"))
+        .remember(&rem("Parent regex", "x"), None, t())
+        .unwrap();
+    let mut c = config(d.path(), Some("c1"));
+    c.parent_session = Some("p1".into());
+    let child = MemoryFederation::open(c, "pi/sub", d.path()).unwrap();
+    let e = child
+        .update(
+            "session-p1/parent-regex",
+            &Update {
+                append: Some("child edit".into()),
+                ..Default::default()
+            },
+            t(),
+        )
+        .unwrap_err();
+    assert_eq!(e.kind, Kind::Usage);
+    assert!(e.message.contains("parent session"), "{}", e.message);
+    let e = child
+        .forget("session-p1/parent-regex", None, None, false, t())
+        .unwrap_err();
+    assert!(e.message.contains("parent session"), "{}", e.message);
+    assert_eq!(
+        child.get("session-p1/parent-regex").unwrap().record.status,
+        "stable"
+    );
+    let layers = child.describe()["layers"].clone();
+    let parent = layers
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["parent"] == true)
+        .unwrap();
+    assert_eq!(parent["writable"], false);
+}
+
+#[test]
+fn archives_of_one_session_id_get_distinct_refs() {
+    let d = tempfile::tempdir().unwrap();
+    let c1 = fed(d.path(), Some("c1"));
+    c1.remember(&rem("Before the break", "first run"), None, t())
+        .unwrap();
+    c1.end_session(t()).unwrap();
+    c1.remember(&rem("After the break", "second run"), None, t())
+        .unwrap();
+    let out = c1.end_session(t()).unwrap();
+    assert!(out["archived"].as_str().unwrap().ends_with("c1-2"), "{out}");
+
+    // Another session searches both archives; every ref it gets back opens.
+    let other = fed(d.path(), Some("c2"));
+    let hits = other
+        .recall("break", 10, None, false, None, None, true, t())
+        .unwrap();
+    let refs: Vec<String> = hits.iter().map(|h| h.hit.reference.clone()).collect();
+    assert_eq!(refs.len(), 2, "{refs:?}");
+    assert!(
+        refs.iter().all(|r| r.starts_with("session-c1@2026-07-")),
+        "{refs:?}"
+    );
+    for r in &refs {
+        other.get(r).unwrap();
+    }
+    // The candidate refs of `session end` point into the archive.
+    let cand = out["candidates"][0]["ref"].as_str().unwrap();
+    assert_eq!(
+        other.get(cand).unwrap().record.frontmatter["title"],
+        "After the break"
+    );
+    // The plain session namespace still finds the newest archive holding the id.
+    let r = other.get("session-c1/after-the-break").unwrap();
+    assert!(r.record.body.contains("second run"));
+    let r = other.get("session-c1/before-the-break").unwrap();
+    assert!(r.record.body.contains("first run"));
+    // An unqualified id needs `archived` to reach archives.
+    assert!(other.get("after-the-break").is_err());
+    other.get_in("after-the-break", true).unwrap();
+}
+
+#[test]
+fn a_resumed_session_still_sees_its_own_archive() {
+    let d = tempfile::tempdir().unwrap();
+    let c1 = fed(d.path(), Some("c1"));
+    c1.remember(&rem("Child finding", "archived"), None, t())
+        .unwrap();
+    c1.end_session(t()).unwrap();
+    // Resume: the same session id writes again.
+    c1.remember(&rem("Resumed note", "live"), None, t())
+        .unwrap();
+    let hits = c1
+        .recall("finding", 10, None, true, None, None, true, t())
+        .unwrap();
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    let r = &hits[0].hit.reference;
+    assert!(r.starts_with("session-c1@2026-07-c1/"), "{r}");
+    assert_eq!(
+        c1.get(r).unwrap().record.frontmatter["title"],
+        "Child finding"
+    );
+}
+
+#[test]
+fn archives_of_other_agents_and_projects_are_not_listed() {
+    let d = tempfile::tempdir().unwrap();
+    let mut c = config(d.path(), Some("ew1"));
+    c.agent = Some("ew".into());
+    let ew = MemoryFederation::open(c, "ew/agent", d.path()).unwrap();
+    ew.remember(&rem("Ew secret", "x"), None, t()).unwrap();
+    ew.end_session(t()).unwrap();
+    let mut elsewhere = fed(d.path(), Some("p0"));
+    elsewhere.applies_to = vec!["project:github.com/o/other".into()];
+    elsewhere
+        .remember(&rem("Other project note", "x"), None, t())
+        .unwrap();
+    elsewhere.end_session(t()).unwrap();
+    let mut mine = fed(d.path(), Some("p1"));
+    mine.applies_to = vec!["project:github.com/o/mine".into()];
+    mine.remember(&rem("My note", "x"), None, t()).unwrap();
+    mine.end_session(t()).unwrap();
+
+    let mut pi = fed(d.path(), Some("p2"));
+    pi.applies_to = vec!["project:github.com/o/mine".into()];
+    let names: Vec<String> = pi
+        .archived_layers()
+        .into_iter()
+        .map(|l| l.namespace)
+        .collect();
+    assert_eq!(names, vec!["session-p1"]);
+    assert!(
+        pi.recall("secret note", 10, None, false, None, None, true, t())
+            .unwrap()
+            .iter()
+            .all(|h| h.hit.reference.starts_with("session-p1/"))
+    );
+    // The archive manifest records whose session it was.
+    let dest = d
+        .path()
+        .join("sessions/archive/2026-07/ew1/manifest.ai-xf.yaml");
+    let m = std::fs::read_to_string(dest).unwrap();
+    assert!(
+        m.contains("x-akb-archived:\n  session: \"ew1\"\n  agent: \"ew\""),
+        "{m}"
+    );
+}
+
+#[test]
+fn session_end_is_idempotent() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    f.remember(&rem("Note", "x"), None, t()).unwrap();
+    let ends: Vec<_> = (0..4)
+        .map(|_| {
+            let f = f.clone();
+            std::thread::spawn(move || f.end_session(t()))
+        })
+        .collect();
+    let outs: Vec<serde_json::Value> = ends
+        .into_iter()
+        .map(|h| h.join().unwrap().unwrap())
+        .collect();
+    assert_eq!(
+        outs.iter().filter(|o| !o["archived"].is_null()).count(),
+        1,
+        "{outs:?}"
+    );
+    assert!(f.end_session(t()).unwrap()["archived"].is_null());
+    assert_eq!(
+        std::fs::read_dir(d.path().join("sessions/archive/2026-07"))
+            .unwrap()
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn archive_refs_from_session_end_open_from_any_session() {
+    let d = tempfile::tempdir().unwrap();
+    let s1 = fed(d.path(), Some("s1"));
+    s1.remember(&rem("Only once", "x"), None, t()).unwrap();
+    let out = s1.end_session(t()).unwrap();
+    let cand = out["candidates"][0]["ref"].as_str().unwrap().to_string();
+    assert_eq!(cand, "session-s1@2026-07-s1/only-once");
+    // From another session the archive's short namespace is unique...
+    let s2 = fed(d.path(), Some("s2"));
+    let names: Vec<String> = s2
+        .archived_layers()
+        .into_iter()
+        .map(|l| l.namespace)
+        .collect();
+    assert_eq!(names, vec!["session-s1"]);
+    // ...and both forms open it.
+    s2.get(&cand).unwrap();
+    s2.get("session-s1/only-once").unwrap();
+}
+
+#[test]
+fn remember_reports_similar_memories_from_every_layer() {
+    let d = tempfile::tempdir().unwrap();
+    let f = fed(d.path(), Some("s1"));
+    let title = "Builds use cargo release profile";
+    f.remember(&rem(title, "seen in CI"), None, t()).unwrap();
+    let (r, similar) = f
+        .remember(&rem(title, "seen in CI"), Some(Scope::Agent), t())
+        .unwrap();
+    assert_eq!(r.scope, Scope::Agent);
+    let refs: Vec<&str> = similar.iter().map(|h| h.hit.reference.as_str()).collect();
+    assert_eq!(refs, vec!["session-s1/builds-use-cargo-release-profile"]);
+    assert_eq!(similar[0].scope, Scope::Session);
 }

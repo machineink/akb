@@ -2,7 +2,7 @@
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-/// okf: agentic-first toolkit for the Open Knowledge Format (OKF v0.3), AI-XF,
+/// akb: agentic-first toolkit for the Open Knowledge Format (OKF v0.3), AI-XF,
 /// LinkML, SPARQL/SHACL, ontologies and agent memory.
 ///
 /// All output is JSON on stdout; diagnostics go to stderr. Errors are JSON
@@ -11,7 +11,6 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 #[command(
     name = "akb",
     version,
-    disable_version_flag = true,
     propagate_version = true,
     arg_required_else_help = false
 )]
@@ -84,7 +83,7 @@ pub struct CheckArgs {
     /// Also run AI-XF checks (typed links, ids, manifest, conformance level).
     #[arg(long)]
     pub aixf: bool,
-    /// Also validate frontmatter against a LinkML schema (`akb`, `aixf`, or a schema file path).
+    /// Also validate frontmatter against a LinkML schema (`okf`, `aixf`, or a schema file path).
     #[arg(long, value_name = "SCHEMA")]
     pub linkml: Option<String>,
     /// Also run SHACL shapes (generated from the LinkML schema, or a Turtle file) via Grafeo. With
@@ -119,7 +118,7 @@ pub enum Command {
     },
     /// Create a new bundle with a root index.md declaring okf_version "0.3".
     Init {
-        /// Bundle directory (must not exist).
+        /// Bundle directory (must not exist; an existing path is a validation error, exit 1).
         bundle: String,
         /// Bundle title (index.md metadata, OKF §8.1).
         #[arg(long)]
@@ -144,11 +143,13 @@ pub enum Command {
         #[arg(long, value_name = "SEMVER")]
         bundle_version: Option<String>,
     },
-    /// Create a concept file from flags (canonical AI-XF form) and validate it.
+    /// Create a concept file from flags (canonical AI-XF form) and validate it (exit 1 when the
+    /// written concept has error findings).
     New {
         /// Bundle directory.
         bundle: String,
-        /// Bundle-relative path of the new concept, e.g. tables/orders.md.
+        /// Bundle-relative path of the new concept, e.g. tables/orders.md (`.md` is added when
+        /// missing).
         path: String,
         /// Concept type (OKF §4.1).
         #[arg(long = "type", value_name = "TYPE")]
@@ -223,7 +224,7 @@ pub enum Command {
     Show {
         /// Bundle directory.
         bundle: String,
-        /// Concept ID (path without .md).
+        /// Concept ID (path without .md), AI-XF id, or `namespace/id`.
         concept_id: String,
         /// Output format.
         #[arg(long, value_enum, default_value = "json")]
@@ -268,7 +269,7 @@ pub enum Command {
     Backlinks {
         /// Bundle directory.
         bundle: String,
-        /// Concept ID.
+        /// Concept ID (path without .md), AI-XF id, or `namespace/id`.
         concept_id: String,
     },
     /// Print the cross-link graph with nodes, edges and statistics.

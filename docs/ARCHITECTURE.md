@@ -55,12 +55,13 @@ akb push ──► akb-oci ── pack (deterministic tar+gzip) ── manifest 
                                                                                           │
 consumers ◄── /akb/v1/federation (source: oci, ref, digest) · /resolve (§9.2) · /concepts · /search
    │
-akb federation pull ──► .akb/oci/sha256/<hex>/ ──► Federation::load treats the entry as held (offline)
+akb federation pull ──► .akb/oci/sha512/<hex>/ ──► Federation::load treats the entry as held (offline)
 ```
 
 - **`akb-server` is a standard OCI registry first.** The AI-XF layer runs only for manifests whose `artifactType` is `application/vnd.ai-xf.bundle.v1`; every other artifact is stored and served as-is.
 - **Federations pin by digest.** The federation manifest names each bundle by `ref` *and* manifest `digest`, and `akb federation pull` refuses content whose digest differs. Tags are mutable; digests are not (AI-XF E6).
-- **Digests:** sha512 for akb bundles, sha256 for everything else. `akb-oci` computes every digest with a selectable algorithm; akb bundles default to sha512 for the layer, config and manifest, and akb-server's `--bundle-digest` policy enforces it only for `artifactType: application/vnd.ai-xf.bundle.v1`. So generic OCI clients and the conformance suite keep working with sha256.
+- **Digests:** sha512 for akb bundles, sha256 for everything else. `akb-oci` computes every digest with a selectable algorithm; akb bundles default to sha512 for the layer and the manifest, while the config stays the OCI empty descriptor (sha256, as the image spec defines it). akb-server's `--bundle-digest` policy checks the manifest and bundle layer digests, and only for `artifactType: application/vnd.ai-xf.bundle.v1`. So generic OCI clients and the conformance suite keep working with sha256.
+- **The federation index holds the newest push per namespace.** A pushed bundle layer is streamed into a hashed spool file (capped by `--max-bundle-size`), unpacked under `akb-index/<alg>/<hex>/`, loaded and checked against the push policy; refused pushes leave neither the unpacked directory nor an empty repository behind. A namespace held from one repository cannot be taken over from another unless the pusher may push to the holder or to `<prefix>/<namespace>`. Deleting the held manifest falls back to the best remaining tagged bundle of the namespace, and GC removes index entries whose manifest no repository holds.
 - **Referrers carry evidence about a bundle.** Validation reports (`application/vnd.akb.validation-report.v1+json`), signatures and SBOMs are OCI artifacts whose `subject` is the bundle manifest. Discovery uses the v1.1 referrers API, or the referrers tag schema on registries without it. `akb federation pull --require-report` turns that evidence into a gate.
 - **Storage is a trait.** It has filesystem, in-memory and S3-compatible (`object_store`; Cloudflare R2 via `r2://`) backends. All three pass the same storage test suite and the full conformance suite. GC is mark-and-sweep over every manifest, including referrers and index children, with a grace period for blobs not yet referenced.
 - **Resolution is the same code everywhere.** The server's `/akb/v1/resolve`, the offline `akb aixf resolve` and the library all call `akb_aixf::federation::Federation::resolve`.
@@ -111,7 +112,9 @@ conversation), `agent` (a stable agent identity), `user` (one person) and `globa
 (organization policy, read-only to agents). A repository may also ship a read-only `repo`
 layer in `<repo>/.akb/memory`. `akb_memory::federation::MemoryFederation` resolves the
 layers from `memory.yaml`, the XDG directories and the environment (`AKB_SESSION`, the
-harness variable named by `AKB_SESSION_ENV`, or `PI_SESSION_ID`; and `AKB_AGENT`).
+harness variable named by `AKB_SESSION_ENV`, or `PI_SESSION_ID`; and `AKB_AGENT`). A
+repository's own `.akb/memory.yaml` may only add the `repo` layer and `applies_to` unless
+`AKB_TRUST_REPO_CONFIG=1`.
 
 - **Reads** search every layer and merge the results, most specific first. Refs are qualified
   (`namespace/id`). A `supersedes` edge from a narrower layer hides the broader memory.
@@ -144,7 +147,9 @@ with the peer's uid and a per-start token, and speak newline-delimited JSON-RPC 
   its own process.
 - The daemon caches bundles by fingerprint. It polls the layers for changes, including edits
   made outside it, and pushes `memory/changed`, which MCP clients receive as
-  `notifications/resources/updated` for `akb-memory://<namespace>`.
+  `notifications/resources/updated` for `akb-memory://<namespace>`. The server lists those
+  resources (`resources/list`, one per existing layer) and reads them (`resources/read`, the
+  layer's `memory_context` digest), so a client can re-read what changed.
 - It archives a session after that session's last connection closes and a grace period, and
   it exits when idle.
 

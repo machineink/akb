@@ -70,3 +70,14 @@ fn entries_that_match_nothing_are_reported() {
             .is_empty()
     );
 }
+
+#[test]
+fn the_memory_daemon_is_needed_only_with_memory_tools() {
+    assert!(toolbox(None, &[], false).uses_memory_daemon());
+    assert!(
+        toolbox(None, &[], true).uses_memory_daemon(),
+        "read-only recall still uses it"
+    );
+    assert!(!toolbox(None, &["memory_*"], true).uses_memory_daemon());
+    assert!(!toolbox(Some(&["okf_*"]), &[], false).uses_memory_daemon());
+}

@@ -199,7 +199,11 @@ fn init_template_and_index() {
     let (code, v, _) = akb(&["init", &p, "--title", "KB", "--log", "--aixf", "kb"]);
     assert_eq!(code, 0, "{v}");
     let (code, v, _) = akb(&["init", &p]);
-    assert_eq!(code, 2, "existing dir: {v}");
+    assert_eq!(
+        (code, v["error"]["kind"].as_str()),
+        (1, Some("validation")),
+        "existing dir: {v}"
+    );
     let (_, v, _) = akb(&["template", "--type", "Table"]);
     let md = v["markdown"].as_str().unwrap();
     std::fs::write(d.path().join("kb/tables/orders.md"), md).unwrap();
@@ -547,11 +551,12 @@ fn mcp_tool_lists() {
     assert!(names.contains(&"okf_get") && names.contains(&"memory_recall"));
     assert!(!names.contains(&"memory_forget") && !names.contains(&"sparql_query"));
 
-    // A misspelt name stops the server instead of leaving the tool on.
-    for flag in ["--tools", "--deny-tools"] {
-        let (code, _, _) = akb(&["mcp", flag, "sparql_qurey"]);
-        assert_eq!(code, 4);
-    }
+    // A misspelt --tools name stops the server instead of hiding the tool; an unknown
+    // --deny-tools name (perhaps a newer akb's tool) is only a warning.
+    let (code, _, _) = akb(&["mcp", "--tools", "sparql_qurey"]);
+    assert_eq!(code, 4);
+    let (code, _, _) = akb(&["mcp", "--deny-tools", "sparql_qurey", "--list-tools"]);
+    assert_eq!(code, 0);
 }
 
 #[test]
@@ -1178,6 +1183,16 @@ fn memory_doctor_hooks_and_native_session_ids() {
     );
     let v = run(&["memory", "session", "end", "--hook-stdin"], &hook);
     assert!(v["archived"].as_str().unwrap().contains("archive"), "{v}");
+    // A malformed hook payload is reported, not ignored.
+    let v = run(&["memory", "session", "end", "--hook-stdin"], "{not json");
+    assert_eq!(v["error"]["kind"], "usage", "{v}");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--hook-stdin"),
+        "{v}"
+    );
 
     // Install snippets for the scoped layers.
     let (_, v) = akb_env(
@@ -1261,4 +1276,266 @@ fn prime_briefs_the_working_directory() {
     assert_eq!(v["bundles"][0]["namespace"], "akb");
     let out = run(&["prime", "--no-memory", "--budget", "800"]);
     assert!(out.stdout.len() <= 800, "{}", out.stdout.len());
+}
+
+#[test]
+fn mcp_uses_the_pinned_clock() {
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    let call = |now: &str, tool: &str, args: &str| {
+        akb(&[
+            "--now", now, "mcp", "--memory", &m, "--call", tool, "--args", args,
+        ])
+    };
+    let (code, v, _) = call(
+        "2030-05-05T00:00:00Z",
+        "memory_remember",
+        r#"{"title": "Pinned clock", "content": "x", "stale_after": "2028-01-01"}"#,
+    );
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(
+        v["memory"]["frontmatter"]["generated"]["at"],
+        "2030-05-05T00:00:00Z"
+    );
+    let stale = |now: &str| {
+        let (_, v, _) = call(now, "memory_recall", r#"{"query": "pinned clock"}"#);
+        v["results"][0]["stale"].clone()
+    };
+    assert_eq!(stale("2029-01-01T00:00:00Z"), true);
+    assert_eq!(stale("2027-01-01T00:00:00Z"), false);
+}
+
+#[test]
+fn memory_refuses_a_blank_if_match() {
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    akb(&["memory", "init", &m]);
+    akb(&[
+        "memory",
+        "remember",
+        &m,
+        "--title",
+        "A claim",
+        "--content",
+        "x",
+    ]);
+    for blank in ["", " "] {
+        let (code, v, _) = akb(&[
+            "memory",
+            "update",
+            &m,
+            "a-claim",
+            "--append",
+            "y",
+            "--if-match",
+            blank,
+        ]);
+        assert_eq!(
+            (code, v["error"]["kind"].as_str()),
+            (4, Some("usage")),
+            "{v}"
+        );
+    }
+}
+
+#[test]
+fn prime_knowledge_flags_and_unreadable_bundles() {
+    let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_akb"))
+            .args(args)
+            .current_dir(&repo)
+            .env("AKB_NOW", NOW)
+            .env("AKB_DAEMON", "off")
+            .env_remove("PI_SESSION_ID")
+            .env_remove("AKB_SESSION")
+            .output()
+            .unwrap()
+    };
+    let md = |o: &std::process::Output| String::from_utf8_lossy(&o.stdout).to_string();
+    // --no-knowledge: no discovery and no knowledge section (pi-ext F3).
+    let out = run(&["prime", "--no-memory", "--no-knowledge"]);
+    assert!(out.status.success());
+    assert!(!md(&out).contains("## Knowledge bundles"), "{}", md(&out));
+    assert!(!md(&out).contains("akb knowledge base"), "{}", md(&out));
+    let out = run(&["prime", "--no-knowledge", "--bundle", "knowledge"]);
+    assert_eq!(
+        out.status.code(),
+        Some(4),
+        "--no-knowledge conflicts with --bundle"
+    );
+    // --exclude leaves a discovered bundle out.
+    let out = run(&["prime", "--no-memory", "--exclude", "knowledge"]);
+    assert!(out.status.success());
+    assert!(
+        md(&out).contains("## Knowledge bundles (0)"),
+        "{}",
+        md(&out)
+    );
+    // An unreadable bundle is a warning while another loads; exit 2 when none does (cli F15).
+    let out = run(&[
+        "prime",
+        "--no-memory",
+        "--bundle",
+        "knowledge",
+        "--bundle",
+        "/nonexistent/kb",
+    ]);
+    assert!(out.status.success());
+    assert!(
+        md(&out).contains("Could not read /nonexistent/kb"),
+        "{}",
+        md(&out)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("warning: could not read bundle /nonexistent/kb")
+    );
+    let out = run(&["prime", "--no-memory", "--bundle", "/nonexistent/kb"]);
+    assert_eq!(out.status.code(), Some(2));
+    // No header without items at any budget (cli F1).
+    for budget in (600..2600).step_by(100) {
+        let out = run(&["prime", "--no-memory", "--budget", &budget.to_string()]);
+        let s = md(&out);
+        assert!(
+            !s.contains(":\n\n"),
+            "a header without items at {budget}:\n{s}"
+        );
+    }
+}
+
+#[test]
+fn mcp_without_memory_tools_never_needs_the_daemon() {
+    use std::io::{BufRead, BufReader, Write};
+    let d = tempfile::tempdir().unwrap();
+    // A daemon directory that cannot exist: starting a daemon would fail, and `required` would
+    // make that fatal.
+    let blocker = d.path().join("file");
+    std::fs::write(&blocker, "").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .args([
+            "mcp",
+            "--bundle",
+            &testdata("upstream/acme_retail"),
+            "--read-only",
+            "--deny-tools",
+            "memory_*",
+        ])
+        .env("AKB_DAEMON", "required")
+        .env("AKB_DAEMON_DIR", blocker.join("daemon"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let init = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}});
+    writeln!(stdin, "{init}").unwrap();
+    stdin.flush().unwrap();
+    let line = lines.next().unwrap().unwrap();
+    let v: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(v["result"]["serverInfo"]["name"], "akb", "{line}");
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn mcp_stdio_resources_and_protocol_errors() {
+    use std::io::{BufRead, BufReader, Write};
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    akb(&["memory", "init", &m, "--namespace", "team"]);
+    akb(&[
+        "memory",
+        "remember",
+        &m,
+        "--title",
+        "Resources are readable",
+        "--content",
+        "x",
+    ]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .args(["mcp", "--memory", &m])
+        .env("AKB_DAEMON", "off")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut send = |line: String| -> Value {
+        writeln!(stdin, "{line}").unwrap();
+        stdin.flush().unwrap();
+        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+    };
+    let init = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}});
+    let v = send(init.to_string());
+    assert_eq!(
+        v["result"]["capabilities"]["resources"]["subscribe"], true,
+        "{v}"
+    );
+    writeln!(
+        stdin,
+        "{}",
+        serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    )
+    .unwrap();
+    let mut send = |line: String| -> Value {
+        writeln!(stdin, "{line}").unwrap();
+        stdin.flush().unwrap();
+        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+    };
+    // F28: malformed JSON gets a parse error with a null id.
+    let v = send("{not json".into());
+    assert_eq!(v["error"]["code"], -32700, "{v}");
+    assert!(v["id"].is_null());
+    // F14: resources/list and resources/read.
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "resources/list"}).to_string(),
+    );
+    assert_eq!(
+        v["result"]["resources"][0]["uri"], "akb-memory://team",
+        "{v}"
+    );
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "akb-memory://team"}})
+            .to_string(),
+    );
+    let text = v["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("Resources are readable"), "{v}");
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "akb-memory://nope"}})
+            .to_string(),
+    );
+    assert!(v["error"]["code"].is_i64(), "{v}");
+    // F28: prompts/list answers, and an unknown tool is invalid params.
+    let v =
+        send(serde_json::json!({"jsonrpc": "2.0", "id": 5, "method": "prompts/list"}).to_string());
+    assert_eq!(v["result"]["prompts"], serde_json::json!([]), "{v}");
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "no_such_tool", "arguments": {}}})
+            .to_string(),
+    );
+    assert_eq!(v["error"]["code"], -32602, "{v}");
+    drop(send);
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn a_closed_stdout_pipe_is_not_a_panic() {
+    // `akb schema | head` (pi-ext F23, cli F18).
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .arg("schema")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let out = child.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(!err.contains("panicked"), "{err}");
+    assert_eq!(out.status.code(), Some(0), "{err}");
 }

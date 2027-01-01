@@ -118,11 +118,20 @@ impl Storage for MemoryStorage {
     }
 
     async fn unlink_blob(&self, repo: &str, d: &Digest) -> io::Result<bool> {
-        Ok(self
-            .lock()?
-            .repos
-            .get_mut(repo)
-            .is_some_and(|r| r.layers.remove(d).is_some()))
+        let mut s = self.lock()?;
+        let Some(r) = s.repos.get_mut(repo) else {
+            return Ok(false);
+        };
+        let removed = r.layers.remove(d).is_some();
+        // A repository with nothing left in it is gone, as on the other backends.
+        if r.layers.is_empty()
+            && r.manifests.is_empty()
+            && r.tags.is_empty()
+            && r.referrers.values().all(BTreeSet::is_empty)
+        {
+            s.repos.remove(repo);
+        }
+        Ok(removed)
     }
 
     async fn blob_linked(&self, repo: &str, d: &Digest) -> io::Result<bool> {

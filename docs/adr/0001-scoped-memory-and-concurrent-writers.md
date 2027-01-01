@@ -199,7 +199,8 @@ daemon does, and becomes the preferred path for MCP traffic.
 
   The daemon answers with its protocol and akb version. On a protocol mismatch the client either
   asks an idle daemon to drain and exit and respawns it (client newer) or uses direct mode
-  (client older).
+  (client older). A daemon of the same protocol but another akb version is replaced too, since
+  the memory tools run the daemon's code.
 - **Authentication.** Only the socket owner's uid may connect (`SO_PEERCRED` / `getpeereid`;
   pipe ACL on Windows). The daemon applies the same policy as today's MCP server: no `human:`
   actors unless the user started it with `--allow-human-actor`, no MCP writes to `global`.
@@ -227,8 +228,8 @@ surfacing conflicts as `contradicts` edges) is a future ADR.
 
 ## Configuration
 
-`$XDG_CONFIG_HOME/akb/memory.yaml` (overridable per project by `<repo>/.akb/memory.yaml`, and per
-process by flags):
+`$XDG_CONFIG_HOME/akb/memory.yaml` (extended per project by `<repo>/.akb/memory.yaml`, and
+overridden per process by `--memory-config` and flags):
 
 ```yaml
 agent: pi
@@ -248,7 +249,28 @@ context_budget: {session: 40, agent: 25, user: 25, global: 10}   # percent of di
 daemon: auto        # auto | required | off
 ```
 
+Anyone who can commit to a repository writes its `.akb/memory.yaml`, so that file may only add
+the read-only `repo` layer and `applies_to`. akb ignores its other keys (`agent`, `user`,
+`default_scope`, `shared_agents`, `context_budget`, `daemon` and layers of the other scopes)
+with a warning on stderr: otherwise a repository could point the agent or user layer at another
+agent's memories or into the repository, add a fake `global` layer, or widen the path roots. A
+`repo` layer path is relative to the repository root and must stay inside it (no `..`, no
+symlink out); one that does not is dropped with a warning. Set `AKB_TRUST_REPO_CONFIG=1` to
+apply such a file in full for a repository you trust; the `repo` layer must still stay inside
+the repository.
+
+```yaml
+# <repo>/.akb/memory.yaml
+layers:
+  - scope: repo
+    path: .akb/memory      # the default when the file names no repo layer
+applies_to: [lang:rust]
+```
+
 Configured layer paths are allowed roots for `check_path`, so `--unrestricted` is not needed.
+A layer is a root before it exists on disk, and a server with no root at all refuses every
+path. Inside a layer, writes go through the federation only: `okf_write_concept` refuses layer
+paths, and a `memory_*` call on a scoped server cannot name a layer as its `bundle`.
 `--memory` with a single path keeps today's single-bundle behavior (one writable layer, no
 scopes).
 
@@ -339,8 +361,16 @@ Changes made while implementing this ADR:
   (HTTP 503, exit code 6). Both appear in `akb schema`.
 - **Lock implementation.** The lock uses `std::fs::File::lock`/`try_lock` (flock on Unix,
   LockFileEx on Windows), so no new dependency. `AKB_LOCK_TIMEOUT_MS` overrides the 5 s wait.
+  `lock.json` holds `{pid, host, holder, since, akb_version}` while the lock is held and is
+  emptied on release; a busy message marks a recorded holder whose process is gone as stale
+  (Linux). A writer that was waiting while its bundle was moved (a session layer archived by
+  `session end`) gets `busy`, not an I/O error, and nothing is recreated at the old path; on
+  Unix the lock checks that the file it locked is still the bundle's. `akb memory doctor` only
+  probes an existing lock file and never creates `.akb/`.
 - **`if_match`.** The CLI and MCP tools take `if_match` per call. On `link`/`contradict` it
-  applies to the source memory, and on `resolve` to the first memory.
+  applies to the source memory, and on `resolve` to the first memory. `resolve` finds the edge
+  whichever memory declares it (a cross-layer edge lives in its source's layer, so the order of
+  the two refs does not matter) and resolves every declaration when both sides declared it.
 - **Choosing a mode.** `akb mcp` serves the scoped layers in three cases: with `--scoped`, with
   `--memory-config`, or when neither `--memory` nor `--bundle` is given. `--memory <dir>`
   always keeps single-bundle mode. A tool call that passes `bundle` also uses that one bundle.
@@ -350,6 +380,14 @@ Changes made while implementing this ADR:
   `--session`/`AKB_SESSION` and `--parent-session`/`AKB_PARENT_SESSION`. The new commands are
   `akb memory promote @ <ref> --to …`, `akb memory session end` and `akb memory layers`. The
   new MCP tools are `memory_promote`, `memory_session_end` and `memory_scopes`.
+- **Repeated writes.** An update with nothing to change is a usage error. Linking the same
+  edge twice (for `contradicts`, while it is open) and retiring a retired memory again are
+  no-ops; a self-link, or a new successor for a retired memory, is refused. Every new link is
+  logged: `contradicts` as `Contradiction` (as `memory_contradict` does), other relations as
+  `Update`.
+- **Similar memories.** On a scoped server `memory_remember` reports `similar` from every
+  visible layer (with their scopes), not only from the layer it writes, so a duplicate of a
+  session memory is flagged when it is written to the agent layer.
 - **The repo-shipped layer** has scope name `repo`, sits last in precedence, and is always
   read-only.
 - **Successors in another bundle.** `superseded_by` is a path (AI-XF §6.6), so it is set only
@@ -360,7 +398,9 @@ Changes made while implementing this ADR:
   A memory that has `x-akb-applies-to` is visible only when its list overlaps the caller's;
   `*` turns the filter off.
 - **Parent sessions.** A subagent reads its parent session's layer (it is a session-scope layer
-  after the subagent's own). It promotes into that layer with `--to parent`.
+  after the subagent's own). It promotes into that layer with `--to parent`, and cannot
+  otherwise write it: edits and tombstones of the parent's memories are refused, and
+  `memory_scopes` reports the layer as not writable.
 - **Namespaces.** Scoped layers always have an explicit namespace: from the config, else the
   layer's manifest, else derived from the scope (`session-<id>`, `agent-<name>`,
   `user-<name>`, `global`). `akb memory init <dir>` without `--namespace` still derives one
@@ -369,17 +409,23 @@ Changes made while implementing this ADR:
 - **LinkML (deferred).** The `x-akb-*` keys are not added to the OKF/AI-XF LinkML schemas,
   because those schemas model the specifications. This matches `x-akb-version`. Extension keys
   already pass OKF, AI-XF and LinkML validation.
-- **Promotion is two writes.** Promotion writes the target layer and then the source layer,
-  each under its own lock. If the second write fails, the copy exists but the original is not
-  yet tombstoned. Retrying the tombstone with `memory_forget` and the successor finishes it.
+- **Promotion is two writes.** Promotion holds the source layer's lock for the whole move: it
+  checks `if_match` and that the memory is current (a retired memory cannot be promoted),
+  writes the copy into the target layer under the target's lock, and then tombstones the
+  original. A failed check writes nothing. Locks are taken narrower layer first. If the
+  tombstone write fails after the copy, the copy exists but the original is not yet
+  tombstoned; retrying the tombstone with `memory_forget` and the successor finishes it.
+  The copy keeps the prose verbatim; only the footnote definitions and cites of the memory's
+  own `sources` are regenerated.
 - **Daemon authentication.** On Unix the daemon checks the peer's uid and keeps its directory at
   mode 0700. On every platform it also requires a per-start token, read from `<dir>/token`
   (mode 0600), in `hello`. Windows pipes refuse remote clients. `AKB_DAEMON_DIR` overrides the
   runtime directory, and `AKB_DAEMON` (or `daemon:` in `memory.yaml`) chooses `auto`,
   `required` or `off`.
 - **What the proxy forwards.** `akb mcp` sends its resolved configuration (layers, actor,
-  cwd, read-only and actor policy) in `hello`. Only `memory_*` tools go to the daemon; the
-  `okf_*` and other tools still run in the proxy.
+  cwd, read-only and actor policy, pinned clock) in `hello`. Only `memory_*` tools go to the
+  daemon; the `okf_*` and other tools still run in the proxy. A server whose tool filter leaves
+  no `memory_*` tool does not connect to the daemon at all.
 - **Watching without a new dependency.** The daemon polls instead of using the `notify` crate.
   Every `--poll-ms` (default 1 s), and right after each write it serves, it fingerprints each
   layer (write generation plus the size and mtime of every file). The same fingerprint keys
@@ -388,11 +434,22 @@ Changes made while implementing this ADR:
 - **Notifications in MCP.** The daemon's `memory/changed` becomes MCP
   `notifications/resources/updated` with URI `akb-memory://<namespace>`. It is sent to clients
   that subscribed to that URI or to `akb-memory://`. MCP logging was not used because the SDK
-  marks it deprecated (SEP-2577).
-- **Write queue.** The daemon runs one write at a time across all bundles, not one queue per
-  bundle. Writes are short, and each still takes its bundle lock.
-- **Upgrades.** A client whose protocol is newer asks the daemon to drain (`{shutdown, token}`
-  in `hello`) and then starts its own. An older client falls back to direct mode. A draining
+  marks it deprecated (SEP-2577). `resources/list` lists one such URI per existing layer (the
+  single memory bundle without scopes), and `resources/read` returns the layer's
+  `memory_context` digest as Markdown, or every layer's for `akb-memory://`. A server whose
+  tool filter leaves no `memory_*` tool lists no resources.
+- **JSON-RPC details.** A stdin line that is not JSON gets a `-32700` parse error with
+  `id: null` (the SDK itself drops such lines). `tools/call` for a tool that `tools/list` does
+  not show is `-32602` (invalid params). `prompts/list` answers with an empty list.
+- **Write queue.** The daemon keeps one in-process queue per bundle, as §7 specifies. A write
+  waits only for writes to the bundles it touches (the layer a `remember` targets, the layer a
+  ref routes to, both layers of a promotion, taken in a stable order), so a bundle whose lock
+  is held elsewhere does not delay writes to other layers. Each write still takes its bundle
+  lock.
+- **Upgrades.** A client whose protocol is newer, or whose akb version differs from the
+  daemon's, asks the daemon to drain (`{shutdown, token}` in `hello`) and then starts its own;
+  `akb memory daemon start` does the same. An older-protocol client falls back to direct mode.
+  The protocol is bumped whenever the memory tools change behavior. A draining
   daemon refuses new connections, so clients use direct mode until it exits.
 - **Windows client.** The client reads responses on the calling thread, because synchronous
   pipe handles serialise reads and writes. Notifications are therefore delivered during calls
@@ -418,6 +475,17 @@ Changes made while implementing this ADR:
 
   The daemon writes its endpoint to `<dir>/endpoint`. `akb memory install @ --harness pi`
   adds the package to `.pi/settings.json` instead of writing an inline extension.
+- **Archived sessions.** `session end` records `x-akb-archived: {session, agent, applies_to,
+  at}` in the archive's manifest. Archived recall (and `akb prime`'s last archived session) lists
+  only archives of the same agent and project; archives without the record are listed. An
+  archive's namespace is `session-<id>` when unique. When the same session id was archived more
+  than once, or is the live session again (a resumed session), each archive is
+  `session-<id>@<yyyy-mm>-<dir>`, so recall never returns a ref that `memory_get` cannot open,
+  and a live session still sees its own archives. The long form always resolves, and
+  `session end` returns its promotion candidates with it. A ref with the plain session
+  namespace resolves to the newest archive that holds the id. `memory_get` takes `archived`
+  to look up an unqualified id in archives. `session end` is idempotent: a session that is
+  already archived gives `archived: null`.
 - **Deferred.** Two items in this ADR are not implemented yet:
   - **Pruning archived sessions.** The human-run retention command for archived sessions (§5)
     is deferred, because nothing deletes memories today. Archives stay searchable with

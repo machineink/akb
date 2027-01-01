@@ -691,3 +691,60 @@ fn schema_lists_oci_commands_and_their_file_effects() {
         assert!(flags.contains(&f), "{f}: {flags:?}");
     }
 }
+
+#[test]
+fn registry_refusals_are_auth_errors_with_their_own_exit_code() {
+    // I5: 401/403/405 from a registry were `kind: io` with exit 2, like a disk error.
+    let src = testdata("aixf-federation/data-eng");
+    let s = server(&["--token", "s3cret,ro:r:pull:kb/*"]);
+    let reference = format!("{}/kb/data-eng:v1", s.registry);
+    let (code, v) = akb(&["push", &src, &reference]);
+    assert_eq!(code, 7, "{v}");
+    assert_eq!(v["error"]["kind"], "auth", "{v}");
+    assert_eq!(v["error"]["code"], 401, "{v}");
+    assert!(
+        v["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("AKB_REGISTRY_TOKEN")
+    );
+    // A token without push scope is refused too.
+    let (code, v) = akb_env(&["push", &src, &reference], &[("AKB_REGISTRY_TOKEN", "r")]);
+    assert_eq!(code, 7, "{v}");
+    assert_eq!(v["error"]["kind"], "auth", "{v}");
+    let read_only = server(&["--read-only"]);
+    let (code, v) = akb(&[
+        "push",
+        &src,
+        &format!("{}/kb/data-eng:v1", read_only.registry),
+    ]);
+    assert_eq!(code, 7, "{v}");
+    assert_eq!(v["error"]["kind"], "auth", "{v}");
+    let private = server(&["--token", "s3cret", "--private"]);
+    let (code, v) = akb(&[
+        "get",
+        "ai-xf://data-eng/orders-table",
+        "--registry",
+        &private.url,
+    ]);
+    assert_eq!(code, 7, "{v}");
+    assert_eq!(v["error"]["kind"], "auth", "{v}");
+    let (_, v) = akb(&["schema", "push"]);
+    assert!(
+        v["exit_codes"].as_array().unwrap().contains(&json!(7)),
+        "{v}"
+    );
+}
+
+#[test]
+fn push_reports_hidden_paths_it_leaves_out() {
+    // D4: dotfiles are not packed; `akb push` says which.
+    let s = server(&[]);
+    let t = tempfile::tempdir().unwrap();
+    copy_dir(Path::new(&testdata("aixf-federation/data-eng")), t.path());
+    std::fs::write(t.path().join(".gitignore"), "target/\n").unwrap();
+    let src = t.path().to_str().unwrap();
+    let (code, v) = akb(&["push", src, &format!("{}/kb/data-eng:v1", s.registry)]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["skipped_hidden"], json!([".gitignore"]), "{v}");
+}

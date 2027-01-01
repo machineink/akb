@@ -40,6 +40,11 @@ pub struct Config {
     pub scopes: Option<akb_memory::federation::MemoryConfig>,
     /// Working directory for project detection (default: the process's).
     pub cwd: Option<PathBuf>,
+    /// The clock for every tool (`--now` / `AKB_NOW`): staleness, `generated.at`, verification
+    /// and log dates, session archive months. Set by the operator, never by a tool argument, so
+    /// an agent cannot back-date provenance. `None` uses the system clock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<Instant>,
 }
 
 /// Whether `pattern`, a tool name or a prefix ending in `*`, matches `name`.
@@ -111,8 +116,9 @@ impl Toolbox {
         tb
     }
 
-    /// Entries of [`Config::tools`] and [`Config::deny_tools`] that match no tool. Callers
-    /// should refuse to start on any: a misspelt deny entry would leave its tool enabled.
+    /// Entries of [`Config::tools`] and [`Config::deny_tools`] that match no tool. `akb mcp`
+    /// refuses to start on an unknown `tools` entry (a typo would hide a tool) and warns on an
+    /// unknown `deny_tools` entry (it may name a tool of a newer akb).
     pub fn unknown_tools(&self) -> Vec<&str> {
         let c = &self.config;
         c.tools
@@ -136,19 +142,40 @@ impl Toolbox {
 
     /// Call a tool: `memory_*` through the daemon in proxy mode, everything else here.
     pub fn call(&self, name: &str, args: &Map<String, Value>) -> Result<Value, OkfError> {
+        let (e, args) = self.admit(name, args)?;
         if let Some(r) = &self.remote
             && name.starts_with("memory_")
         {
-            if !self.list().iter().any(|t| t.name == name) {
-                return self.call_local(name, args);
-            }
-            return r.call(name, args);
+            return r.call(name, &args);
         }
-        self.call_local(name, args)
+        (e.handler)(self, &args)
     }
 
     /// Call a tool in this process.
     pub fn call_local(&self, name: &str, args: &Map<String, Value>) -> Result<Value, OkfError> {
+        let (e, args) = self.admit(name, args)?;
+        (e.handler)(self, &args)
+    }
+
+    /// Whether the server offers any `memory_*` tool, the only tools the memory daemon serves.
+    /// Without one, `akb mcp` has no reason to connect to (or start) the daemon.
+    pub fn uses_memory_daemon(&self) -> bool {
+        self.list().iter().any(|t| t.name.starts_with("memory_"))
+    }
+
+    /// Whether `name` is a tool offered by this server (what MCP `tools/list` shows).
+    pub fn offers(&self, name: &str) -> bool {
+        self.list().iter().any(|t| t.name == name)
+    }
+
+    /// Check that the tool exists and is enabled, and that the arguments match its input
+    /// schema. Returns the entry and the arguments without `null` values (an absent optional
+    /// argument).
+    fn admit(
+        &self,
+        name: &str,
+        args: &Map<String, Value>,
+    ) -> Result<(&Entry, Map<String, Value>), OkfError> {
         let e = self
             .entries
             .iter()
@@ -164,67 +191,67 @@ impl Toolbox {
                 "tool {name} writes files and the server is read-only"
             )));
         }
-        (e.handler)(self, args)
+        let args: Map<String, Value> = args
+            .iter()
+            .filter(|(_, v)| !v.is_null())
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        check_args(name, &e.spec.input_schema, &args)?;
+        Ok((e, args))
     }
 
-    /// Confine a caller-supplied path to the configured roots (`--bundle`, `--memory`) unless
-    /// the server is unrestricted or no root is configured.
+    /// Confine a caller-supplied path to the configured roots (`--bundle`, `--memory` and the
+    /// scoped memory layers, whether or not they exist yet) unless the server is unrestricted.
+    /// With no root configured, every path is refused.
     pub fn check_path(&self, p: &std::path::Path) -> Result<PathBuf, OkfError> {
+        if self.config.unrestricted {
+            return Ok(p.to_path_buf());
+        }
         let mut roots: Vec<PathBuf> = [&self.config.bundle, &self.config.memory]
             .into_iter()
             .flatten()
-            .filter_map(|r| std::fs::canonicalize(r).ok())
+            .filter_map(|r| canonical_lenient(r).ok().flatten())
             .collect();
-        // Configured memory layers are roots too (ADR 0001 "Configuration").
+        // Configured memory layers are roots too (ADR 0001 "Configuration"), including layers
+        // that are created on first write.
         if let Some(f) = self.federation("mcp").ok().flatten() {
             roots.extend(
                 f.layers
                     .iter()
-                    .filter_map(|l| std::fs::canonicalize(&l.path).ok()),
+                    .filter_map(|l| canonical_lenient(&l.path).ok().flatten()),
             );
         }
-        if self.config.unrestricted || roots.is_empty() {
-            return Ok(p.to_path_buf());
-        }
-        // Canonicalise the nearest existing ancestor, then re-append the rest.
-        let mut existing = p.to_path_buf();
-        let mut rest = vec![];
-        while !existing.as_os_str().is_empty() && !existing.exists() {
-            match (
-                existing.file_name().map(|n| n.to_os_string()),
-                existing.parent(),
-            ) {
-                (Some(n), Some(parent)) => {
-                    rest.push(n);
-                    existing = parent.to_path_buf();
-                }
-                _ => break,
-            }
-        }
-        let base = if existing.as_os_str().is_empty() {
-            std::path::Path::new(".")
-        } else {
-            existing.as_path()
+        let outside = || {
+            OkfError::usage(format!(
+                "{} is outside the server's bundles (start the server with --unrestricted to allow)",
+                p.display()
+            ))
         };
-        let mut canon = std::fs::canonicalize(base)
-            .map_err(|e| OkfError::io(format!("{}: {e}", p.display())))?;
-        for n in rest.iter().rev() {
-            if n == ".." {
-                return Err(OkfError::usage(format!(
-                    "{} is outside the server's bundles",
-                    p.display()
-                )));
-            }
-            canon.push(n);
-        }
+        let canon = canonical_lenient(p)?.ok_or_else(outside)?;
         if roots.iter().any(|r| canon.starts_with(r)) {
             Ok(canon)
         } else {
-            Err(OkfError::usage(format!(
-                "{} is outside the server's bundles (start the server with --unrestricted to allow)",
-                p.display()
-            )))
+            Err(outside())
         }
+    }
+
+    /// The scoped memory layer (or archived session) that contains the canonical path `p`, named
+    /// for error messages. Such paths are written only through the federation, which applies the
+    /// layer's write rules.
+    pub fn scoped_layer_of(&self, p: &std::path::Path) -> Option<String> {
+        let f = self.federation("mcp").ok().flatten()?;
+        let inside = |root: &std::path::Path| {
+            canonical_lenient(root)
+                .ok()
+                .flatten()
+                .is_some_and(|r| p.starts_with(r))
+        };
+        if let Some(l) = f.layers.iter().find(|l| inside(&l.path)) {
+            return Some(format!("the {} memory layer {}", l.scope, l.namespace));
+        }
+        f.archive_root()
+            .filter(|r| inside(r))
+            .map(|_| "an archived memory session".to_string())
     }
 
     /// The scoped memory federation, when the server runs with scopes. MCP callers never write
@@ -248,14 +275,20 @@ impl Toolbox {
     }
 
     /// Reject `human:` actors supplied by a tool call unless the server allows them: an agent
-    /// must not certify its own work as human-reviewed (OKF §5.3, §7).
-    pub fn check_actor(&self, actor: &str) -> Result<(), OkfError> {
+    /// must not certify its own work as human-reviewed (OKF §5.3, §7). `person` is what a person
+    /// runs instead (the CLI command for this tool), for the message.
+    pub fn check_actor(&self, actor: &str, person: &str) -> Result<(), OkfError> {
         if !self.config.allow_human_actor && actor.trim_start().starts_with("human:") {
             return Err(OkfError::usage(format!(
-                "{actor}: an agent cannot record a human: actor through MCP; a person runs `akb memory verify --by {actor}` (or start the server with --allow-human-actor)"
+                "{actor}: an agent cannot record a human: actor through MCP; a person runs `{person}` (or start the server with --allow-human-actor)"
             )));
         }
         Ok(())
+    }
+
+    /// The current time: [`Config::now`], else the system clock.
+    pub fn now(&self) -> Instant {
+        self.config.now.unwrap_or_else(Instant::now)
     }
 
     /// Resolve the bundle path from arguments or configuration.
@@ -288,6 +321,188 @@ impl Toolbox {
         let p = self.bundle_path(args)?;
         akb_okf::fs::load(&p).map_err(|e| OkfError::io(format!("load bundle {}: {e}", p.display())))
     }
+}
+
+/// Check tool arguments against the subset of JSON Schema the tool schemas use: `type`
+/// (`string`, `integer`, `number`, `boolean`, `array`, `object`), `enum`, `minimum`, `items`,
+/// `properties`, `required` and `additionalProperties: false`.
+pub fn check_args(tool: &str, schema: &Value, args: &Map<String, Value>) -> Result<(), OkfError> {
+    check_object(tool, schema, args, "")
+}
+
+fn check_object(
+    tool: &str,
+    schema: &Value,
+    obj: &Map<String, Value>,
+    at: &str,
+) -> Result<(), OkfError> {
+    let empty = Map::new();
+    let props = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
+    let path = |k: &str| {
+        if at.is_empty() {
+            k.to_string()
+        } else {
+            format!("{at}.{k}")
+        }
+    };
+    if schema.get("additionalProperties") == Some(&Value::Bool(false))
+        && let Some(k) = obj.keys().find(|k| !props.contains_key(*k))
+    {
+        let mut known: Vec<&str> = props.keys().map(String::as_str).collect();
+        known.sort_unstable();
+        return Err(OkfError::usage(format!(
+            "{tool}: unknown argument {:?}; expected {}",
+            path(k),
+            if known.is_empty() {
+                "no arguments".to_string()
+            } else {
+                format!("one of {}", known.join(", "))
+            }
+        )));
+    }
+    for k in schema
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if !obj.contains_key(k) {
+            return Err(OkfError::usage(format!(
+                "{tool}: argument {:?} is required",
+                path(k)
+            )));
+        }
+    }
+    for (k, v) in obj {
+        if let Some(s) = props.get(k) {
+            check_value(tool, s, v, &path(k))?;
+        }
+    }
+    Ok(())
+}
+
+fn check_value(tool: &str, schema: &Value, v: &Value, at: &str) -> Result<(), OkfError> {
+    let kind = |v: &Value| match v {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(n) if n.is_i64() || n.is_u64() => "an integer",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "an array",
+        Value::Object(_) => "an object",
+    };
+    let bad = |want: &str| {
+        OkfError::usage(format!(
+            "{tool}: argument {at:?} must be {want}, got {}",
+            kind(v)
+        ))
+    };
+    match schema.get("type").and_then(Value::as_str) {
+        Some("string") if !v.is_string() => return Err(bad("a string")),
+        Some("integer") if !(v.is_i64() || v.is_u64()) => return Err(bad("an integer")),
+        Some("number") if !v.is_number() => return Err(bad("a number")),
+        Some("boolean") if !v.is_boolean() => return Err(bad("a boolean")),
+        Some("array") if !v.is_array() => return Err(bad("an array")),
+        Some("object") if !v.is_object() => return Err(bad("an object")),
+        _ => {}
+    }
+    if let Some(allowed) = schema.get("enum").and_then(Value::as_array)
+        && !allowed.contains(v)
+    {
+        let names: Vec<String> = allowed.iter().map(Value::to_string).collect();
+        return Err(OkfError::usage(format!(
+            "{tool}: argument {at:?} must be one of {}, got {v}",
+            names.join(", ")
+        )));
+    }
+    if let (Some(min), Some(n)) = (schema.get("minimum").and_then(Value::as_f64), v.as_f64())
+        && n < min
+    {
+        return Err(OkfError::usage(format!(
+            "{tool}: argument {at:?} must be at least {min}, got {v}"
+        )));
+    }
+    if let (Some(items), Value::Array(a)) = (schema.get("items"), v) {
+        for (i, x) in a.iter().enumerate() {
+            check_value(tool, items, x, &format!("{at}[{i}]"))?;
+        }
+    }
+    if let Value::Object(o) = v
+        && schema.get("properties").is_some()
+    {
+        check_object(tool, schema, o, at)?;
+    }
+    Ok(())
+}
+
+/// `p` made absolute and canonical without requiring it to exist: the nearest existing ancestor
+/// is canonicalised and the remaining components re-appended. `None` when a remaining component
+/// is `..` (it could climb out of any root).
+pub fn canonical_lenient(p: &std::path::Path) -> Result<Option<PathBuf>, OkfError> {
+    let mut existing = p.to_path_buf();
+    let mut rest = vec![];
+    while !existing.as_os_str().is_empty() && !existing.exists() {
+        match (
+            existing.file_name().map(|n| n.to_os_string()),
+            existing.parent(),
+        ) {
+            (Some(n), Some(parent)) => {
+                rest.push(n);
+                existing = parent.to_path_buf();
+            }
+            // `..` or a root: `file_name` is `None`.
+            _ => return Ok(None),
+        }
+    }
+    let base = if existing.as_os_str().is_empty() {
+        std::path::Path::new(".")
+    } else {
+        existing.as_path()
+    };
+    let mut canon =
+        std::fs::canonicalize(base).map_err(|e| OkfError::io(format!("{}: {e}", p.display())))?;
+    for n in rest.iter().rev() {
+        if n == ".." || n == "." {
+            return Ok(None);
+        }
+        canon.push(n);
+    }
+    Ok(Some(canon))
+}
+
+/// Whether the bundle at `root` is an akb memory bundle: its manifest declares `x-akb-memory`.
+fn declares_memory(root: &std::path::Path) -> bool {
+    std::fs::read_to_string(root.join("manifest.ai-xf.yaml"))
+        .ok()
+        .and_then(|t| akb_okf::yaml::parse_value(&t).ok())
+        .is_some_and(|v| v.get("x-akb-memory").is_some())
+}
+
+/// `human:` actors named in concept frontmatter: `generated.by`, `verified[].by`, `links[].by`,
+/// `links[].verified[].by` and `links[].resolved.by`. A `verified` or `links` value may be one
+/// map or a list of maps.
+pub fn human_actors(fm: &Map<String, Value>) -> Vec<String> {
+    let by = |v: &Value| v.get("by").and_then(Value::as_str).map(str::to_string);
+    let mut out: Vec<String> = fm.get("generated").and_then(by).into_iter().collect();
+    let items = |v: Option<&Value>| -> Vec<Value> {
+        match v {
+            Some(Value::Array(a)) => a.clone(),
+            Some(v @ Value::Object(_)) => vec![v.clone()],
+            _ => vec![],
+        }
+    };
+    out.extend(items(fm.get("verified")).iter().filter_map(by));
+    for l in items(fm.get("links")) {
+        out.extend(by(&l));
+        out.extend(items(l.get("verified")).iter().filter_map(by));
+        out.extend(l.get("resolved").and_then(by));
+    }
+    out.retain(|a| a.trim_start().starts_with("human:"));
+    out
 }
 
 /// String argument.
@@ -323,22 +538,6 @@ pub fn list(args: &Map<String, Value>, k: &str) -> Vec<String> {
             .collect(),
         Some(Value::String(x)) if !x.is_empty() => vec![x.clone()],
         _ => vec![],
-    }
-}
-
-/// The current time for tools that write: never taken from arguments, so a caller cannot
-/// back-date provenance or verifications.
-pub fn write_now() -> Instant {
-    Instant::now()
-}
-
-/// `now` for read-only tools, overridable with a `now` argument for reproducibility.
-pub fn now(args: &Map<String, Value>) -> Result<Instant, OkfError> {
-    match s(args, "now") {
-        None => Ok(Instant::now()),
-        Some(n) => Instant::parse_okf(&n)
-            .map(|(t, _)| t)
-            .map_err(|e| OkfError::usage(format!("now {n:?}: {e}"))),
     }
 }
 
@@ -443,7 +642,7 @@ fn core_tools() -> Vec<Entry> {
             handler: |tb, a| {
                 let b = tb.load(a)?;
                 let ns = namespace(&b);
-                let now = now(a)?;
+                let now = tb.now();
                 let f = filters(a);
                 let all: Vec<Value> = search::search(&b, &f, now)
                     .into_iter()
@@ -469,7 +668,7 @@ fn core_tools() -> Vec<Entry> {
                 let b = tb.load(a)?;
                 let ns = namespace(&b);
                 let q = req(a, "query")?;
-                let hits = search::rank(&b, &q, &filters(a), now(a)?, num(a, "limit", 10));
+                let hits = search::rank(&b, &q, &filters(a), tb.now(), num(a, "limit", 10));
                 let items: Vec<Value> = hits
                     .iter()
                     .filter_map(|h| {
@@ -498,7 +697,7 @@ fn core_tools() -> Vec<Entry> {
                 let c = find(&b, &r)
                     .ok_or_else(|| OkfError::validation(format!("concept not found: {r}")))?;
                 let fm = &c.frontmatter;
-                let now = now(a)?;
+                let now = tb.now();
                 let mut v = item(&ns, c);
                 v["path"] = json!(c.path);
                 v["frontmatter"] = Value::Object(fm.raw.clone());
@@ -564,7 +763,7 @@ fn core_tools() -> Vec<Entry> {
             handler: |tb, a| {
                 let b = tb.load(a)?;
                 let opts = validate::Options {
-                    now: now(a)?,
+                    now: tb.now(),
                     strict_citations: flag(a, "strict_citations"),
                     spec_version: spec_arg(a),
                 };
@@ -636,13 +835,41 @@ fn core_tools() -> Vec<Entry> {
                 if akb_okf::bundle::RESERVED.contains(&name.as_str()) {
                     return Err(OkfError::usage(format!("{name} is reserved (OKF §3.1)")));
                 }
-                akb_okf::bundle::parse_concept(&norm, &md).map_err(|e| {
+                let concept = akb_okf::bundle::parse_concept(&norm, &md).map_err(|e| {
                     OkfError::validation(format!(
                         "not a concept: {}",
                         serde_json::to_string(&e).unwrap_or_default()
                     ))
                 })?;
+                if !tb.config.allow_human_actor
+                    && let Some(h) = human_actors(&concept.frontmatter.raw).first()
+                {
+                    return Err(OkfError::usage(format!(
+                        "{h}: an agent cannot record a human: actor through MCP (generated.by, verified[].by, links[].by, links[].verified[].by and links[].resolved.by); a person edits the file or runs `akb memory verify --by {h}` (or start the server with --allow-human-actor)"
+                    )));
+                }
                 let full = root.join(&norm);
+                let canon = canonical_lenient(&full)?.unwrap_or_else(|| full.clone());
+                let memory = tb.scoped_layer_of(&canon).or_else(|| {
+                    // The bundle memory_* tools use without a `bundle` argument: --memory, else
+                    // --bundle. The --bundle fallback only counts when it is an akb memory
+                    // bundle, so knowledge bundles stay writable.
+                    let m = tb.memory_path(&Map::new()).ok()?;
+                    if tb.config.memory.is_none() && !declares_memory(&m) {
+                        return None;
+                    }
+                    let m = canonical_lenient(&m).ok().flatten()?;
+                    canon
+                        .starts_with(&m)
+                        .then(|| "the server's memory bundle".to_string())
+                });
+                if let Some(layer) = memory {
+                    return Err(OkfError::usage(format!(
+                        "{} is in {layer}; write memories with the memory_* tools",
+                        full.display()
+                    ))
+                    .with_hint("memory_remember, memory_update, memory_link and memory_forget apply the layer's write rules"));
+                }
                 if full.exists() && !flag(a, "overwrite") {
                     return Err(OkfError::validation(format!(
                         "{norm} exists; pass overwrite: true to replace it"
@@ -651,7 +878,7 @@ fn core_tools() -> Vec<Entry> {
                 akb_okf::fs::write_file(&root, &norm, &md)
                     .map_err(|e| OkfError::io(e.to_string()))?;
                 let b = akb_okf::fs::load(&root).map_err(|e| OkfError::io(e.to_string()))?;
-                let mut r = validate::validate(&b, validate::Options::at(write_now()));
+                let mut r = validate::validate(&b, validate::Options::at(tb.now()));
                 r.findings.retain(|f| f.path == norm);
                 Ok(json!({"written": norm, "findings": r.findings}))
             },

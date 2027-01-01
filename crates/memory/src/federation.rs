@@ -134,7 +134,15 @@ pub struct MemoryConfig {
     /// Daemon mode: `auto`, `required` or `off`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daemon: Option<String>,
+    /// What [`MemoryConfig::resolve`] ignored (parts of a repository's `memory.yaml`), for the
+    /// caller to report.
+    #[serde(skip)]
+    pub warnings: Vec<String>,
 }
+
+/// Set to `1` to apply a repository's `.akb/memory.yaml` in full; without it only the
+/// repository's read-only `repo` layer and `applies_to` are taken from that file.
+pub const TRUST_REPO_CONFIG_ENV: &str = "AKB_TRUST_REPO_CONFIG";
 
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME")
@@ -261,9 +269,89 @@ impl MemoryConfig {
         }
     }
 
+    /// The part of a repository's `.akb/memory.yaml` that is applied. Whoever can commit to a
+    /// repository writes that file, so unless `trusted` ([`TRUST_REPO_CONFIG_ENV`]) it may only
+    /// add the read-only `repo` layer and `applies_to`; every other key is dropped with a
+    /// warning. A `repo` layer path is relative to `root` and must stay inside it, trusted or not.
+    pub fn repo_overlay(self, root: &Path, trusted: bool) -> (Self, Vec<String>) {
+        let mut warnings = vec![];
+        let file = root.join(".akb").join("memory.yaml");
+        let mut keep = if trusted {
+            Self {
+                layers: vec![],
+                warnings: vec![],
+                ..self.clone()
+            }
+        } else {
+            let mut ignored: Vec<&str> = vec![];
+            for (set, key) in [
+                (self.agent.is_some(), "agent"),
+                (self.session.is_some(), "session"),
+                (self.parent_session.is_some(), "parent_session"),
+                (self.user.is_some(), "user"),
+                (self.default_scope.is_some(), "default_scope"),
+                (!self.context_budget.is_empty(), "context_budget"),
+                (!self.shared_agents.is_empty(), "shared_agents"),
+                (self.daemon.is_some(), "daemon"),
+            ] {
+                if set {
+                    ignored.push(key);
+                }
+            }
+            let mut scopes: Vec<&str> = self
+                .layers
+                .iter()
+                .filter(|l| l.scope != Scope::Repo)
+                .map(|l| l.scope.as_str())
+                .collect();
+            scopes.dedup();
+            let layers = scopes.join(", ");
+            let layers = format!("layers ({layers})");
+            if !scopes.is_empty() {
+                ignored.push(&layers);
+            }
+            if !ignored.is_empty() {
+                warnings.push(format!(
+                    "{}: ignored {}; a repository may only set its read-only repo layer and applies_to (set {TRUST_REPO_CONFIG_ENV}=1 to trust it)",
+                    file.display(),
+                    ignored.join(", ")
+                ));
+            }
+            Self {
+                applies_to: self.applies_to.clone(),
+                ..Default::default()
+            }
+        };
+        for mut l in self.layers {
+            if l.scope != Scope::Repo {
+                if trusted {
+                    keep.layers.push(l);
+                }
+                continue;
+            }
+            match inside(root, &l.path) {
+                Some(p) => {
+                    l.path = p.display().to_string();
+                    if !trusted {
+                        l.writable = Some(false);
+                    }
+                    keep.layers.push(l);
+                }
+                None => warnings.push(format!(
+                    "{}: ignored the repo layer {:?}; it must be inside {}",
+                    file.display(),
+                    l.path,
+                    root.display()
+                )),
+            }
+        }
+        (keep, warnings)
+    }
+
     /// Resolve the effective configuration: defaults, then `$XDG_CONFIG_HOME/akb/memory.yaml`,
-    /// then `<repo>/.akb/memory.yaml` above `cwd`, then `explicit`, then the environment
-    /// (`AKB_AGENT`, `AKB_SESSION`, `AKB_PARENT_SESSION`, `AKB_APPLIES_TO` comma-separated).
+    /// then `<repo>/.akb/memory.yaml` above `cwd` (see [`MemoryConfig::repo_overlay`]), then
+    /// `explicit`, then the environment (`AKB_AGENT`, `AKB_SESSION`, `AKB_PARENT_SESSION`,
+    /// `AKB_APPLIES_TO` comma-separated). Ignored settings are listed in `warnings`.
     pub fn resolve(explicit: Option<&Path>, cwd: &Path) -> Result<Self, OkfError> {
         let mut c = Self::defaults();
         let user = config_dir().join("memory.yaml");
@@ -273,7 +361,11 @@ impl MemoryConfig {
         if let Some(root) = repo_root(cwd) {
             let p = root.join(".akb").join("memory.yaml");
             if p.is_file() {
-                c.merge(Self::load(&p)?);
+                let trusted = std::env::var(TRUST_REPO_CONFIG_ENV)
+                    .is_ok_and(|v| matches!(v.trim(), "1" | "true"));
+                let (overlay, warnings) = Self::load(&p)?.repo_overlay(&root, trusted);
+                c.merge(overlay);
+                c.warnings.extend(warnings);
             }
             let shipped = root.join(".akb").join("memory");
             if shipped.join("index.md").is_file()
@@ -328,6 +420,27 @@ impl MemoryConfig {
         }
         Some(PathBuf::from(p))
     }
+}
+
+/// `path` (relative to `root`) when it stays inside `root`: no `..`, and no symlink out of it.
+fn inside(root: &Path, path: &str) -> Option<PathBuf> {
+    let p = Path::new(path);
+    if p.components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    let p = root.join(p);
+    if !p.starts_with(root) {
+        return None;
+    }
+    // The nearest existing ancestor decides where a path that does not exist yet would land.
+    let existing = p.ancestors().find(|a| a.exists())?;
+    let (real, real_root) = (
+        std::fs::canonicalize(existing).ok()?,
+        std::fs::canonicalize(root).ok()?,
+    );
+    real.starts_with(&real_root).then_some(p)
 }
 
 /// Harness session id variables tried when `AKB_SESSION` is unset (ADR 0001 §1).
@@ -624,14 +737,22 @@ impl MemoryFederation {
         Some(probe.parent()?.join("archive"))
     }
 
-    /// Archived session layers (read-only).
+    /// Archived session layers (read-only), oldest first.
+    ///
+    /// Only this agent's sessions in this project are listed: an archive whose manifest records
+    /// (`x-akb-archived`) another agent, or only other projects, is left out. Archives from before
+    /// that record are listed.
+    ///
+    /// An archive's namespace is its session namespace (`session-<id>`) when that is unique; when
+    /// the session id was archived more than once, or is also the live session (a resumed
+    /// session), it is `<namespace>@<yyyy-mm>-<dir>`, so every archive has its own refs. Refs
+    /// with the long form resolve either way ([`Self::route`]).
     pub fn archived_layers(&self) -> Vec<Layer> {
-        let mut out = vec![];
         let Some(root) = self.archive_root() else {
-            return out;
+            return vec![];
         };
         let Ok(months) = std::fs::read_dir(&root) else {
-            return out;
+            return vec![];
         };
         let mut dirs: Vec<PathBuf> = months
             .filter_map(Result::ok)
@@ -640,29 +761,73 @@ impl MemoryFederation {
             .filter_map(Result::ok)
             .map(|e| e.path())
             .filter(|p| p.join("index.md").is_file())
+            .filter(|p| self.archive_is_visible(p))
             .collect();
         dirs.sort();
-        for p in dirs {
-            let ns = manifest_namespace(&p).unwrap_or_else(|| {
-                format!(
-                    "session-{}",
-                    slugify(&p.file_name().unwrap_or_default().to_string_lossy())
-                )
-            });
-            if self.layers.iter().any(|l| l.namespace == ns && l.exists()) {
-                continue;
-            }
-            out.push(Layer {
-                scope: Scope::Session,
-                namespace: ns,
-                path: p,
-                writable: false,
-                shared_only: false,
-                archived: true,
-                parent: false,
-            });
+        let found: Vec<(String, PathBuf)> = dirs
+            .into_iter()
+            .map(|p| {
+                let ns = manifest_namespace(&p).unwrap_or_else(|| {
+                    format!(
+                        "session-{}",
+                        slugify(&p.file_name().unwrap_or_default().to_string_lossy())
+                    )
+                });
+                (ns, p)
+            })
+            .collect();
+        found
+            .iter()
+            .map(|(ns, p)| {
+                let clash = found.iter().filter(|(n, _)| n == ns).count() > 1
+                    || self.layers.iter().any(|l| &l.namespace == ns);
+                let namespace = if clash {
+                    archive_label(ns, p)
+                } else {
+                    ns.clone()
+                };
+                Layer {
+                    scope: Scope::Session,
+                    namespace,
+                    path: p.clone(),
+                    writable: false,
+                    shared_only: false,
+                    archived: true,
+                    parent: false,
+                }
+            })
+            .collect()
+    }
+
+    /// Whether an archived session belongs to this agent and project (ADR 0001 §1: a session
+    /// layer is read by that session and its children).
+    fn archive_is_visible(&self, p: &Path) -> bool {
+        let Some(rec) = std::fs::read_to_string(p.join("manifest.ai-xf.yaml"))
+            .ok()
+            .and_then(|t| akb_okf::yaml::parse_value(&t).ok())
+            .and_then(|v| v.get(ARCHIVED).cloned())
+        else {
+            return true;
+        };
+        if let (Some(me), Some(agent)) =
+            (&self.config.agent, rec.get("agent").and_then(Value::as_str))
+            && me != agent
+        {
+            return false;
         }
-        out
+        let projects = |v: Vec<String>| -> Vec<String> {
+            v.into_iter()
+                .filter(|x| x.starts_with("project:"))
+                .collect()
+        };
+        let theirs = projects(
+            list_items(rec.get("applies_to"))
+                .into_iter()
+                .filter_map(scalar_str)
+                .collect(),
+        );
+        let ours = projects(self.applies_to.clone());
+        theirs.is_empty() || ours.is_empty() || theirs.iter().any(|t| ours.contains(t))
     }
 
     fn read_layers(&self, scopes: Option<&[Scope]>, archived: bool) -> Vec<Layer> {
@@ -734,7 +899,7 @@ impl MemoryFederation {
         json!({
             "layers": self.layers.iter().map(|l| json!({
                 "scope": l.scope, "namespace": l.namespace, "path": l.path.display().to_string(),
-                "exists": l.exists(), "writable": l.writable && (l.scope != Scope::Global || self.allow_global_writes),
+                "exists": l.exists(), "writable": self.check_writable(l).is_ok(),
                 "shared_only": l.shared_only, "parent": l.parent,
             })).collect::<Vec<_>>(),
             "default_scope": self.default_scope().ok(),
@@ -762,7 +927,8 @@ impl MemoryFederation {
         let mut out = vec![];
         for (rank, l) in layers.iter().enumerate() {
             let st = self.store(l)?.with_view(self.view(l, &hidden, applies_to));
-            for h in st.recall(query, limit, tag.clone(), all, now)? {
+            for mut h in st.recall(query, limit, tag.clone(), all, now)? {
+                h.reference = format!("{}/{}", l.namespace, h.id);
                 out.push((
                     rank,
                     ScopedHit {
@@ -839,22 +1005,79 @@ impl MemoryFederation {
         Ok(s.trim_end().to_string() + "\n")
     }
 
+    /// The digest of one existing layer, by namespace, as [`Self::context`] renders that layer
+    /// (same filters); `None` when no such layer exists.
+    pub fn layer_context(
+        &self,
+        namespace: &str,
+        budget: usize,
+        now: Instant,
+    ) -> Result<Option<String>, OkfError> {
+        let layers = self.read_layers(None, false);
+        let Some(l) = layers.iter().find(|l| l.namespace == namespace) else {
+            return Ok(None);
+        };
+        let hidden = self.hidden(&layers);
+        self.store(l)?
+            .with_view(self.view(l, &hidden, None))
+            .context(None, budget, now)
+            .map(Some)
+    }
+
     /// Resolve a ref to its layer and local id. `namespace/id` names the layer; an unqualified
     /// ref is searched most specific first and must match exactly one layer.
     pub fn route(&self, r: &str) -> Result<(Layer, String), OkfError> {
+        self.route_in(r, false)
+    }
+
+    /// [`Self::route`]; with `archived`, unqualified refs are searched in archived sessions too.
+    ///
+    /// A ref qualified with a session namespace that several archives share (or that the live
+    /// session also uses) resolves to the newest archive holding the id, unless the live layer
+    /// holds it.
+    pub fn route_in(&self, r: &str, archived: bool) -> Result<(Layer, String), OkfError> {
+        let archives = self.archived_layers();
         let all: Vec<Layer> = self
             .layers
             .iter()
             .cloned()
-            .chain(self.archived_layers())
+            .chain(archives.clone())
             .collect();
-        if let Some((ns, id)) = split_qualified(r)
-            && let Some(l) = all.iter().find(|l| l.namespace == ns)
-        {
-            return Ok((l.clone(), id.to_string()));
+        let holds = |l: &Layer, id: &str| {
+            l.exists()
+                && self
+                    .store(l)
+                    .and_then(|s| Ok(s.find(&s.bundle()?, id).is_some()))
+                    .unwrap_or(false)
+        };
+        if let Some((ns, id)) = split_qualified(r) {
+            let exact = all.iter().find(|l| l.namespace == ns).or_else(|| {
+                archives.iter().find(|l| {
+                    manifest_namespace(&l.path).is_some_and(|m| archive_label(&m, &l.path) == ns)
+                })
+            });
+            if let Some(l) = exact
+                && (l.archived || holds(l, id))
+            {
+                return Ok((l.clone(), id.to_string()));
+            }
+            if let Some(l) = archives
+                .iter()
+                .rev()
+                .filter(|l| l.namespace.split('@').next() == Some(ns))
+                .find(|l| holds(l, id))
+            {
+                return Ok((l.clone(), id.to_string()));
+            }
+            if let Some(l) = exact {
+                return Ok((l.clone(), id.to_string()));
+            }
         }
         let mut hits = vec![];
-        for l in all.iter().filter(|l| l.exists() && !l.archived) {
+        for l in all
+            .iter()
+            .filter(|l| l.exists() && (archived || !l.archived))
+        {
             let st = self.store(l)?;
             let b = st.bundle()?;
             if let Some(c) = st.find(&b, r) {
@@ -893,6 +1116,15 @@ impl MemoryFederation {
                 "{} is an archived session; it is read-only",
                 l.namespace
             )));
+        }
+        if l.parent {
+            return Err(scope_err(format!(
+                "{} is the parent session's layer; a subagent reads it but does not edit it",
+                l.namespace
+            ))
+            .with_hint(
+                "memory_promote with to: parent moves one of your session memories into it",
+            ));
         }
         if l.scope == Scope::Global && !self.allow_global_writes {
             return Err(scope_err(
@@ -954,20 +1186,24 @@ impl MemoryFederation {
         )
     }
 
-    fn scoped(&self, l: &Layer, record: Record) -> ScopedRecord {
+    /// A record with its scope and a ref qualified by the layer's namespace (an archive's
+    /// namespace may differ from its manifest's).
+    fn scoped(&self, l: &Layer, mut record: Record) -> ScopedRecord {
+        record.reference = format!("{}/{}", l.namespace, record.id);
         ScopedRecord {
             scope: l.scope,
             record,
         }
     }
 
-    /// Store a memory in `scope` (default: [`Self::default_scope`]).
+    /// Store a memory in `scope` (default: [`Self::default_scope`]). Also returns similar
+    /// current memories from every visible layer (recall before you write), best effort.
     pub fn remember(
         &self,
         req: &Remember,
         scope: Option<Scope>,
         now: Instant,
-    ) -> Result<(ScopedRecord, Vec<Hit>), OkfError> {
+    ) -> Result<(ScopedRecord, Vec<ScopedHit>), OkfError> {
         let l = self.write_layer(scope)?;
         let mut req = req.clone();
         for link in req.links.iter_mut() {
@@ -975,13 +1211,31 @@ impl MemoryFederation {
                 link.to = self.ref_from(&l, &link.to)?;
             }
         }
-        let (rec, similar) = self.open_for_write(&l, now)?.remember(&req, now)?;
+        let similar = self
+            .recall(
+                &format!("{} {}", req.title, req.content),
+                5,
+                None,
+                false,
+                None,
+                None,
+                false,
+                now,
+            )
+            .unwrap_or_default();
+        let (rec, _) = self.open_for_write(&l, now)?.remember(&req, now)?;
         Ok((self.scoped(&l, rec), similar))
     }
 
     /// Read one memory.
     pub fn get(&self, r: &str) -> Result<ScopedRecord, OkfError> {
-        let (l, id) = self.route(r)?;
+        self.get_in(r, false)
+    }
+
+    /// Read one memory; with `archived`, an unqualified ref is also looked up in archived
+    /// sessions.
+    pub fn get_in(&self, r: &str, archived: bool) -> Result<ScopedRecord, OkfError> {
+        let (l, id) = self.route_in(r, archived)?;
         Ok(self.scoped(&l, self.store(&l)?.get(&id)?))
     }
 
@@ -1031,7 +1285,9 @@ impl MemoryFederation {
         Ok(self.scoped(&l, self.store(&l)?.contradict(&id, &b, note, now)?))
     }
 
-    /// Resolve a contradiction declared on `a` (or on `b` when both share a layer).
+    /// Resolve a contradiction between `a` and `b`, whichever of them declares it (a cross-layer
+    /// edge lives in its source's layer). Every declaration is resolved. `if_match` applies to
+    /// `a`.
     pub fn resolve(
         &self,
         a: &str,
@@ -1040,9 +1296,45 @@ impl MemoryFederation {
         by: &str,
         now: Instant,
     ) -> Result<ScopedRecord, OkfError> {
-        let (l, id) = self.edit_layer(a)?;
-        let b = self.ref_from(&l, b)?;
-        Ok(self.scoped(&l, self.store(&l)?.resolve(&id, &b, outcome, by, now)?))
+        let (la, ida) = self.route(a)?;
+        let (lb, idb) = self.route(b)?;
+        let same = la.namespace == lb.namespace;
+        let (sa, sb) = (self.store(&la)?, self.store(&lb)?);
+        let b_from_a = self.ref_from(&la, b)?;
+        let a_from_b = self.ref_from(&lb, a)?;
+        let a_side = sa.declares(&ida, "contradicts", &b_from_a)?;
+        let b_side = sb.declares(&idb, "contradicts", &a_from_b)?;
+        let mut out = None;
+        if a_side || (same && b_side) {
+            // In one layer the store resolves both declarations.
+            self.check_writable(&la)?;
+            out = Some(self.scoped(&la, sa.resolve(&ida, &b_from_a, outcome, by, now)?));
+        }
+        if !same && b_side && (out.is_none() || self.check_writable(&lb).is_ok()) {
+            self.check_writable(&lb)?;
+            if out.is_none()
+                && let Some(want) = &self.if_match
+            {
+                let have = self.store(&la)?.get(&ida)?.etag;
+                if &have != want {
+                    return Err(OkfError::conflict(format!(
+                        "memory {}/{ida} changed since it was read (etag {have}, expected {want})",
+                        la.namespace
+                    )));
+                }
+            }
+            let r = sb
+                .with_if_match(None)
+                .resolve(&idb, &a_from_b, outcome, by, now)?;
+            out.get_or_insert(self.scoped(&lb, r));
+        }
+        out.ok_or_else(|| {
+            OkfError::validation(format!(
+                "no contradicts edge between {}/{ida} and {}/{idb}",
+                la.namespace, lb.namespace
+            ))
+            .with_hint("record one with memory_contradict first")
+        })
     }
 
     /// Tombstone a memory in its layer.
@@ -1101,15 +1393,7 @@ impl MemoryFederation {
             l
         };
         let st = self.store(&src)?;
-        let b = st.bundle()?;
-        let c = st.require_pub(&b, &id)?;
-        let tgt_store = self.open_for_write(&tgt, now)?.with_if_match(None);
-        let tb = tgt_store.bundle()?;
-        let keep_id = tgt_store.find(&tb, &id).is_none();
         let qualified_src = format!("{}/{id}", src.namespace);
-        let req = remember_from(c, keep_id.then(|| id.clone()), &qualified_src);
-        let (rec, _) = tgt_store.remember(&req, now)?;
-        let new_ref = rec.reference.clone();
         let reason = format!(
             "promoted to {}{}",
             if tgt.parent {
@@ -1119,16 +1403,28 @@ impl MemoryFederation {
             },
             reason.map(|r| format!(": {r}")).unwrap_or_default()
         );
-        let retired = st.forget(&id, Some(&reason), Some(&new_ref), false, now)?;
+        // The source's lock is held across the copy, so a failed `if_match` or a retired source
+        // leaves the target untouched (locks are taken narrower layer first).
+        let (rec, retired) = st.retire_into(&id, &reason, now, |c| {
+            let tgt_store = self.open_for_write(&tgt, now)?.with_if_match(None);
+            let tb = tgt_store.bundle()?;
+            let keep_id = tgt_store.find(&tb, &id).is_none();
+            let req = remember_from(c, keep_id.then(|| id.clone()), &qualified_src);
+            let (rec, _) = tgt_store.remember(&req, now)?;
+            let new_ref = rec.reference.clone();
+            Ok((rec, new_ref))
+        })?;
         Ok(json!({
             "promoted": self.scoped(&tgt, rec),
             "retired": self.scoped(&src, retired),
         }))
     }
 
-    /// Archive the session layer: move `<sessions>/<id>` to `<sessions>/archive/<yyyy-mm>/<id>`.
-    /// Nothing is deleted and nothing is promoted; current memories are returned as promotion
-    /// candidates, verified or linked ones first.
+    /// Archive the session layer: move `<sessions>/<id>` to `<sessions>/archive/<yyyy-mm>/<id>`,
+    /// recording the session, agent and project in its manifest (`x-akb-archived`). Nothing is
+    /// deleted and nothing is promoted; current memories are returned as promotion candidates,
+    /// verified or linked ones first, with refs into the archive. Idempotent: a session layer that
+    /// does not exist, or that another `session end` archived first, gives `archived: null`.
     pub fn end_session(&self, now: Instant) -> Result<Value, OkfError> {
         let l = self
             .layers
@@ -1136,12 +1432,17 @@ impl MemoryFederation {
             .find(|l| l.scope == Scope::Session && !l.parent)
             .cloned()
             .ok_or_else(|| scope_err("no session layer (set AKB_SESSION or --session)"))?;
+        let none = || json!({"session": self.config.session, "archived": null, "candidates": []});
         if !l.exists() {
-            return Ok(json!({"session": self.config.session, "archived": null, "candidates": []}));
+            return Ok(none());
         }
         let st = self.store(&l)?;
-        let b = st.bundle()?;
-        let mut cands: Vec<(i64, Value)> = b
+        let b = match st.bundle() {
+            Ok(b) => b,
+            Err(_) if !l.exists() => return Ok(none()),
+            Err(e) => return Err(e),
+        };
+        let mut cands: Vec<(i64, String, Value)> = b
             .concepts
             .iter()
             .filter(|c| c.frontmatter.is_current())
@@ -1163,7 +1464,8 @@ impl MemoryFederation {
                 let score = verified * 3 + inbound * 2 + i64::from(high);
                 (
                     score,
-                    json!({"ref": format!("{}/{id}", l.namespace), "title": c.display_title(),
+                    id,
+                    json!({"title": c.display_title(),
                            "trust_tier": c.frontmatter.trust_tier(), "verified": verified,
                            "inbound_links": inbound, "confidence_high": high}),
                 )
@@ -1175,48 +1477,55 @@ impl MemoryFederation {
             .archive_root()
             .ok_or_else(|| OkfError::internal("no archive root"))?
             .join(month);
-        std::fs::create_dir_all(&root).map_err(|e| OkfError::io(e.to_string()))?;
         let name = l
             .path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_else(|| "session".into());
-        let mut dest = root.join(&name);
-        let mut n = 2;
-        while dest.exists() {
-            dest = root.join(format!("{name}-{n}"));
-            n += 1;
-        }
-        st.log_event(
-            now,
-            "Update",
-            &format!("Session archived to {}", dest.display()),
-        )?;
-        {
-            // Hold the lock while moving where the OS allows renaming a directory with an open
-            // handle inside it; Windows does not, so there the lock is released first.
-            let lock = akb_okf::fs::BundleLock::acquire(
-                &l.path,
-                "memory session end",
-                std::time::Duration::from_secs(5),
-            )
-            .map_err(|e| OkfError::busy(e.to_string()))?;
-            if cfg!(windows) {
-                drop(lock);
-                std::fs::rename(&l.path, &dest).map_err(|e| OkfError::io(e.to_string()))?;
-            } else {
-                std::fs::rename(&l.path, &dest).map_err(|e| OkfError::io(e.to_string()))?;
-                drop(lock);
-            }
-        }
+        let mut record = Map::new();
+        record.insert("session".into(), json!(self.config.session));
+        record.insert("agent".into(), json!(self.config.agent));
+        record.insert("applies_to".into(), json!(self.applies_to));
+        record.insert("at".into(), json!(now.to_rfc3339()));
+        let Some(dest) = st.archive_into(&root, &name, ARCHIVED, &record, now)? else {
+            return Ok(none());
+        };
+        // The full label resolves from any session, whether or not the short one is unique.
+        let label = archive_label(&l.namespace, &dest);
+        let candidates: Vec<Value> = cands
+            .into_iter()
+            .map(|(_, id, mut v)| {
+                v["ref"] = json!(format!("{label}/{id}"));
+                v
+            })
+            .collect();
         Ok(json!({
             "session": self.config.session,
             "namespace": l.namespace,
+            "archived_namespace": label,
             "archived": dest.display().to_string(),
-            "candidates": cands.into_iter().map(|(_, v)| v).collect::<Vec<_>>(),
+            "candidates": candidates,
         }))
     }
 }
+
+/// The unambiguous namespace of an archived session: `<namespace>@<yyyy-mm>-<dir>`.
+fn archive_label(ns: &str, path: &Path) -> String {
+    let name = |q: &Path| {
+        q.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string()
+    };
+    format!(
+        "{ns}@{}-{}",
+        path.parent().map(name).unwrap_or_default(),
+        name(path)
+    )
+}
+
+/// Manifest key of an archived session: `{session, agent, applies_to, at}`.
+pub const ARCHIVED: &str = "x-akb-archived";
 
 /// A [`Remember`] request that copies `c` (prose, metadata, sources, applicability) with a
 /// `derived-from` edge to `source_ref`.
@@ -1229,18 +1538,32 @@ fn remember_from(c: &Concept, id: Option<String>, source_ref: &str) -> Remember 
             .collect()
     };
     let (prose, _) = split_related(&c.body);
-    // Footnote definitions and cites are regenerated from `sources`.
-    let mut content: String = prose
+    // Footnote definitions and cites of `sources` are regenerated from them; everything else in
+    // the prose (other footnotes, `[^…]` in code) is copied verbatim.
+    let source_ids: Vec<String> = list_items(fm.get("sources"))
+        .into_iter()
+        .filter_map(|s| s.get("id").and_then(scalar_str))
+        .collect();
+    let content: String = prose
         .lines()
-        .filter(|l| !l.trim_start().starts_with("[^"))
+        .filter(|l| {
+            !source_ids
+                .iter()
+                .any(|id| l.trim_start().starts_with(&format!("[^{id}]:")))
+        })
+        .map(|l| {
+            let mut out = l.to_string();
+            for id in &source_ids {
+                out = out.replace(&format!("[^{id}]"), "");
+            }
+            if out.len() == l.len() {
+                out
+            } else {
+                out.trim_end().to_string()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n");
-    while let Some(i) = content.find("[^") {
-        match content[i..].find(']') {
-            Some(j) => content.replace_range(i..i + j + 1, ""),
-            None => break,
-        }
-    }
     let sources = list_items(fm.get("sources"))
         .into_iter()
         .filter_map(|s| {

@@ -108,12 +108,35 @@ fn tokenize(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// English function words left out of queries: they match almost every concept, so a question
+/// like "what is the weather in paris" would otherwise rank concepts by its stopwords. Words that
+/// are also common terms (`it`/IT, `us`/US, `can`/CAN bus, `will`, `no`, `am`, `me`, `he`) are
+/// not stopwords, so a query of them still matches. pi-akb-memory drops the same words.
+const STOPWORDS: &[&str] = &[
+    "about", "after", "all", "also", "an", "and", "any", "are", "as", "at", "be", "been", "before",
+    "but", "by", "could", "did", "do", "does", "for", "from", "had", "has", "have", "her", "here",
+    "his", "how", "if", "in", "into", "is", "its", "just", "my", "not", "of", "on", "or", "our",
+    "out", "please", "she", "should", "so", "some", "than", "that", "the", "their", "them", "then",
+    "there", "these", "they", "this", "those", "to", "too", "was", "we", "were", "what", "when",
+    "where", "which", "while", "who", "why", "with", "would", "you", "your",
+];
+
+/// Query terms: the tokens of `query` without [`STOPWORDS`].
+fn query_terms(query: &str) -> Vec<String> {
+    tokenize(query)
+        .into_iter()
+        .filter(|t| !STOPWORDS.contains(&t.as_str()))
+        .collect()
+}
+
 /// BM25 over title (×3), tags (×2), description (×2), type and body, filtered by `f`.
 ///
 /// Results are adjusted by derived signals, as AI-XF §7.2 recommends: human-reviewed
-/// concepts rank above unverified ones, deprecated and stale concepts rank lower.
+/// concepts rank above unverified ones, deprecated and stale concepts rank lower. Stopwords in
+/// the query are ignored; a query of only stopwords matches nothing. At most `limit` hits are
+/// returned (none for `0`).
 pub fn rank(b: &Bundle, query: &str, f: &Filters, now: Instant, limit: usize) -> Vec<Hit> {
-    let q = tokenize(query);
+    let q = query_terms(query);
     if q.is_empty() {
         return vec![];
     }
@@ -192,7 +215,7 @@ pub fn rank(b: &Bundle, query: &str, f: &Filters, now: Instant, limit: usize) ->
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| a.id.cmp(&b.id))
     });
-    hits.truncate(limit.max(1));
+    hits.truncate(limit);
     hits
 }
 
@@ -280,5 +303,32 @@ mod tests {
         );
         assert_eq!(hits[0].id, "tables/orders");
         assert_eq!(hits.len(), 3);
+    }
+
+    #[test]
+    fn limit_zero_returns_no_hits() {
+        // I3: `limit.max(1)` turned `limit=0` into one hit.
+        let now = Instant::from_secs(1_800_000_000);
+        assert!(rank(&b(), "orders", &Filters::default(), now, 0).is_empty());
+        assert_eq!(rank(&b(), "orders", &Filters::default(), now, 1).len(), 1);
+    }
+
+    #[test]
+    fn stopwords_do_not_match() {
+        let now = Instant::from_secs(1_800_000_000);
+        let b = b();
+        assert!(rank(&b, "what is the", &Filters::default(), now, 10).is_empty());
+        let with = rank(&b, "what are the orders", &Filters::default(), now, 10);
+        let without = rank(&b, "orders", &Filters::default(), now, 10);
+        assert_eq!(with, without, "stopwords change nothing");
+    }
+
+    #[test]
+    fn short_terms_are_not_stopwords() {
+        // "IT", "US", "CAN bus", a will, "no": words with a meaning of their own are searched.
+        for w in ["it", "us", "can", "will", "no", "am", "me", "he"] {
+            assert_eq!(query_terms(&w.to_uppercase()), [w], "{w}");
+        }
+        assert_eq!(query_terms("the CAN bus"), ["can", "bus"]);
     }
 }

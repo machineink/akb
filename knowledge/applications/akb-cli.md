@@ -29,6 +29,9 @@ links:
 | 2 | filesystem or I/O error |
 | 3 | internal error |
 | 4 | usage error |
+| 5 | conflict: the target changed since it was read (if_match) |
+| 6 | busy: another writer holds the bundle lock |
+| 7 | auth: a registry or akb-server refused the credentials or the operation |
 
 # Discovery
 

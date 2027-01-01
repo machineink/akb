@@ -73,7 +73,7 @@ akb template --type Table                 # draft concept in JSON, writes nothin
 akb validate ./kb                         # JSON report; exit 1 on errors
 akb validate ./kb --format sarif --exit-zero > akb.sarif
 akb index ./kb --dry-run                  # preview index.md regeneration
-akb search ./kb -q "gross margin"         # ranked, trust- and lifecycle-aware
+akb search ./kb -q "gross margin"         # ranked, trust- and lifecycle-aware; --limit 0 returns none
 akb graph ./kb --format mermaid
 akb schema                                # machine-readable CLI surface
 ```
@@ -107,9 +107,9 @@ akb graph knowledge --typed --format mermaid
 
 Authoring commands used by the build:
 
-- `akb new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set key=<yaml> --body]` writes a concept in AI-XF canonical form, mirrors typed links in the body, logs a `Creation` entry and reports findings.
+- `akb new <bundle> <path> --type T [--title --description --tag --id --link rel:id --source --set key=<yaml> --body]` writes a concept in AI-XF canonical form, mirrors typed links in the body, logs a `Creation` entry and reports findings. `.md` is added to the path when missing; an `--id` with `/` or spaces is a usage error, and the command exits 1 when the written concept has error findings.
 - `akb init --bundle-version X.Y.Z` records the bundle's release version.
-- `akb aixf vocab --write` generates the type and rel vocabularies from the bundle and its ontology mappings.
+- `akb aixf vocab --write` generates the type and rel vocabularies from the bundle and its ontology mappings, and lists the files it wrote. It refuses to replace `vocabularies` the manifest already declares elsewhere unless you pass `--force`; the output shows them under `replaced`.
 - `akb aixf level --write-manifest` records the achieved conformance level.
 
 ## Agentic-first CLI
@@ -123,7 +123,10 @@ These conventions come from okfcli:
   - `2` I/O error
   - `3` internal error
   - `4` usage error
-- **Self-description.** `akb schema` describes every command, flag, argument, output format, file side effect and exit code. It is generated from the clap definition, so it cannot drift. `akb schema concept` gives the authoring conventions and `akb schema rules` the rule catalog.
+  - `5` conflict (`--if-match` mismatch)
+  - `6` busy (a bundle lock is held; retry)
+  - `7` auth: a registry or akb-server refused the credentials or the operation (`kind: auth`, HTTP 401, 403 or 405)
+- **Self-description.** `akb schema` describes every command, flag, argument, output format, file side effect and exit code. Commands, flags and their types come from the clap definition; output formats, exit codes and file effects come from tables that a test checks against the commands' behaviour. `akb schema concept` gives the authoring conventions and `akb schema rules` the rule catalog.
 - **Stable rule IDs.** Every finding carries an ID of the form `okf/<family>/<check>`.
   - `--promote <rule-id>` makes a warning fail CI without changing the report.
   - `--exit-zero` and `--format sarif` support code-scanning uploads.
@@ -139,14 +142,14 @@ These conventions come from okfcli:
 | `akb validate <bundle> [--strict-citations] [--promote ID]… [--format json\|sarif] [--exit-zero] [--okf-version 0.2\|0.3] [--aixf] [--linkml SCHEMA] [--shacl [SHAPES]]` | Spec validation |
 | `akb lint <bundle> …` | Warnings only |
 | `akb index <bundle> [--dry-run]` | Generate index.md files (§8); root frontmatter is kept byte for byte |
-| `akb list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph |
+| `akb list` / `show` / `search` / `backlinks` / `graph` | Inspect concepts, trust, freshness, provenance, the attestation contract, and the graph. `show` and `backlinks` take a concept ID, an AI-XF id or `namespace/id` |
 | `akb aixf level\|validate\|canon\|hash\|resolve\|federation\|contradictions\|vocab\|stats` | AI-XF |
 | `akb linkml schema\|classes\|validate` | LinkML schemas, generators, validation |
 | `akb rdf export [--format turtle\|ntriples\|jsonld]`, `akb sparql`, `akb shacl` | RDF and JSON-LD (extension keys under `okfx:`), SPARQL (`--engine oxigraph\|grafeo`), SHACL. `--linkml SCHEMA` projects with your own schema, so its keys use its IRIs and the generated shapes match |
 | `akb ontology list\|import\|remove\|show\|terms\|map\|unmap\|suggest\|check\|export\|diff` | Ontology management |
 | `akb memory init\|remember\|recall\|get\|update\|verify\|link\|contradict\|resolve\|forget\|promote\|context\|stats\|layers\|doctor\|install` | Agent memory (a bundle path, or `@` for the scoped layers) |
 | `akb memory session end`, `akb memory serve`, `akb memory daemon status\|start\|stop` | Session archive and the optional per-user memory daemon |
-| `akb prime [-q TASK] [--bundle B] [--budget N] [--json]` | Briefing for an agent that lost its session: bundles here, where to start, recent changes, contradictions, memory |
+| `akb prime [-q TASK] [--bundle B [--bundle-optional] \| --no-knowledge] [--exclude DIR] [--budget N] [--json]` | Briefing for an agent that lost its session: bundles here, where to start, recent changes, contradictions, memory |
 | `akb mcp [--bundle B] [--memory M \| --scoped] [--read-only]` | MCP server on stdio (proxies memory calls to the daemon when available) |
 | `akb push <bundle> <ref> [--attach-report]` / `akb pull <ref> <dir> [--force]` | OCI push/pull of bundles with sha512 digests (`host/repo:tag[@digest]` or `ai-xf://namespace:tag`); `--force` mirrors exactly |
 | `akb attach <ref> --artifact-type T <file>…` / `akb discover <ref>` | OCI referrers (reports, signatures, SBOMs), with referrers-tag fallback |
@@ -180,7 +183,7 @@ akb-server --storage ./registry --public-url http://localhost:5000      # listen
 
 export AKB_REGISTRY=localhost:5000
 akb push knowledge ai-xf://akb:0.1.0 --insecure --attach-report   # → localhost:5000/kb/akb:0.1.0@sha512:…
-akb pull ai-xf://akb:0.1.0 ./copy --insecure         # digest-verified, byte-identical files
+akb pull ai-xf://akb:0.1.0 ./copy --insecure         # digest-verified; every packed file byte for byte
 
 curl localhost:5000/akb/v1/federation > federation.ai-xf.yaml
 akb federation pull federation.ai-xf.yaml --insecure # pulls every source: oci entry into .akb/oci/
@@ -195,7 +198,8 @@ curl -H 'Accept: application/ld+json' localhost:5000/akb/v1/concepts/akb/trust-t
 - **Layout:** `artifactType: application/vnd.ai-xf.bundle.v1`, the empty config, and one deterministic `application/vnd.ai-xf.bundle.layer.v1+tar+gzip` layer (sorted entries, mtime 0, uid/gid 0).
 - **Annotations:** title, namespace, `ai-xf`/`okf_version`, bundle version, and `org.opencontainers.image.created` pinned to the bundle's `generated` timestamp. Re-pushing identical content therefore gives the same digest.
 - **Federation-style references:** `ai-xf://<namespace>[:tag|@digest]` maps to `<registry>/kb/<namespace>`. Both the registry (`AKB_REGISTRY`) and the prefix (`--repo-prefix`) are configurable.
-- **sha512 digests:** `akb push` addresses the layer, config and manifest by `sha512:` digest by default. akb-server requires sha512 for AI-XF bundles (`--bundle-digest sha512`, the default; `any` to accept sha256), while generic OCI artifacts can still use sha256. Federation manifests pin bundles by `sha512:`, and the pull cache lives in `.akb/oci/sha512/`. `akb push --digest-algorithm sha256` is there for registries that lack sha512. The AI-XF canonical content hash remains `sha256:`, as the AI-XF spec requires.
+- **What is packed:** every regular file except hidden paths (a component starting with `.`, such as `.gitignore` or `.akb/`), which are left out, as are symbolic links. The top-level `.okf/` is packed, `.git` never. `akb push` lists what it left out in `skipped_hidden` and `skipped_symlinks`, so a pull reproduces the packed files byte for byte, not the whole source directory.
+- **sha512 digests:** `akb push` addresses the layer and the manifest by `sha512:` digest by default. The config stays the OCI empty descriptor (`application/vnd.oci.empty.v1+json`, `sha256:44136fa…`), which is defined with sha256. akb-server requires sha512 for the manifest and the bundle layer of AI-XF bundles (`--bundle-digest sha512`, the default; `any` to accept sha256), while generic OCI artifacts can still use sha256. Federation manifests pin bundles by `sha512:`, and the pull cache lives in `.akb/oci/sha512/`. `akb push --digest-algorithm sha256` is there for registries that lack sha512. The AI-XF canonical content hash remains `sha256:`, as the AI-XF spec requires.
 
 **Referrers** (OCI v1.1):
 - **Commands:** `akb attach <ref> --artifact-type T <file>…` and `akb discover <ref> [--artifact-type T]`. When a registry lacks the referrers API, both fall back to the referrers tag schema (`<alg>-<hex>` index tags).
@@ -217,17 +221,19 @@ curl -H 'Accept: application/ld+json' localhost:5000/akb/v1/concepts/akb/trust-t
 | `/akb/v1/bundles[/<ns>]` | held bundles with conformance level, counts and digests |
 | `/akb/v1/resolve?from=&ref=` | resolution in the exact §9.2 order, with the explain trace |
 | `/akb/v1/concepts/<ns>/<id>` | the `ai-xf://ns/id` concept (frontmatter verbatim) with OCI provenance (§9.8) |
-| `/akb/v1/search?q=&namespace=` | BM25 across bundles; hits carry `namespace`, `id`, `ref` (§9.7) |
+| `/akb/v1/search?q=&namespace=&limit=` | BM25 across bundles; hits carry `namespace`, `id`, `ref` (§9.7); `limit=0` returns none |
 | `/akb/v1/schemas/{okf,aixf}[.jsonld\|.json\|.shacl.ttl]` | LinkML schema, JSON-LD context, JSON Schema, SHACL shapes |
-| `/akb/v1/token` | Docker/oras token exchange, scoped per repository |
+| `/akb/v1/token` | Docker/oras token exchange (`GET`), and the OAuth2 form flow (`POST`, `grant_type=password`), scoped per repository |
 | `/metrics`, `/healthz`, `/readyz` | Prometheus metrics and probes |
 
 **Push-time policy** for AI-XF bundles:
-- `--namespace-policy match` (the default) requires `kb/<ns>` to declare namespace `<ns>`.
+- `--namespace-policy match` (the default) requires `kb/<ns>` to declare namespace `<ns>`. Under `any`, a namespace already held from one repository is federated from another only when the pusher may also push to the holding repository or to `kb/<ns>`; without tokens anyone may, so shared registries should keep `match`.
+- **Held version:** the newest *push* of a namespace is held, not the highest version, so re-pushing an old tag makes it current again. Deleting the held manifest falls back to the remaining bundle of that namespace tagged in the same repository (tagged `latest`, else the newest `org.opencontainers.image.created`); the held record's `tags` are every tag pointing at it.
+- `--max-bundle-size` (256 MiB) caps the bundle layer the federation index unpacks; layers are streamed to disk, not held in memory.
 - `--require-level N` and `--reject-invalid` gate pushes on conformance and validation.
 - `--bundle-digest sha512|any` sets the digest policy for AI-XF bundles.
 - Push tokens:
-  - `--token` (or `AKB_SERVER_TOKENS`) protects writes.
+  - `--token` (or `AKB_SERVER_TOKENS`) protects writes. A `pull:`/`push:` scope item extends the scoped token before it; one that follows no scoped token is refused at startup.
   - Scoped tokens come from `--tokens-file`, or `--tokens-json`/`AKB_SERVER_TOKENS_JSON`, as `[{token, push: [patterns], pull: [patterns]}]`. The token flow issues tokens limited to the requested scopes.
   - `--private` also protects reads.
 - `--read-only` refuses all writes.
@@ -236,11 +242,11 @@ curl -H 'Accept: application/ld+json' localhost:5000/akb/v1/concepts/akb/trust-t
 - Built on tokio and axum.
 - tracing with `--log-format json|pretty`.
 - OpenTelemetry traces over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` (or `--otlp-endpoint`) is set.
-- Prometheus metrics (optionally behind `--metrics-token`), graceful shutdown.
+- Prometheus metrics (optionally behind `--metrics-token`): `/v2` requests (`akb_http_*`), `/akb/v1` requests (`akb_api_requests_total`, `akb_api_request_duration_seconds` by route pattern), the `akb_bundles_held` gauge, pushes, pulls and GC. Graceful shutdown.
 - **Storage:** filesystem (`--storage <dir>`), in-memory (`--memory`), or S3-compatible object storage (`--storage s3://bucket[/prefix]` or `r2://bucket[/prefix]` for Cloudflare R2, via `object_store`).
-- **Garbage collection:** `akb-server gc [--dry-run] [--grace 1h]`, or periodically with `--gc-interval`. A grace period protects blobs uploaded but not yet referenced by a manifest. Abandoned upload sessions expire after `--upload-ttl` (default 24h).
-- **Content negotiation:** `Accept` is honoured for manifests; a stored type the client won't accept returns 404 `MANIFEST_UNKNOWN`.
-- **Proxies:** `--trust-forwarded-headers` derives public URLs from `X-Forwarded-*` behind a proxy such as the Cloudflare Worker.
+- **Garbage collection:** `akb-server gc --storage <dir|s3://…|r2://…> [--dry-run] [--grace 1h] [--upload-ttl 24h]`, or periodically with `--gc-interval`. A grace period protects blobs uploaded but not yet referenced by a manifest. GC also removes unpacked federation index entries (`akb-index/`) of bundles no repository holds any more, and the one-off `gc` deletes upload sessions idle for longer than `--upload-ttl`; a running server expires them after its own `--upload-ttl` (default 24h). `gc` refuses `--memory` and a storage directory that does not exist.
+- **Content negotiation:** `Accept` is honoured with `q` values (the most specific matching range decides, so `type;q=0` stays excluded after `*/*`). A stored manifest type the client won't accept returns 404 `MANIFEST_UNKNOWN`; `/akb/v1/federation` answers YAML unless JSON is preferred, with `Vary: Accept`.
+- **Proxies:** `--trust-forwarded-headers` derives public URLs from `X-Forwarded-*` behind a proxy such as the Cloudflare Worker. A `Host` or `X-Forwarded-Host` that is not a plain `host[:port]` is ignored, and `--public-url` must be an `http(s)://` URL.
 
 **Deploying:** see [docs/DEPLOY-CLOUDFLARE.md](docs/DEPLOY-CLOUDFLARE.md) for Cloudflare Containers with R2 storage. It covers the Dockerfile, the Worker, wrangler config, a secrets-gated deploy workflow, and `scripts/smoke-test.sh` for checking any deployment.
 
@@ -267,12 +273,14 @@ As AI-XF §9.8 recommends, every item carries `namespace`, `id` and `ref` (`name
 
 Safety defaults:
 
-- **Confined to the configured bundles.** When `--bundle` or `--memory` is set, tool arguments that name other paths are rejected. `--unrestricted` lifts this.
-- **No self-certification.** Tool calls cannot record `human:` actors, so an agent cannot mark its own work human-reviewed. A person runs `akb memory verify --by human:<id>`, or you can start the server with `--allow-human-actor`.
-- **No back-dating.** Write tools always use the server clock.
+- **Confined to the configured bundles.** Tool arguments that name paths outside `--bundle`, `--memory` and the scoped memory layers (including layers not created yet) are rejected. A server with no configured root refuses every path. `--unrestricted` lifts this.
+- **No self-certification.** Tool calls cannot record `human:` actors, so an agent cannot mark its own work human-reviewed. This covers `okf_write_concept` too: it refuses frontmatter with a `human:` actor in `generated.by`, `verified[].by`, `links[].by`, `links[].verified[].by` or `links[].resolved.by`. A person runs `akb memory verify --by human:<id>`, or you can start the server with `--allow-human-actor`.
+- **Memory layers keep their rules.** `okf_write_concept` refuses paths inside memory layers, the `--memory` bundle and a `--bundle` that is an akb memory bundle (its manifest declares `x-akb-memory`). On a scoped server a `memory_*` call cannot pass a layer as `bundle`; it uses `scope` or a qualified ref, so the global layer, archives and the parent session stay read-only.
+- **No back-dating.** Tools use the server's clock, never a time from tool arguments. `--now`/`AKB_NOW` pins that clock for the whole server (staleness, `generated.at`, verifications, log dates and session archives), for tests and reproducible runs.
 - **Safe writes.** Every write goes through `okf::fs::safe_path`: no symlinks, nothing outside the root, and a unique fsync'd temp file plus rename. Memory writes also hold the bundle lock (`.akb/lock`), and edits take `if_match`.
+- **Checked arguments.** Arguments must match each tool's input schema. Unknown names (a typo such as `scop`), wrong types and a blank `if_match` are usage errors instead of being ignored.
 - **Read-only mode.** `--read-only` hides the tools that write.
-- **Only the tools an agent needs.** `--tools 'okf_*,memory_recall'` offers just those tools, and `--deny-tools sparql_query` removes some. Other tools are hidden and refused. An unknown name stops the server from starting. The limit applies to one server process, so start one per agent when agents need different tools.
+- **Only the tools an agent needs.** `--tools 'okf_*,memory_recall'` offers just those tools, and `--deny-tools sparql_query` removes some. Other tools are hidden and refused. An unknown `--tools` name stops the server from starting, since a typo would hide a tool; an unknown `--deny-tools` name (for example one from a newer akb) is a warning. The limit applies to one server process, so start one per agent when agents need different tools.
 
 ## Agent memory
 

@@ -99,7 +99,9 @@ pub fn install_with(harness: &str, bundle: &str, pi_source: Option<String>) -> O
         (json!(["mcp", "--scoped"]), env)
     } else {
         (
-            json!(["mcp", "--memory", bundle, "--bundle", bundle]),
+            // Not `--bundle` too: that would make the memory bundle a knowledge bundle that
+            // okf_write_concept could write, bypassing the memory tools.
+            json!(["mcp", "--memory", bundle]),
             json!({"AKB_ACTOR": agent_actor}),
         )
     };
@@ -114,16 +116,24 @@ pub fn install_with(harness: &str, bundle: &str, pi_source: Option<String>) -> O
     } else {
         format!("akb memory context {target} --raw")
     };
-    let end_cmd = scoped.then(|| format!("AKB_AGENT={harness} akb memory session end"));
+    // Only where a session id reaches the command: Claude Code's hook payload, or a harness
+    // that exports its own id. Elsewhere there is no session layer to archive, and the daemon's
+    // session registry archives what the MCP server wrote.
+    let end_cmd = match harness {
+        _ if !scoped => None,
+        "claude-code" => Some(format!(
+            "AKB_AGENT={harness} akb memory session end --hook-stdin"
+        )),
+        h if native_session_var(h).is_some() => {
+            Some(format!("AKB_AGENT={harness} akb memory session end"))
+        }
+        _ => None,
+    };
     let text = instructions(scoped);
     let cli_args = if scoped {
         "akb mcp --scoped".to_string()
     } else {
-        format!(
-            "akb mcp --memory {} --bundle {}",
-            shell_quote(bundle),
-            shell_quote(bundle)
-        )
+        format!("akb mcp --memory {}", shell_quote(bundle))
     };
     let mut v = match harness {
         "claude-code" => {
@@ -259,12 +269,14 @@ mod tests {
             assert!(v.get("session_end_command").is_none());
             let s = install(h, "@").unwrap();
             assert_eq!(s["scoped"], true);
-            assert!(
-                s["session_end_command"]
-                    .as_str()
-                    .unwrap()
-                    .contains("session end")
-            );
+            // Only harnesses whose end command can know the session id get one.
+            match s["session_end_command"].as_str() {
+                Some(c) => {
+                    assert!(matches!(h, "claude-code" | "pi"), "{h}: {c}");
+                    assert!(c.contains("session end"), "{c}");
+                }
+                None => assert!(!matches!(h, "claude-code" | "pi"), "{h}"),
+            }
             assert!(
                 s["instructions"]
                     .as_str()
@@ -274,6 +286,18 @@ mod tests {
             assert!(s["instructions"].as_str().unwrap().contains("if_match"));
         }
         assert!(install("nope", "x").is_none());
+    }
+
+    #[test]
+    fn single_bundle_snippets_do_not_make_memory_a_knowledge_bundle() {
+        let v = install("generic", "/tmp/mem").unwrap();
+        assert_eq!(
+            v["mcp_server"]["args"],
+            json!(["mcp", "--memory", "/tmp/mem"])
+        );
+        let cc = install("claude-code", "/tmp/mem").unwrap();
+        let cli = cc["cli"].as_str().unwrap();
+        assert!(cli.ends_with("akb mcp --memory /tmp/mem"), "{cli}");
     }
 
     #[test]

@@ -168,7 +168,9 @@ pub async fn handle(
     let label = route.as_ref().map_or("unknown", Route::label);
     let resp = match route {
         None => {
-            not_found(Code::NameUnknown, format!("no such endpoint: /v2/{rest}")).into_response()
+            // No repository is involved, so not NAME_UNKNOWN: the spec has no code for an
+            // unknown endpoint, and UNSUPPORTED says what happened.
+            not_found(Code::Unsupported, format!("no such endpoint: /v2/{rest}")).into_response()
         }
         Some(route) => {
             match dispatch(&state, &method, route, &query, &tags, &headers, body).await {
@@ -276,7 +278,14 @@ async fn dispatch(
         Route::Manifest(name, reference) => match *method {
             Method::GET => manifest_get(state, &name, &reference, headers, false).await,
             Method::HEAD => manifest_get(state, &name, &reference, headers, true).await,
-            Method::PUT => manifest_put(state, &name, &reference, tag_params, headers, body).await,
+            Method::PUT => {
+                let push = ManifestPush {
+                    principal: principal.as_ref(),
+                    tag_params,
+                    headers,
+                };
+                manifest_put(state, &name, &reference, push, body).await
+            }
             Method::DELETE => manifest_delete(state, &name, &reference).await,
             _ => unsupported(),
         },
@@ -393,38 +402,10 @@ async fn resolve_reference(state: &AppState, name: &str, reference: &str) -> Res
 }
 
 /// `true` when the request's `Accept` headers admit `media_type`: no `Accept` (or no media
-/// range in it), `*/*`, `<type>/*` or the exact type, with a non-zero `q`.
+/// range in it), or a non-zero quality from the most specific matching range
+/// ([`crate::accept::admits`]).
 pub fn accepts(headers: &HeaderMap, media_type: &str) -> bool {
-    let mut ranges = 0;
-    for value in headers.get_all(header::ACCEPT) {
-        let Ok(value) = value.to_str() else { continue };
-        for item in value.split(',') {
-            let mut params = item.split(';');
-            let range = params.next().unwrap_or("").trim().to_ascii_lowercase();
-            if range.is_empty() {
-                continue;
-            }
-            ranges += 1;
-            let q = params
-                .filter_map(|p| p.trim().strip_prefix("q="))
-                .find_map(|q| q.trim().parse::<f32>().ok())
-                .unwrap_or(1.0);
-            if q <= 0.0 {
-                continue;
-            }
-            let matches = range == "*/*"
-                || range == media_type
-                || range.strip_suffix("/*").is_some_and(|t| {
-                    media_type
-                        .split_once('/')
-                        .is_some_and(|(mt, _)| mt.eq_ignore_ascii_case(t))
-                });
-            if matches {
-                return true;
-            }
-        }
-    }
-    ranges == 0
+    crate::accept::admits(headers, media_type)
 }
 
 /// `GET`/`HEAD` a manifest. The stored bytes are served as they were pushed; this registry
@@ -529,14 +510,40 @@ fn is_foreign(d: &Descriptor) -> bool {
     d.media_type.contains("nondistributable") || d.media_type.contains(".foreign.")
 }
 
+/// Who pushes a manifest, and how.
+struct ManifestPush<'a> {
+    /// The authenticated pusher (`None` without tokens).
+    principal: Option<&'a Principal>,
+    /// `?tag=` parameters.
+    tag_params: &'a [String],
+    /// Request headers.
+    headers: &'a HeaderMap,
+}
+
+/// A refused AI-XF bundle push must not leave a repository behind: when `name` holds no
+/// manifest, the blob links this manifest would have used are removed again.
+async fn unlink_refused(state: &AppState, name: &str, m: &ImageManifest) -> Result<()> {
+    if !state.storage.manifests(name).await?.is_empty() {
+        return Ok(());
+    }
+    for d in std::iter::once(&m.config).chain(m.layers.iter()) {
+        state.storage.unlink_blob(name, &d.digest).await?;
+    }
+    Ok(())
+}
+
 async fn manifest_put(
     state: &Arc<AppState>,
     name: &str,
     reference: &str,
-    tag_params: &[String],
-    headers: &HeaderMap,
+    push: ManifestPush<'_>,
     body: Body,
 ) -> Result<Response> {
+    let ManifestPush {
+        principal,
+        tag_params,
+        headers,
+    } = push;
     let bytes = read_limited(body, MAX_MANIFEST_BYTES).await?;
     // Garbage collection must not sweep the blobs checked below before the manifest is
     // stored.
@@ -615,7 +622,10 @@ async fn manifest_put(
                     // sha512 bundle keeps its sha512 digest (as `oras copy` expects).
                     digest = Digest::of(layer.digest.algorithm(), &bytes);
                 }
-                check_bundle_digest(state, &digest, &m)?;
+                if let Err(e) = check_bundle_digest(state, &digest, &m) {
+                    unlink_refused(state, name, &m).await?;
+                    return Err(e);
+                }
                 aixf = Some(m);
             }
         }
@@ -655,14 +665,31 @@ async fn manifest_put(
             new_tags.push(t);
         }
     }
+    let auth = &state.auth;
+    let may_push = move |repo: &str| {
+        !auth.enabled() || principal.is_some_and(|p| auth.credential_allows(p, Action::Push, repo))
+    };
     let candidate = match &aixf {
-        Some(m) => Some(
-            state
+        Some(m) => {
+            let admitted = state
                 .federation
-                .admit(state.storage.as_ref(), name, &new_tags, &digest, m)
-                .await
-                .map_err(|r| bad(Code::ManifestInvalid, r.message).detail(r.detail))?,
-        ),
+                .admit(
+                    state.storage.as_ref(),
+                    name,
+                    &new_tags,
+                    &digest,
+                    m,
+                    &may_push,
+                )
+                .await;
+            match admitted {
+                Ok(c) => Some(c),
+                Err(r) => {
+                    unlink_refused(state, name, m).await?;
+                    return Err(bad(Code::ManifestInvalid, r.message).detail(r.detail));
+                }
+            }
+        }
         None => None,
     };
     state
@@ -679,8 +706,13 @@ async fn manifest_put(
             .tag_moved(state.storage.as_ref(), name, t, &digest)
             .await;
     }
+    // A concurrent push may have taken the namespace since admission: then this bundle is
+    // stored in its repository but not held (commit logs why).
     if let Some(c) = candidate {
-        state.federation.commit(state.storage.as_ref(), c).await;
+        let _ = state
+            .federation
+            .commit(state.storage.as_ref(), c, &may_push)
+            .await;
     }
     if aixf.is_some() && state.config.attach_reports {
         let subject = Descriptor::new(media_type.clone(), digest.clone(), bytes.len() as u64);
@@ -746,10 +778,18 @@ async fn manifest_delete(state: &Arc<AppState>, name: &str, reference: &str) -> 
         state.storage.referrer_remove(name, &s, &d).await?;
     }
     state.storage.manifest_delete(name, &d).await?;
-    state
+    let dropped = state
         .federation
         .forget_manifest(state.storage.as_ref(), name, &d)
         .await;
+    // Garbage collection must not sweep the unpacked entry of the fallback half-way.
+    let _gc = state.gc_lock.read().await;
+    for ns in dropped {
+        state
+            .federation
+            .fall_back(state.storage.as_ref(), name, &ns)
+            .await;
+    }
     Ok(StatusCode::ACCEPTED.into_response())
 }
 

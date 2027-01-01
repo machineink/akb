@@ -61,8 +61,15 @@ pub fn init(
         subdirs: if dirs.is_empty() { None } else { Some(dirs) },
         log_date: log.then(|| now.to_date_string()),
     };
-    let mut rep = akb_okf::fs::init_bundle(bundle, &opts)
-        .map_err(|e| OkfError::io(format!("create bundle {bundle}: {e}")))?;
+    let mut rep = akb_okf::fs::init_bundle(bundle, &opts).map_err(|e| {
+        let msg = format!("create bundle {bundle}: {e}");
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            OkfError::validation(msg)
+                .with_hint("init creates a new directory; pick a path that does not exist")
+        } else {
+            OkfError::io(msg)
+        }
+    })?;
     if let Some(ns) = aixf {
         let manifest = akb_aixf_manifest(&ns, title.as_deref(), description.as_deref(), now);
         akb_okf::fs::write_file(bundle, "manifest.ai-xf.yaml", &manifest)
@@ -344,10 +351,10 @@ pub fn concept_json(b: &Bundle, c: &akb_okf::Concept, now: Instant) -> Value {
 
 pub fn show(bundle: &str, id: &str, format: ShowFormat, now: Instant) -> CmdResult {
     let b = load(bundle)?;
-    let c = b.get(id).ok_or_else(|| {
-        OkfError::validation(format!("concept not found: {id}"))
-            .with_hint("list concept IDs with akb list <bundle>")
-    })?;
+    let cid = crate::extcmd::concept_id(&b, id)?;
+    let c = b
+        .get(&cid)
+        .ok_or_else(|| crate::extcmd::concept_not_found(id))?;
     match format {
         ShowFormat::Json => out::json(
             &json!({"command": "show", "bundle": b.root, "concept": concept_json(&b, c, now)}),
@@ -387,9 +394,10 @@ pub fn parse_trust(s: Option<String>) -> Option<TrustTier> {
 
 pub fn backlinks(bundle: &str, id: &str) -> CmdResult {
     let b = load(bundle)?;
-    let links = graph::backlinks(&b, id).unwrap_or_default();
+    let cid = crate::extcmd::concept_id(&b, id)?;
+    let links = graph::backlinks(&b, &cid).unwrap_or_default();
     out::json(
-        &json!({"command": "backlinks", "bundle": b.root, "concept_id": id, "backlinks": links, "count": links.len()}),
+        &json!({"command": "backlinks", "bundle": b.root, "concept_id": cid, "backlinks": links, "count": links.len()}),
     )
 }
 
