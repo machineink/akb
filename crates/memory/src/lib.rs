@@ -1505,17 +1505,13 @@ impl MemoryStore {
             }
         }
         if let Ok(log) = std::fs::read_to_string(self.root.join("log.md")) {
-            let recent: Vec<&str> = log
-                .lines()
-                .filter(|l| l.starts_with("* ") || l.starts_with("## "))
-                .take(12)
-                .collect();
+            let recent = recent_log_entries(&log, 12);
             if !recent.is_empty() {
                 s.push_str("\n## Recent activity\n\n");
-                for l in recent {
-                    match l.strip_prefix("## ") {
-                        Some(d) => s.push_str(&format!("{d}:\n")),
-                        None => s.push_str(&format!("  {l}\n")),
+                for (date, entries) in recent {
+                    s.push_str(&format!("{date}:\n"));
+                    for e in entries {
+                        s.push_str(&format!("  {e}\n"));
                     }
                 }
             }
@@ -1567,6 +1563,34 @@ impl MemoryStore {
             "update_creation_ratio": if creations > 0.0 { (updates / creations * 100.0).round() / 100.0 } else { 0.0 },
         }))
     }
+}
+
+/// The newest `n` entries of a `log.md`, newest first, grouped by date. [`append_log`] keeps
+/// dates newest first but entries within a date oldest first.
+pub fn recent_log_entries(log: &str, n: usize) -> Vec<(&str, Vec<&str>)> {
+    let mut groups: Vec<(&str, Vec<&str>)> = vec![];
+    for l in log.lines() {
+        if let Some(d) = l.strip_prefix("## ") {
+            groups.push((d.trim(), vec![]));
+        } else if l.starts_with("* ")
+            && let Some(g) = groups.last_mut()
+        {
+            g.1.push(l);
+        }
+    }
+    let mut left = n;
+    let mut out = vec![];
+    for (date, entries) in groups {
+        if left == 0 {
+            break;
+        }
+        let newest: Vec<&str> = entries.into_iter().rev().take(left).collect();
+        if !newest.is_empty() {
+            left -= newest.len();
+            out.push((date, newest));
+        }
+    }
+    out
 }
 
 /// Split a body at its `## Related` section (typed-link mirrors), wherever it is.
@@ -1683,6 +1707,23 @@ mod tests {
             join_related("new", Some("## Related\n- a\n")),
             "new\n\n## Related\n- a\n"
         );
+    }
+
+    #[test]
+    fn recent_activity_lists_the_latest_entries_first() {
+        let mut log = append_log("", "2026-07-01", "Creation", "old");
+        for i in 0..14 {
+            log = append_log(&log, "2026-07-02", "Creation", &format!("c{i}"));
+        }
+        log = append_log(&log, "2026-07-02", "Deprecation", "latest");
+        let r = recent_log_entries(&log, 12);
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert_eq!(r[0].0, "2026-07-02");
+        assert_eq!(r[0].1[0], "* **Deprecation**: latest");
+        assert_eq!(r[0].1[1], "* **Creation**: c13");
+        assert_eq!(r[0].1.len(), 12);
+        let r = recent_log_entries(&log, 20);
+        assert_eq!(r[1], ("2026-07-01", vec!["* **Creation**: old"]));
     }
 
     #[test]

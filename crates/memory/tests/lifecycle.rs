@@ -280,3 +280,19 @@ fn reserved_names_are_never_memory_ids() {
         .unwrap_err();
     assert_eq!(e.kind, akb_okf::envelope::Kind::Usage);
 }
+
+#[test]
+fn context_recent_activity_shows_the_latest_entries() {
+    let now = t("2026-07-01T10:00:00Z");
+    let titles: Vec<String> = (0..14).map(|i| format!("Claim {i}")).collect();
+    let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
+    let (_d, store) = store_with(&refs);
+    store
+        .forget("claim-13", Some("wrong"), None, false, now)
+        .unwrap();
+    let ctx = store.context(None, 20000, now).unwrap();
+    let recent = &ctx[ctx.find("## Recent activity").unwrap()..];
+    let first = recent.lines().nth(3).unwrap();
+    assert!(first.contains("**Deprecation**"), "{recent}");
+    assert!(!recent.contains("Initialization"), "{recent}");
+}
