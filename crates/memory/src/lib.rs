@@ -840,10 +840,22 @@ impl MemoryStore {
             .clone()
             .map(|i| slugify(&i))
             .unwrap_or_else(|| slugify(&req.title));
+        // `index` and `log` would write the reserved `index.md` / `log.md` (OKF §3.1).
+        let reserved = |id: &str| {
+            akb_okf::bundle::RESERVED
+                .iter()
+                .any(|r| r.eq_ignore_ascii_case(&format!("{id}.md")))
+        };
+        if req.id.is_some() && reserved(&base) {
+            return Err(OkfError::usage(format!(
+                "memory id {base} is reserved ({base}.md is a bundle file); choose another id"
+            )));
+        }
         let mut id = base.clone();
         let mut n = 2;
         loop {
-            let taken = self.find(&b, &id).is_some()
+            let taken = reserved(&id)
+                || self.find(&b, &id).is_some()
                 || self.root.join(&self.dir).join(format!("{id}.md")).exists();
             if !taken {
                 break;

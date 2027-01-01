@@ -245,3 +245,38 @@ fn resolve_closes_contradictions_declared_by_both_sides() {
     let log = std::fs::read_to_string(store.root().join("log.md")).unwrap();
     assert_eq!(log.matches("**Resolution**").count(), 1, "{log}");
 }
+
+#[test]
+fn reserved_names_are_never_memory_ids() {
+    let now = t("2026-07-01T10:00:00Z");
+    let (_d, store) = store_with(&[]);
+    for title in ["index", "Log", "INDEX"] {
+        let (r, _) = store
+            .remember(
+                &Remember {
+                    title: title.into(),
+                    content: "c".into(),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+        assert!(r.id.ends_with("-2") || r.id.ends_with("-3"), "{}", r.id);
+    }
+    let index = std::fs::read_to_string(store.root().join("index.md")).unwrap();
+    assert!(index.starts_with("---\nokf_version"), "{index}");
+    assert!(!store.root().join("memories/index.md").exists());
+    assert!(!store.root().join("memories/log.md").exists());
+    let e = store
+        .remember(
+            &Remember {
+                title: "x".into(),
+                content: "c".into(),
+                id: Some("log".into()),
+                ..Default::default()
+            },
+            now,
+        )
+        .unwrap_err();
+    assert_eq!(e.kind, akb_okf::envelope::Kind::Usage);
+}
