@@ -115,19 +115,24 @@ pub fn check_bundle(label: &str, path: &Path, writable: bool) -> Vec<Check> {
         )
     });
     if writable {
-        out.push(
-            match akb_okf::fs::BundleLock::acquire(
-                path,
-                "akb memory doctor",
-                std::time::Duration::from_millis(200),
-            ) {
-                Ok(_) => check(name("lock"), Status::Ok, "the bundle lock is free"),
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    check(name("lock"), Status::Warn, e.to_string())
-                }
-                Err(e) => check(name("lock"), Status::Error, format!("cannot lock: {e}")),
-            },
-        );
+        // Probe only: the doctor never creates `.akb/` or writes `lock.json` in what it checks.
+        out.push(match akb_okf::fs::lock_holder(path) {
+            Ok(None) => check(name("lock"), Status::Ok, "the bundle lock is free"),
+            Ok(Some(who)) => check(
+                name("lock"),
+                Status::Warn,
+                if who.is_empty() {
+                    "the bundle lock is held by another writer".to_string()
+                } else {
+                    format!("the bundle lock is held; holder: {who}")
+                },
+            ),
+            Err(e) => check(
+                name("lock"),
+                Status::Error,
+                format!("cannot probe the lock: {e}"),
+            ),
+        });
     }
     let mut stale = 0;
     let mut stack = vec![path.to_path_buf()];
@@ -199,4 +204,41 @@ pub fn report(checks: &[Check], extra: Value) -> Value {
         o.extend(e);
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checking_a_bundle_writes_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("index.md"),
+            "---\nokf_version: \"0.3\"\n---\n",
+        )
+        .unwrap();
+        let checks = check_bundle("kb", d.path(), true);
+        let lock = checks.iter().find(|c| c.name == "kb: lock").unwrap();
+        assert_eq!(lock.status, Status::Ok, "{}", lock.message);
+        assert!(!d.path().join(".akb").exists());
+
+        // A held lock is reported, and still nothing is written.
+        let held = akb_okf::fs::BundleLock::acquire(
+            d.path(),
+            "memory remember",
+            std::time::Duration::from_secs(1),
+        )
+        .unwrap();
+        let before = std::fs::read_to_string(d.path().join(".akb/lock.json")).unwrap();
+        let checks = check_bundle("kb", d.path(), true);
+        let lock = checks.iter().find(|c| c.name == "kb: lock").unwrap();
+        assert_eq!(lock.status, Status::Warn);
+        assert!(lock.message.contains("memory remember"), "{}", lock.message);
+        assert_eq!(
+            std::fs::read_to_string(d.path().join(".akb/lock.json")).unwrap(),
+            before
+        );
+        drop(held);
+    }
 }

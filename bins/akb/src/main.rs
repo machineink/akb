@@ -61,6 +61,7 @@ fn now(cli_now: Option<&str>) -> Result<Instant, OkfError> {
 
 fn run(cli: Cli) -> CmdResult {
     let now = now(cli.now.as_deref())?;
+    let pinned = cli.now.is_some();
     let Some(cmd) = cli.command else {
         use clap::CommandFactory;
         let _ = Cli::command().print_help();
@@ -191,7 +192,7 @@ fn run(cli: Cli) -> CmdResult {
         Command::Shacl(a) => extcmd::shacl(a, now),
         Command::Ontology(c) => extcmd::ontology(c, now),
         Command::Memory(c) => extcmd::memory(c, now),
-        Command::Mcp(a) => extcmd::mcp(a),
+        Command::Mcp(a) => extcmd::mcp(a, pinned.then_some(now)),
         Command::Push(a) => extcmd::push(a, now),
         Command::Pull(a) => extcmd::pull(a),
         Command::Attach(a) => extcmd::attach(a),

@@ -1178,6 +1178,16 @@ fn memory_doctor_hooks_and_native_session_ids() {
     );
     let v = run(&["memory", "session", "end", "--hook-stdin"], &hook);
     assert!(v["archived"].as_str().unwrap().contains("archive"), "{v}");
+    // A malformed hook payload is reported, not ignored.
+    let v = run(&["memory", "session", "end", "--hook-stdin"], "{not json");
+    assert_eq!(v["error"]["kind"], "usage", "{v}");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--hook-stdin"),
+        "{v}"
+    );
 
     // Install snippets for the scoped layers.
     let (_, v) = akb_env(
@@ -1261,4 +1271,184 @@ fn prime_briefs_the_working_directory() {
     assert_eq!(v["bundles"][0]["namespace"], "akb");
     let out = run(&["prime", "--no-memory", "--budget", "800"]);
     assert!(out.stdout.len() <= 800, "{}", out.stdout.len());
+}
+
+#[test]
+fn mcp_uses_the_pinned_clock() {
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    let call = |now: &str, tool: &str, args: &str| {
+        akb(&[
+            "--now", now, "mcp", "--memory", &m, "--call", tool, "--args", args,
+        ])
+    };
+    let (code, v, _) = call(
+        "2030-05-05T00:00:00Z",
+        "memory_remember",
+        r#"{"title": "Pinned clock", "content": "x", "stale_after": "2028-01-01"}"#,
+    );
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(
+        v["memory"]["frontmatter"]["generated"]["at"],
+        "2030-05-05T00:00:00Z"
+    );
+    let stale = |now: &str| {
+        let (_, v, _) = call(now, "memory_recall", r#"{"query": "pinned clock"}"#);
+        v["results"][0]["stale"].clone()
+    };
+    assert_eq!(stale("2029-01-01T00:00:00Z"), true);
+    assert_eq!(stale("2027-01-01T00:00:00Z"), false);
+}
+
+#[test]
+fn memory_refuses_a_blank_if_match() {
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    akb(&["memory", "init", &m]);
+    akb(&[
+        "memory",
+        "remember",
+        &m,
+        "--title",
+        "A claim",
+        "--content",
+        "x",
+    ]);
+    for blank in ["", " "] {
+        let (code, v, _) = akb(&[
+            "memory",
+            "update",
+            &m,
+            "a-claim",
+            "--append",
+            "y",
+            "--if-match",
+            blank,
+        ]);
+        assert_eq!(
+            (code, v["error"]["kind"].as_str()),
+            (4, Some("usage")),
+            "{v}"
+        );
+    }
+}
+
+#[test]
+fn mcp_without_memory_tools_never_needs_the_daemon() {
+    use std::io::{BufRead, BufReader, Write};
+    let d = tempfile::tempdir().unwrap();
+    // A daemon directory that cannot exist: starting a daemon would fail, and `required` would
+    // make that fatal.
+    let blocker = d.path().join("file");
+    std::fs::write(&blocker, "").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .args([
+            "mcp",
+            "--bundle",
+            &testdata("upstream/acme_retail"),
+            "--read-only",
+            "--deny-tools",
+            "memory_*",
+        ])
+        .env("AKB_DAEMON", "required")
+        .env("AKB_DAEMON_DIR", blocker.join("daemon"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let init = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}});
+    writeln!(stdin, "{init}").unwrap();
+    stdin.flush().unwrap();
+    let line = lines.next().unwrap().unwrap();
+    let v: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(v["result"]["serverInfo"]["name"], "akb", "{line}");
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn mcp_stdio_resources_and_protocol_errors() {
+    use std::io::{BufRead, BufReader, Write};
+    let d = tempfile::tempdir().unwrap();
+    let m = d.path().join("m").display().to_string();
+    akb(&["memory", "init", &m, "--namespace", "team"]);
+    akb(&[
+        "memory",
+        "remember",
+        &m,
+        "--title",
+        "Resources are readable",
+        "--content",
+        "x",
+    ]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .args(["mcp", "--memory", &m])
+        .env("AKB_DAEMON", "off")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut send = |line: String| -> Value {
+        writeln!(stdin, "{line}").unwrap();
+        stdin.flush().unwrap();
+        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+    };
+    let init = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}});
+    let v = send(init.to_string());
+    assert_eq!(
+        v["result"]["capabilities"]["resources"]["subscribe"], true,
+        "{v}"
+    );
+    writeln!(
+        stdin,
+        "{}",
+        serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    )
+    .unwrap();
+    let mut send = |line: String| -> Value {
+        writeln!(stdin, "{line}").unwrap();
+        stdin.flush().unwrap();
+        serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+    };
+    // F28: malformed JSON gets a parse error with a null id.
+    let v = send("{not json".into());
+    assert_eq!(v["error"]["code"], -32700, "{v}");
+    assert!(v["id"].is_null());
+    // F14: resources/list and resources/read.
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "resources/list"}).to_string(),
+    );
+    assert_eq!(
+        v["result"]["resources"][0]["uri"], "akb-memory://team",
+        "{v}"
+    );
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "akb-memory://team"}})
+            .to_string(),
+    );
+    let text = v["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(text.contains("Resources are readable"), "{v}");
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "akb-memory://nope"}})
+            .to_string(),
+    );
+    assert!(v["error"]["code"].is_i64(), "{v}");
+    // F28: prompts/list answers, and an unknown tool is invalid params.
+    let v =
+        send(serde_json::json!({"jsonrpc": "2.0", "id": 5, "method": "prompts/list"}).to_string());
+    assert_eq!(v["result"]["prompts"], serde_json::json!([]), "{v}");
+    let v = send(
+        serde_json::json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "no_such_tool", "arguments": {}}})
+            .to_string(),
+    );
+    assert_eq!(v["error"]["code"], -32602, "{v}");
+    drop(send);
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
 }

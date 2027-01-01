@@ -10,34 +10,56 @@ use akb_memory::{LinkSpec, MemoryStore, Remember, Update};
 use akb_okf::envelope::OkfError;
 use serde_json::{Map, Value, json};
 
-use crate::tools::{Entry, ToolSpec, Toolbox, flag, list, now, num, obj, req, s, write_now};
+use crate::tools::{Entry, ToolSpec, Toolbox, canonical_lenient, flag, list, num, obj, req, s};
 
 fn actor(tb: &Toolbox, a: &Map<String, Value>) -> Result<String, OkfError> {
     let actor = s(a, "actor").unwrap_or_else(|| tb.config.actor.clone());
-    tb.check_actor(&actor)?;
+    tb.check_actor(&actor, &format!("akb memory … --actor {actor}"))?;
     Ok(actor)
+}
+
+/// `if_match`, refusing a blank etag: it would silently turn the check off.
+fn if_match(a: &Map<String, Value>) -> Result<Option<String>, OkfError> {
+    match a.get("if_match").and_then(Value::as_str) {
+        Some(e) if e.trim().is_empty() => Err(OkfError::usage(
+            "if_match is empty; pass the etag from memory_get, or leave if_match out",
+        )),
+        e => Ok(e.map(str::to_string)),
+    }
 }
 
 fn store(tb: &Toolbox, a: &Map<String, Value>, create: bool) -> Result<MemoryStore, OkfError> {
     let root = tb.memory_path(a)?;
     let actor = actor(tb, a)?;
     let st = if create {
-        MemoryStore::open_or_init(root, actor, None, write_now())
+        MemoryStore::open_or_init(root, actor, None, tb.now())
     } else {
         MemoryStore::open(root, actor)
     }?;
-    Ok(st.with_if_match(s(a, "if_match")))
+    Ok(st.with_if_match(if_match(a)?))
 }
 
-/// Scoped mode for this call: the server has scopes and the call names no `bundle`.
+/// Scoped mode for this call: the server has scopes and the call names no `bundle`. A `bundle`
+/// inside a scoped layer is refused: single-bundle mode would skip the layer's write rules
+/// (global is read-only to agents, archives and the parent session are read-only, other agents'
+/// layers show only shared memories).
 fn fed(tb: &Toolbox, a: &Map<String, Value>) -> Result<Option<MemoryFederation>, OkfError> {
-    if s(a, "bundle").is_some() {
+    if let Some(b) = s(a, "bundle") {
+        if tb.config.scopes.is_some() {
+            let p = tb.check_path(std::path::Path::new(&b))?;
+            let p = canonical_lenient(&p)?.unwrap_or(p);
+            if let Some(layer) = tb.scoped_layer_of(&p) {
+                return Err(OkfError::usage(format!(
+                    "{b} is {layer}; on a scoped server omit bundle and pass scope (writes) or a qualified ref (namespace/id)"
+                ))
+                .with_hint("memory_scopes lists the layers and their namespaces"));
+            }
+        }
         return Ok(None);
     }
     let actor = actor(tb, a)?;
-    Ok(tb
-        .federation(&actor)?
-        .map(|f| f.with_if_match(s(a, "if_match"))))
+    let etag = if_match(a)?;
+    Ok(tb.federation(&actor)?.map(|f| f.with_if_match(etag)))
 }
 
 fn scopes(a: &Map<String, Value>) -> Result<Option<Vec<Scope>>, OkfError> {
@@ -77,6 +99,75 @@ fn applies_prop() -> Value {
     json!({"type": "array", "items": {"type": "string"}, "description": "Applicability, e.g. project:github.com/o/r, lang:rust. On reads: the caller's (default: the detected project; [\"*\"] for all). On writes: where the memory applies (x-akb-applies-to)."})
 }
 
+/// URI scheme of memory resources: `akb-memory://<namespace>` is one layer (or the single memory
+/// bundle), `akb-memory://` all of them. The daemon's change notifications use the same URIs.
+pub const RESOURCE_SCHEME: &str = "akb-memory://";
+
+impl Toolbox {
+    /// MCP resources: one `akb-memory://<namespace>` per memory layer that exists (or the single
+    /// memory bundle). None when the server offers no `memory_*` tool.
+    pub fn resources(&self) -> Vec<Value> {
+        let entry = |ns: &str, title: String, path: &std::path::Path| {
+            json!({
+                "uri": format!("{RESOURCE_SCHEME}{ns}"), "name": ns, "title": title,
+                "description": format!("Memory digest of {} (memory_context for this layer)", path.display()),
+                "mimeType": "text/markdown",
+            })
+        };
+        if !self.uses_memory_daemon() {
+            return vec![];
+        }
+        if let Ok(Some(f)) = self.federation(&self.config.actor) {
+            return f
+                .layers
+                .iter()
+                .filter(|l| l.exists())
+                .map(|l| {
+                    entry(
+                        &l.namespace,
+                        format!("{} memory ({})", l.scope, l.namespace),
+                        &l.path,
+                    )
+                })
+                .collect();
+        }
+        self.memory_path(&Map::new())
+            .ok()
+            .and_then(|p| MemoryStore::open(&p, "akb-mcp").ok())
+            .filter(|st| st.root().join("index.md").is_file())
+            .map(|st| {
+                let ns = st.namespace();
+                vec![entry(&ns, format!("memory ({ns})"), st.root())]
+            })
+            .unwrap_or_default()
+    }
+
+    /// The Markdown of a memory resource: the `memory_context` digest of that layer, or of every
+    /// layer for `akb-memory://`.
+    pub fn read_resource(&self, uri: &str) -> Result<String, OkfError> {
+        let unknown = || {
+            OkfError::validation(format!("unknown resource {uri}"))
+                .with_hint("resources/list names the memory resources")
+        };
+        let ns = uri.strip_prefix(RESOURCE_SCHEME).ok_or_else(unknown)?;
+        if !self.uses_memory_daemon() {
+            return Err(unknown());
+        }
+        let budget = 6000;
+        if let Some(f) = self.federation(&self.config.actor)? {
+            if ns.is_empty() {
+                return f.context(None, budget, None, self.now());
+            }
+            return f.layer_context(ns, budget, self.now())?.ok_or_else(unknown);
+        }
+        let st = MemoryStore::open(self.memory_path(&Map::new())?, "akb-mcp")?;
+        if ns.is_empty() || ns == st.namespace() {
+            return st.context(None, budget, self.now());
+        }
+        Err(unknown())
+    }
+}
+
 pub(crate) fn tools() -> Vec<Entry> {
     vec![
         Entry {
@@ -103,12 +194,17 @@ pub(crate) fn tools() -> Vec<Entry> {
                         scopes(a)?.as_deref(),
                         at.as_deref(),
                         flag(a, "archived"),
-                        now(a)?,
+                        tb.now(),
                     )?;
                     return Ok(json!({"results": hits, "count": hits.len()}));
                 }
-                let hits =
-                    store(tb, a, false)?.recall(&q, limit, s(a, "tag"), flag(a, "all"), now(a)?)?;
+                let hits = store(tb, a, false)?.recall(
+                    &q,
+                    limit,
+                    s(a, "tag"),
+                    flag(a, "all"),
+                    tb.now(),
+                )?;
                 Ok(json!({"results": hits, "count": hits.len()}))
             },
         },
@@ -116,14 +212,17 @@ pub(crate) fn tools() -> Vec<Entry> {
             spec: ToolSpec {
                 name: "memory_get",
                 title: "Get memory",
-                description: "Read one memory by id, alias or namespace/id: verbatim frontmatter (provenance, verified events, typed links), body and etag (pass it as if_match when editing).",
-                input_schema: obj(json!({"bundle": mb(), "id": {"type": "string"}}), &["id"]),
+                description: "Read one memory by id, alias or namespace/id: verbatim frontmatter (provenance, verified events, typed links), body and etag (pass it as if_match when editing). Refs from archived recall (memory_recall with archived: true) work as returned.",
+                input_schema: obj(
+                    json!({"bundle": mb(), "id": {"type": "string"}, "archived": {"type": "boolean", "description": "Scoped servers: also look up an unqualified id in archived sessions"}}),
+                    &["id"],
+                ),
                 read_only: true,
             },
             handler: |tb, a| {
                 let id = req(a, "id")?;
                 if let Some(f) = fed(tb, a)? {
-                    return Ok(json!(f.get(&id)?));
+                    return Ok(json!(f.get_in(&id, flag(a, "archived"))?));
                 }
                 Ok(json!(store(tb, a, false)?.get(&id)?))
             },
@@ -144,11 +243,11 @@ pub(crate) fn tools() -> Vec<Entry> {
                 let budget = num(a, "budget", 6000);
                 if let Some(f) = fed(tb, a)? {
                     return Ok(
-                        json!({"markdown": f.context(q.as_deref(), budget, scopes(a)?.as_deref(), now(a)?)?}),
+                        json!({"markdown": f.context(q.as_deref(), budget, scopes(a)?.as_deref(), tb.now())?}),
                     );
                 }
                 Ok(
-                    json!({"markdown": store(tb, a, false)?.context(q.as_deref(), budget, now(a)?)?}),
+                    json!({"markdown": store(tb, a, false)?.context(q.as_deref(), budget, tb.now())?}),
                 )
             },
         },
@@ -164,13 +263,13 @@ pub(crate) fn tools() -> Vec<Entry> {
                 if let Some(f) = fed(tb, a)? {
                     let mut out = vec![];
                     for l in f.layers.iter().filter(|l| l.exists()) {
-                        let mut v = MemoryStore::open(&l.path, f.actor.clone())?.stats(now(a)?)?;
+                        let mut v = MemoryStore::open(&l.path, f.actor.clone())?.stats(tb.now())?;
                         v["scope"] = json!(l.scope);
                         out.push(v);
                     }
                     return Ok(json!({"layers": out}));
                 }
-                store(tb, a, false)?.stats(now(a)?)
+                store(tb, a, false)?.stats(tb.now())
             },
         },
         Entry {
@@ -212,7 +311,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                         memory,
                         limit: num(a, "limit", 5),
                     },
-                    now(a)?,
+                    tb.now(),
                 )?;
                 Ok(
                     json!({"markdown": akb_memory::prime::render(&b, num(a, "budget", 6000)), "briefing": b}),
@@ -285,10 +384,10 @@ pub(crate) fn tools() -> Vec<Entry> {
                     extra,
                 };
                 if let Some(f) = fed(tb, a)? {
-                    let (rec, similar) = f.remember(&r, scope(a)?, write_now())?;
+                    let (rec, similar) = f.remember(&r, scope(a)?, tb.now())?;
                     return Ok(json!({"memory": rec, "similar": similar}));
                 }
-                let (rec, similar) = store(tb, a, true)?.remember(&r, write_now())?;
+                let (rec, similar) = store(tb, a, true)?.remember(&r, tb.now())?;
                 Ok(json!({"memory": rec, "similar": similar}))
             },
         },
@@ -313,9 +412,9 @@ pub(crate) fn tools() -> Vec<Entry> {
                 };
                 let id = req(a, "id")?;
                 if let Some(f) = fed(tb, a)? {
-                    return Ok(json!(f.update(&id, &u, write_now())?));
+                    return Ok(json!(f.update(&id, &u, tb.now())?));
                 }
-                Ok(json!(store(tb, a, false)?.update(&id, &u, write_now())?))
+                Ok(json!(store(tb, a, false)?.update(&id, &u, tb.now())?))
             },
         },
         Entry {
@@ -331,12 +430,12 @@ pub(crate) fn tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let by = req(a, "by")?;
-                tb.check_actor(&by)?;
                 let id = req(a, "id")?;
+                tb.check_actor(&by, &format!("akb memory verify <bundle> {id} --by {by}"))?;
                 if let Some(f) = fed(tb, a)? {
-                    return Ok(json!(f.verify(&id, &by, write_now())?));
+                    return Ok(json!(f.verify(&id, &by, tb.now())?));
                 }
-                Ok(json!(store(tb, a, false)?.verify(&id, &by, write_now())?))
+                Ok(json!(store(tb, a, false)?.verify(&id, &by, tb.now())?))
             },
         },
         Entry {
@@ -359,7 +458,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                         &rel,
                         &to,
                         note.as_deref(),
-                        write_now()
+                        tb.now()
                     )?));
                 }
                 Ok(json!(store(tb, a, false)?.link(
@@ -367,7 +466,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                     &rel,
                     &to,
                     note.as_deref(),
-                    write_now()
+                    tb.now()
                 )?))
             },
         },
@@ -386,13 +485,13 @@ pub(crate) fn tools() -> Vec<Entry> {
                 let (x, y) = (req(a, "a")?, req(a, "b")?);
                 let note = s(a, "note");
                 if let Some(f) = fed(tb, a)? {
-                    return Ok(json!(f.contradict(&x, &y, note.as_deref(), write_now())?));
+                    return Ok(json!(f.contradict(&x, &y, note.as_deref(), tb.now())?));
                 }
                 Ok(json!(store(tb, a, false)?.contradict(
                     &x,
                     &y,
                     note.as_deref(),
-                    write_now()
+                    tb.now()
                 )?))
             },
         },
@@ -409,17 +508,20 @@ pub(crate) fn tools() -> Vec<Entry> {
             },
             handler: |tb, a| {
                 let by = req(a, "by")?;
-                tb.check_actor(&by)?;
                 let (x, y, o) = (req(a, "a")?, req(a, "b")?, req(a, "outcome")?);
+                tb.check_actor(
+                    &by,
+                    &format!("akb memory resolve <bundle> {x} {y} --outcome {o} --by {by}"),
+                )?;
                 if let Some(f) = fed(tb, a)? {
-                    return Ok(json!(f.resolve(&x, &y, &o, &by, write_now())?));
+                    return Ok(json!(f.resolve(&x, &y, &o, &by, tb.now())?));
                 }
                 Ok(json!(store(tb, a, false)?.resolve(
                     &x,
                     &y,
                     &o,
                     &by,
-                    write_now()
+                    tb.now()
                 )?))
             },
         },
@@ -443,7 +545,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                         reason.as_deref(),
                         succ.as_deref(),
                         flag(a, "merged"),
-                        write_now()
+                        tb.now()
                     )?));
                 }
                 Ok(json!(store(tb, a, false)?.forget(
@@ -451,7 +553,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                     reason.as_deref(),
                     succ.as_deref(),
                     flag(a, "merged"),
-                    write_now()
+                    tb.now()
                 )?))
             },
         },
@@ -474,7 +576,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                     &req(a, "id")?,
                     &req(a, "to")?,
                     s(a, "reason").as_deref(),
-                    write_now(),
+                    tb.now(),
                 )
             },
         },
@@ -490,7 +592,7 @@ pub(crate) fn tools() -> Vec<Entry> {
                 let f = fed(tb, a)?.ok_or_else(|| {
                     OkfError::usage("memory_session_end needs a scoped server (akb mcp --scoped)")
                 })?;
-                f.end_session(write_now())
+                f.end_session(tb.now())
             },
         },
     ]

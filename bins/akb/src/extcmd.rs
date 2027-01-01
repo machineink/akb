@@ -592,7 +592,19 @@ pub fn scope_config(sa: &ScopeArgs) -> Result<akb_memory::federation::MemoryConf
         let mut text = String::new();
         std::io::Read::read_to_string(&mut std::io::stdin(), &mut text)
             .map_err(|e| OkfError::io(e.to_string()))?;
-        let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        let v: Value = if text.trim().is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text)
+                .ok()
+                .filter(Value::is_object)
+                .ok_or_else(|| {
+                    OkfError::usage(format!(
+                        "--hook-stdin: expected the hook's JSON object on stdin, got {:?}",
+                        text.chars().take(80).collect::<String>()
+                    ))
+                })?
+        };
         hook_session = v["session_id"]
             .as_str()
             .or(v["sessionId"].as_str())
@@ -614,6 +626,16 @@ pub fn scope_config(sa: &ScopeArgs) -> Result<akb_memory::federation::MemoryConf
         ..Default::default()
     });
     Ok(cfg)
+}
+
+/// `--if-match`, refusing a blank etag: it would silently turn the check off.
+fn non_blank(if_match: Option<String>) -> Result<Option<String>, OkfError> {
+    match if_match {
+        Some(e) if e.trim().is_empty() => Err(OkfError::usage(
+            "--if-match is empty; pass the etag from `akb memory get`, or leave it out",
+        )),
+        e => Ok(e),
+    }
 }
 
 fn parse_scopes(v: &[String]) -> Result<Option<Vec<akb_memory::federation::Scope>>, OkfError> {
@@ -740,9 +762,13 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                 &json!({"command": "memory recall", "query": query, "results": hits, "count": count}),
             )
         }
-        MemoryCmd::Get { bundle, id } => {
+        MemoryCmd::Get {
+            bundle,
+            id,
+            archived,
+        } => {
             let m = if at_scope(&bundle)?.is_some() {
-                json!(fed("akb/0.1.0", None)?.get(&id)?)
+                json!(fed("akb/0.1.0", None)?.get_in(&id, archived)?)
             } else {
                 json!(open(&bundle, "akb/0.1.0")?.get(&id)?)
             };
@@ -766,11 +792,11 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                 description: None,
             };
             let m = if at_scope(&bundle)?.is_some() {
-                json!(fed(&actor, if_match)?.update(&id, &u, now)?)
+                json!(fed(&actor, non_blank(if_match)?)?.update(&id, &u, now)?)
             } else {
                 json!(
                     open(&bundle, &actor)?
-                        .with_if_match(if_match)
+                        .with_if_match(non_blank(if_match)?)
                         .update(&id, &u, now)?
                 )
             };
@@ -783,11 +809,11 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             if_match,
         } => {
             let m = if at_scope(&bundle)?.is_some() {
-                json!(fed(&by, if_match)?.verify(&id, &by, now)?)
+                json!(fed(&by, non_blank(if_match)?)?.verify(&id, &by, now)?)
             } else {
                 json!(
                     open(&bundle, &by)?
-                        .with_if_match(if_match)
+                        .with_if_match(non_blank(if_match)?)
                         .verify(&id, &by, now)?
                 )
             };
@@ -803,15 +829,19 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             if_match,
         } => {
             let m = if at_scope(&bundle)?.is_some() {
-                json!(fed(&actor, if_match)?.link(&from, &rel, &to, note.as_deref(), now)?)
-            } else {
-                json!(open(&bundle, &actor)?.with_if_match(if_match).link(
+                json!(fed(&actor, non_blank(if_match)?)?.link(
                     &from,
                     &rel,
                     &to,
                     note.as_deref(),
                     now
                 )?)
+            } else {
+                json!(
+                    open(&bundle, &actor)?
+                        .with_if_match(non_blank(if_match)?)
+                        .link(&from, &rel, &to, note.as_deref(), now)?
+                )
             };
             out(&json!({"command": "memory link", "memory": m}))
         }
@@ -824,14 +854,18 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             if_match,
         } => {
             let m = if at_scope(&bundle)?.is_some() {
-                json!(fed(&actor, if_match)?.contradict(&a, &b, note.as_deref(), now)?)
-            } else {
-                json!(open(&bundle, &actor)?.with_if_match(if_match).contradict(
+                json!(fed(&actor, non_blank(if_match)?)?.contradict(
                     &a,
                     &b,
                     note.as_deref(),
                     now
                 )?)
+            } else {
+                json!(
+                    open(&bundle, &actor)?
+                        .with_if_match(non_blank(if_match)?)
+                        .contradict(&a, &b, note.as_deref(), now)?
+                )
             };
             out(&json!({"command": "memory contradict", "memory": m}))
         }
@@ -844,11 +878,11 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             if_match,
         } => {
             let m = if at_scope(&bundle)?.is_some() {
-                json!(fed(&by, if_match)?.resolve(&a, &b, &outcome, &by, now)?)
+                json!(fed(&by, non_blank(if_match)?)?.resolve(&a, &b, &outcome, &by, now)?)
             } else {
                 json!(
                     open(&bundle, &by)?
-                        .with_if_match(if_match)
+                        .with_if_match(non_blank(if_match)?)
                         .resolve(&a, &b, &outcome, &by, now)?
                 )
             };
@@ -864,7 +898,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             if_match,
         } => {
             let m = if at_scope(&bundle)?.is_some() {
-                json!(fed(&actor, if_match)?.forget(
+                json!(fed(&actor, non_blank(if_match)?)?.forget(
                     &id,
                     reason.as_deref(),
                     successor.as_deref(),
@@ -872,13 +906,11 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                     now
                 )?)
             } else {
-                json!(open(&bundle, &actor)?.with_if_match(if_match).forget(
-                    &id,
-                    reason.as_deref(),
-                    successor.as_deref(),
-                    merged,
-                    now
-                )?)
+                json!(
+                    open(&bundle, &actor)?
+                        .with_if_match(non_blank(if_match)?)
+                        .forget(&id, reason.as_deref(), successor.as_deref(), merged, now)?
+                )
             };
             out(&json!({"command": "memory forget", "memory": m}))
         }
@@ -929,7 +961,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             if at_scope(&bundle)?.is_none() {
                 return Err(OkfError::usage("promote works on the scoped layers: use @"));
             }
-            let v = fed(&actor, if_match)?.promote(&id, &to, reason.as_deref(), now)?;
+            let v = fed(&actor, non_blank(if_match)?)?.promote(&id, &to, reason.as_deref(), now)?;
             out(
                 &json!({"command": "memory promote", "promoted": v["promoted"], "retired": v["retired"]}),
             )
@@ -1189,7 +1221,8 @@ fn connect_daemon(
     Ok(None)
 }
 
-pub fn mcp(a: McpArgs) -> CmdResult {
+/// `akb mcp`. `now` is the pinned clock (`--now` / `AKB_NOW`), if any.
+pub fn mcp(a: McpArgs, now: Option<Instant>) -> CmdResult {
     // Scoped layers unless one memory bundle is named (ADR 0001: --memory keeps today's
     // single-bundle behavior).
     let scoped =
@@ -1210,6 +1243,7 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         deny_tools: a.deny_tools,
         scopes,
         cwd: std::env::current_dir().ok(),
+        now,
     };
     let probe = akb_mcp::Toolbox::new(cfg.clone());
     let unknown = probe.unknown_tools();
@@ -1232,7 +1266,8 @@ pub fn mcp(a: McpArgs) -> CmdResult {
         .ok()
         .or_else(|| cfg.scopes.as_ref().and_then(|s| s.daemon.clone()))
         .unwrap_or_else(|| "auto".into());
-    let remote = if a.list_tools {
+    // The daemon serves memory_* tools only: do not start one for a server without them.
+    let remote = if a.list_tools || !probe.uses_memory_daemon() {
         None
     } else {
         connect_daemon(&cfg, &daemon_mode)?

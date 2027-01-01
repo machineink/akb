@@ -211,3 +211,131 @@ fn same_second_edit_resets_trust_and_keeps_mirrors() {
     let e = store.link(&y.id, "references", &x.id, None, now).unwrap();
     assert_eq!(e.body.matches("## Related").count(), 1, "{}", e.body);
 }
+
+fn store_with(titles: &[&str]) -> (tempfile::TempDir, MemoryStore) {
+    let dir = tempfile::tempdir().unwrap();
+    let now = t("2026-07-01T10:00:00Z");
+    let store = MemoryStore::open_or_init(dir.path().join("m"), "a/1", Some("m"), now).unwrap();
+    for title in titles {
+        store
+            .remember(
+                &Remember {
+                    title: title.to_string(),
+                    content: "x".into(),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+    }
+    (dir, store)
+}
+
+#[test]
+fn resolve_closes_contradictions_declared_by_both_sides() {
+    let now = t("2026-07-01T10:00:00Z");
+    let (_d, store) = store_with(&["A", "B"]);
+    store.contradict("a", "b", None, now).unwrap();
+    store.contradict("b", "a", None, now).unwrap();
+    store
+        .resolve("a", "b", "both-stand", "process:review", now)
+        .unwrap();
+    let b = store.bundle().unwrap();
+    assert!(store.open_contradictions(&b).is_empty());
+    let log = std::fs::read_to_string(store.root().join("log.md")).unwrap();
+    assert_eq!(log.matches("**Resolution**").count(), 1, "{log}");
+}
+
+#[test]
+fn reserved_names_are_never_memory_ids() {
+    let now = t("2026-07-01T10:00:00Z");
+    let (_d, store) = store_with(&[]);
+    for title in ["index", "Log", "INDEX"] {
+        let (r, _) = store
+            .remember(
+                &Remember {
+                    title: title.into(),
+                    content: "c".into(),
+                    ..Default::default()
+                },
+                now,
+            )
+            .unwrap();
+        assert!(r.id.ends_with("-2") || r.id.ends_with("-3"), "{}", r.id);
+    }
+    let index = std::fs::read_to_string(store.root().join("index.md")).unwrap();
+    assert!(index.starts_with("---\nokf_version"), "{index}");
+    assert!(!store.root().join("memories/index.md").exists());
+    assert!(!store.root().join("memories/log.md").exists());
+    let e = store
+        .remember(
+            &Remember {
+                title: "x".into(),
+                content: "c".into(),
+                id: Some("log".into()),
+                ..Default::default()
+            },
+            now,
+        )
+        .unwrap_err();
+    assert_eq!(e.kind, akb_okf::envelope::Kind::Usage);
+}
+
+#[test]
+fn context_recent_activity_shows_the_latest_entries() {
+    let now = t("2026-07-01T10:00:00Z");
+    let titles: Vec<String> = (0..14).map(|i| format!("Claim {i}")).collect();
+    let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
+    let (_d, store) = store_with(&refs);
+    store
+        .forget("claim-13", Some("wrong"), None, false, now)
+        .unwrap();
+    let ctx = store.context(None, 20000, now).unwrap();
+    let recent = &ctx[ctx.find("## Recent activity").unwrap()..];
+    let first = recent.lines().nth(3).unwrap();
+    assert!(first.contains("**Deprecation**"), "{recent}");
+    assert!(!recent.contains("Initialization"), "{recent}");
+}
+
+fn log_words(store: &MemoryStore, word: &str) -> usize {
+    std::fs::read_to_string(store.root().join("log.md"))
+        .unwrap()
+        .matches(&format!("**{word}**"))
+        .count()
+}
+
+#[test]
+fn repeated_or_empty_writes_are_no_ops_or_refused() {
+    use akb_okf::envelope::Kind;
+    let now = t("2026-07-01T10:00:00Z");
+    let (_d, store) = store_with(&["A", "B"]);
+    // An update with nothing to change is refused, and logs nothing.
+    let e = store.update("a", &Update::default(), now).unwrap_err();
+    assert_eq!(e.kind, Kind::Usage);
+    assert_eq!(log_words(&store, "Update"), 0);
+    // The same link twice adds one edge, one mirror line and one log entry.
+    store.link("a", "supports", "b", None, now).unwrap();
+    let r = store.link("a", "supports", "b", None, now).unwrap();
+    assert_eq!(r.frontmatter["links"].as_array().unwrap().len(), 1);
+    assert_eq!(r.body.matches("- supports:").count(), 1, "{}", r.body);
+    assert_eq!(log_words(&store, "Update"), 1);
+    // A self-link is refused.
+    let e = store.link("a", "supports", "a", None, now).unwrap_err();
+    assert_eq!(e.kind, Kind::Usage);
+    // A contradicts link logs a Contradiction, like memory_contradict.
+    store.link("b", "contradicts", "a", None, now).unwrap();
+    assert_eq!(log_words(&store, "Contradiction"), 1);
+    // Forgetting a retired memory again is a no-op.
+    store.forget("b", Some("wrong"), None, false, now).unwrap();
+    let again = store.forget("b", Some("wrong"), None, false, now).unwrap();
+    assert_eq!(
+        again.body.matches("**Retired**").count(),
+        1,
+        "{}",
+        again.body
+    );
+    assert_eq!(log_words(&store, "Deprecation"), 1);
+    // ...but naming a new successor for it is refused.
+    let e = store.forget("b", None, Some("a"), false, now).unwrap_err();
+    assert_eq!(e.kind, Kind::Usage);
+}

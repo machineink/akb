@@ -23,6 +23,9 @@ All three run the same code. Pick by what the harness supports; mixing them is f
 
 - **Output is JSON on stdout.** Diagnostics go to stderr. Commands that take `--raw` print
   plain Markdown instead.
+- **Arguments are checked.** Tool arguments must match the tool's input schema: an unknown
+  argument, a wrong type or a blank `if_match` is a usage error, never silently ignored.
+  `null` counts as an absent optional argument.
 - **Errors are envelopes:** `{"error": {"kind", "code", "reason", "message", "hint"?}}`.
   Branch on `kind`; never parse `message`.
 - **Exit codes:** `0` success, `1` validation error, concept not found or promoted warning,
@@ -51,10 +54,11 @@ akb memory doctor                                     # check ids, layers, locks
 output lists, per file, what to **merge**, **append** or **write**:
 
 - an MCP server entry: `akb mcp --scoped` with `AKB_ACTOR`, `AKB_AGENT` and (where the harness
-  exports a session id) `AKB_SESSION_ENV`; or `akb mcp --memory <bundle> --bundle <bundle>`,
+  exports a session id) `AKB_SESSION_ENV`; or `akb mcp --memory <bundle>`,
 - a `session_start_command` (`akb memory context @ --raw`, or `… <bundle> --raw`),
 - for scoped layers, a `session_end_command` (`akb memory session end`) and session-end hooks
-  where the harness has them,
+  where the command can know the session id (Claude Code's hook payload, pi's
+  `PI_SESSION_ID`); for the other harnesses the daemon archives sessions,
 - the agent `instructions` (curation policy, reproduced in §5).
 
 akb never edits harness configuration. The person or the installer applies the snippets.
@@ -89,8 +93,8 @@ akb never edits harness configuration. The person or the installer applies the s
 | `--tools <list>` | | Offer only these tools: comma-separated names, or prefixes ending in `*` (`okf_*`) |
 | `--deny-tools <list>` | | Hide and refuse these tools (same patterns; wins over `--tools`) |
 | `--allow-human-actor` | | Let tool calls record `human:` actors. **Leave off for agents.** |
-| `--unrestricted` | | Allow tool arguments to name paths outside `--bundle`/`--memory` |
-| `--now <instant>` | `AKB_NOW` | Pin the clock |
+| `--unrestricted` | | Allow tool arguments to name paths outside `--bundle`, `--memory` and the memory layers (with no root configured, every path is refused) |
+| `--now <instant>` | `AKB_NOW` | Pin the clock for every tool (staleness, `generated.at`, log dates); tool arguments never set it |
 
 Recommended configurations:
 
@@ -130,7 +134,7 @@ Every write records an actor (OKF §7). Use these forms:
 | `okf_validate` | R | Findings with stable rule IDs, file, line and suggestions |
 | `okf_template` | R | Draft Markdown for a concept type; writes nothing |
 | `okf_schema` | R | Authoring conventions and the rule catalog |
-| `okf_write_concept` | W | Create or replace one concept from full Markdown, then validate it |
+| `okf_write_concept` | W | Create or replace one concept from full Markdown, then validate it. Refuses memory layers and `human:` actors |
 
 ### Memory (`memory_*`)
 
@@ -138,7 +142,7 @@ Every write records an actor (OKF §7). Use these forms:
 |---|---|---|
 | `memory_context` | R | Compact digest for the context window (trusted memories, open contradictions, recent activity) |
 | `memory_recall` | R | Ranked recall. **Call before every `memory_remember`.** |
-| `memory_get` | R | One memory with provenance, verifications and links |
+| `memory_get` | R | One memory with provenance, verifications and links (`archived` also looks in archived sessions) |
 | `memory_stats` | R | Health: trust tiers, stale memories, open contradictions, update:creation ratio |
 | `memory_remember` | W | New memory with sources, tags, confidence, `stale_after` and typed links |
 | `memory_update` | W | Change content or metadata; resets human review |
@@ -231,7 +235,10 @@ compacted session.
    `memory_promote` it to `agent` or `user`. To override a broader memory, remember the narrower
    one and `memory_link` it with `supersedes`.
 9. **Ending:** the session layer is archived at session end (by a hook, the pi package or the
-   daemon). Nothing is deleted.
+   daemon). Nothing is deleted. Archived sessions of the same agent and project stay searchable
+   with `archived: true`; refs from such a recall open with `memory_get` as returned. A session
+   id archived more than once (or resumed) gets refs of the form
+   `session-<id>@<yyyy-mm>-<dir>/<id>`.
 
 ## 5. Agent rules
 
@@ -277,7 +284,8 @@ once:
 - **Lock protocol.** Every writer (CLI, `akb mcp`, the daemon, the pi package) holds
   `<bundle>/.akb/lock` for a whole write. New memories are created exclusively, log entries are
   never lost, and a held lock fails after `AKB_LOCK_TIMEOUT_MS` with `busy` (exit 6, safe to
-  retry). Readers never lock; atomic renames keep files whole.
+  retry). A writer that was waiting while its session layer was archived also gets `busy`.
+  Readers never lock; atomic renames keep files whole.
 - **Lost updates.** Edits that pass `if_match` fail with `conflict` (exit 5) instead of
   overwriting someone else's change.
 - **Versions.** A bundle declares `x-akb-memory.protocol`. A newer akb upgrades older bundles
@@ -287,9 +295,12 @@ once:
   together with the most specific first. A layer that is shared by many sessions (user, agent)
   is exactly where the lock matters.
 - **Daemon (optional).** `akb mcp` forwards memory calls to a per-user daemon
-  (`akb memory serve`) that it starts on demand. The daemon caches layers, notifies other
+  (`akb memory serve`) that it starts on demand; a server that offers no `memory_*` tool
+  never connects to or starts it. The daemon caches layers, notifies other
   sessions of changes (`notifications/resources/updated`, URI `akb-memory://<namespace>`) and
-  archives sessions after their last connection closes. If it is unavailable, calls run in
+  archives sessions after their last connection closes. `resources/list` lists one
+  `akb-memory://<namespace>` per existing layer and `resources/read` returns that layer's
+  `memory_context` digest (`akb-memory://` reads all layers). If it is unavailable, calls run in
   process with identical results. `akb memory daemon status|start|stop` manage it.
 - **Limits.** Advisory locks are unreliable on network filesystems, so keep writable layers on
   a local disk (`akb memory doctor` warns). Syncing writable layers between machines is not

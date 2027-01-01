@@ -144,7 +144,9 @@ with the peer's uid and a per-start token, and speak newline-delimited JSON-RPC 
   its own process.
 - The daemon caches bundles by fingerprint. It polls the layers for changes, including edits
   made outside it, and pushes `memory/changed`, which MCP clients receive as
-  `notifications/resources/updated` for `akb-memory://<namespace>`.
+  `notifications/resources/updated` for `akb-memory://<namespace>`. The server lists those
+  resources (`resources/list`, one per existing layer) and reads them (`resources/read`, the
+  layer's `memory_context` digest), so a client can re-read what changed.
 - It archives a session after that session's last connection closes and a grace period, and
   it exits when idle.
 

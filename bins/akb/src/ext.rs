@@ -443,6 +443,9 @@ pub enum MemoryCmd {
         bundle: String,
         /// Memory id.
         id: String,
+        /// With `@`: also look up an unqualified id in archived sessions.
+        #[arg(long)]
+        archived: bool,
     },
     /// Replace or append content (moves generated.at, so earlier verifications stop counting).
     Update {

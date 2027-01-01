@@ -73,10 +73,14 @@ fn lock(
     timeout: Option<std::time::Duration>,
 ) -> Result<okffs::BundleLock, OkfError> {
     okffs::BundleLock::acquire(root, holder, timeout.unwrap_or_else(lock_timeout)).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::WouldBlock {
-            OkfError::busy(e.to_string()).with_hint("another writer holds the bundle lock; retry")
-        } else {
-            io(e)
+        match e.kind() {
+            std::io::ErrorKind::WouldBlock => OkfError::busy(e.to_string())
+                .with_hint("another writer holds the bundle lock; retry"),
+            // The bundle moved while this writer waited: a session layer being archived.
+            std::io::ErrorKind::NotFound => OkfError::busy(e.to_string()).with_hint(
+                "the memory layer was archived or moved (session ended?); retry, and the write goes to a fresh layer",
+            ),
+            _ => io(e),
         }
     })
 }
@@ -392,10 +396,18 @@ impl MemoryStore {
         now: Instant,
     ) -> Result<Self, OkfError> {
         let root = root.into();
+        let actor = actor.into();
         if !root.join("index.md").exists() {
             Self::init(&root, namespace, now)?;
         }
-        Self::open(root, actor)
+        match Self::open(&root, actor.clone()) {
+            // Moved away after the check (a session layer being archived): start a fresh one.
+            Err(_) if !root.is_dir() => {
+                Self::init(&root, namespace, now)?;
+                Self::open(root, actor)
+            }
+            r => r,
+        }
     }
 
     /// Create a memory bundle. Existing files are left untouched.
@@ -530,6 +542,70 @@ impl MemoryStore {
     /// Append a `log.md` entry under the bundle lock (AI-XF §10.2 leading word).
     pub fn log_event(&self, now: Instant, word: &str, text: &str) -> Result<(), OkfError> {
         self.write("log", |s| s.log(now, word, text))
+    }
+
+    /// Move the whole bundle to a free `<dir>/<name>` (else `<name>-2`, …) under its lock, after
+    /// logging the move and adding `record` to the manifest under `key`. Returns the destination,
+    /// or `None` when the bundle was moved or removed first (another archiver won).
+    pub fn archive_into(
+        &self,
+        dir: &Path,
+        name: &str,
+        key: &str,
+        record: &Map<String, Value>,
+        now: Instant,
+    ) -> Result<Option<PathBuf>, OkfError> {
+        let gone = || !self.root.join("index.md").is_file();
+        if gone() {
+            return Ok(None);
+        }
+        std::fs::create_dir_all(dir).map_err(io)?;
+        let l = match lock(
+            &self.root,
+            &format!("memory archive by {}", self.actor),
+            self.lock_timeout,
+        ) {
+            Ok(l) => l,
+            Err(_) if gone() => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        if gone() {
+            return Ok(None);
+        }
+        self.check_protocol()?;
+        let mut dest = dir.join(name);
+        let mut n = 2;
+        while dest.exists() {
+            dest = dir.join(format!("{name}-{n}"));
+            n += 1;
+        }
+        self.log(
+            now,
+            "Update",
+            &format!("Session archived to {}", dest.display()),
+        )?;
+        if !record.is_empty() {
+            let m = "manifest.ai-xf.yaml";
+            let mut text = std::fs::read_to_string(self.root.join(m)).unwrap_or_default();
+            text = text.trim_end().to_string();
+            text.push_str(&format!("\n{key}:\n"));
+            for (k, v) in record {
+                // JSON scalars and arrays are valid YAML flow values.
+                text.push_str(&format!("  {k}: {v}\n"));
+            }
+            atomic_write(&self.root, m, &text)?;
+        }
+        l.bump().map_err(io)?;
+        // Hold the lock while moving where the OS allows renaming a directory with an open
+        // handle inside it; Windows does not, so there the lock is released first.
+        if cfg!(windows) {
+            drop(l);
+            std::fs::rename(&self.root, &dest).map_err(io)?;
+        } else {
+            std::fs::rename(&self.root, &dest).map_err(io)?;
+            drop(l);
+        }
+        Ok(Some(dest))
     }
 
     fn target<'a>(&self, b: &'a Bundle, r: &str) -> Result<Target<'a>, OkfError> {
@@ -764,10 +840,22 @@ impl MemoryStore {
             .clone()
             .map(|i| slugify(&i))
             .unwrap_or_else(|| slugify(&req.title));
+        // `index` and `log` would write the reserved `index.md` / `log.md` (OKF §3.1).
+        let reserved = |id: &str| {
+            akb_okf::bundle::RESERVED
+                .iter()
+                .any(|r| r.eq_ignore_ascii_case(&format!("{id}.md")))
+        };
+        if req.id.is_some() && reserved(&base) {
+            return Err(OkfError::usage(format!(
+                "memory id {base} is reserved ({base}.md is a bundle file); choose another id"
+            )));
+        }
         let mut id = base.clone();
         let mut n = 2;
         loop {
-            let taken = self.find(&b, &id).is_some()
+            let taken = reserved(&id)
+                || self.find(&b, &id).is_some()
                 || self.root.join(&self.dir).join(format!("{id}.md")).exists();
             if !taken {
                 break;
@@ -928,6 +1016,16 @@ impl MemoryStore {
 
     /// Change content or metadata. Moves `generated.at`, so earlier verifications stop counting (OKF §5.3).
     pub fn update(&self, r: &str, u: &Update, now: Instant) -> Result<Record, OkfError> {
+        if u.content.is_none()
+            && u.append.is_none()
+            && u.title.is_none()
+            && u.description.is_none()
+            && u.tags.is_none()
+        {
+            return Err(OkfError::usage(
+                "nothing to update: pass content, append, title, description or tags",
+            ));
+        }
         self.write("update", |s| s.update_locked(r, u, now))
     }
 
@@ -1066,9 +1164,24 @@ impl MemoryStore {
         let f = self.require(&b, from)?;
         self.check_if_match(f)?;
         let t = self.target(&b, to)?;
+        if matches!(&t, Target::Local(t) if t.id == f.id) {
+            return Err(OkfError::usage("a memory cannot link to itself"));
+        }
+        let to_id = self.target_id(&t);
+        // The same edge again is a no-op (an open one, for contradicts: a resolved contradiction
+        // may be reopened).
+        let exists = list_items(f.frontmatter.get("links")).iter().any(|l| {
+            l.get("rel").and_then(Value::as_str) == Some(rel)
+                && l.get("to").and_then(Value::as_str) == Some(to_id.as_str())
+                && (rel != "contradicts"
+                    || l.get("state").and_then(Value::as_str).unwrap_or("open") == "open")
+        });
+        if exists {
+            return Ok(self.record(f));
+        }
         let mut e = Map::new();
         e.insert("rel".into(), json!(rel));
-        e.insert("to".into(), json!(self.target_id(&t)));
+        e.insert("to".into(), json!(to_id));
         if let Some(n) = note {
             e.insert("note".into(), json!(n));
         }
@@ -1078,6 +1191,26 @@ impl MemoryStore {
             e.insert("state".into(), json!("open"));
         }
         self.add_link(f, &t, e)?;
+        let id = Self::memory_id(f);
+        let note = note.map(|n| format!(": {n}")).unwrap_or_default();
+        if rel == "contradicts" {
+            self.log(
+                now,
+                "Contradiction",
+                &format!("`{id}` contradicts `{to_id}`{note}"),
+            )?;
+        } else {
+            self.log(
+                now,
+                "Update",
+                &format!(
+                    "[{}]({}) {rel} `{to_id}` by {}{note}",
+                    f.display_title(),
+                    f.path,
+                    self.actor
+                ),
+            )?;
+        }
         self.reload(&f.path)
     }
 
@@ -1099,20 +1232,8 @@ impl MemoryStore {
         note: Option<&str>,
         now: Instant,
     ) -> Result<Record, OkfError> {
-        let rec = self.link_locked(a, "contradicts", b_ref, note, now)?;
-        let b = self.bundle()?;
-        let other = self.target(&b, b_ref)?;
-        self.log(
-            now,
-            "Contradiction",
-            &format!(
-                "`{}` contradicts `{}`{}",
-                rec.id,
-                self.target_id(&other),
-                note.map(|n| format!(": {n}")).unwrap_or_default()
-            ),
-        )?;
-        Ok(rec)
+        // link_locked logs the Contradiction entry.
+        self.link_locked(a, "contradicts", b_ref, note, now)
     }
 
     /// Resolve a contradiction declared on `a` (or on `b`).
@@ -1148,6 +1269,8 @@ impl MemoryStore {
         if let Target::Local(cb) = cb {
             pairs.push((cb, Self::memory_id(ca)));
         }
+        // Both memories may declare the edge; resolve every declaration, then log once.
+        let mut resolved: Vec<(&Concept, String)> = vec![];
         for (decl, other_id) in pairs {
             let mut links: Vec<Value> = list_items(decl.frontmatter.get("links"))
                 .into_iter()
@@ -1167,21 +1290,35 @@ impl MemoryStore {
                 let doc = edit::set_key(&self.read_doc(decl)?, "links", &Value::Array(links))
                     .map_err(|e| OkfError::validation(e.to_string()))?;
                 atomic_write(&self.root, &decl.path, &doc)?;
-                self.log(
-                    now,
-                    "Resolution",
-                    &format!(
-                        "`{}` vs `{}`: {outcome} (by {by})",
-                        Self::memory_id(decl),
-                        other_id
-                    ),
-                )?;
-                return self.reload(&decl.path);
+                resolved.push((decl, other_id));
             }
         }
-        Err(OkfError::validation(format!(
-            "no contradicts edge between {a} and {b_ref}"
-        )))
+        let Some((decl, other_id)) = resolved.first() else {
+            return Err(OkfError::validation(format!(
+                "no contradicts edge between {a} and {b_ref}"
+            )));
+        };
+        self.log(
+            now,
+            "Resolution",
+            &format!(
+                "`{}` vs `{}`: {outcome} (by {by})",
+                Self::memory_id(decl),
+                other_id
+            ),
+        )?;
+        self.reload(&decl.path)
+    }
+
+    /// Whether memory `from` has a `rel` edge to `to` (a memory here or a qualified ref).
+    pub fn declares(&self, from: &str, rel: &str, to: &str) -> Result<bool, OkfError> {
+        let b = self.bundle()?;
+        let f = self.require(&b, from)?;
+        let to = self.target_id(&self.target(&b, to)?);
+        Ok(list_items(f.frontmatter.get("links")).iter().any(|l| {
+            l.get("rel").and_then(Value::as_str) == Some(rel)
+                && l.get("to").and_then(Value::as_str) == Some(to.as_str())
+        }))
     }
 
     /// Retire a memory as a tombstone: `status: deprecated`, optional successor
@@ -1210,6 +1347,25 @@ impl MemoryStore {
         let b = self.bundle()?;
         let c = self.require(&b, r)?;
         self.check_if_match(c)?;
+        if c.frontmatter.effective_status() == "deprecated" {
+            // Retiring again is a no-op, unless it names a different successor.
+            let recorded = |s: &str| -> Result<bool, OkfError> {
+                let to = self.target_id(&self.target(&b, s)?);
+                Ok(list_items(c.frontmatter.get("links")).iter().any(|l| {
+                    matches!(
+                        l.get("rel").and_then(Value::as_str),
+                        Some("superseded-by" | "merged-into")
+                    ) && l.get("to").and_then(Value::as_str) == Some(to.as_str())
+                }))
+            };
+            return match successor {
+                Some(s) if !recorded(s)? => Err(OkfError::usage(format!(
+                    "memory {} is already retired; to name a successor now, memory_link it with rel superseded-by",
+                    Self::memory_id(c)
+                ))),
+                _ => Ok(self.record(c)),
+            };
+        }
         let ed = |e: edit::EditError| OkfError::validation(e.to_string());
         let mut doc =
             edit::set_key(&self.read_doc(c)?, "status", &json!("deprecated")).map_err(ed)?;
@@ -1259,6 +1415,35 @@ impl MemoryStore {
             ),
         )?;
         self.reload(&c.path)
+    }
+
+    /// Retire memory `r` in favour of a copy written elsewhere (promotion), all under this
+    /// bundle's lock: check `if_match` and that the memory is current, run `copy` (which writes
+    /// the successor and returns it with its qualified ref), then tombstone the memory pointing
+    /// at the successor. Nothing is written when a check or `copy` fails.
+    pub fn retire_into<T>(
+        &self,
+        r: &str,
+        reason: &str,
+        now: Instant,
+        copy: impl FnOnce(&Concept) -> Result<(T, String), OkfError>,
+    ) -> Result<(T, Record), OkfError> {
+        self.write("promote", |s| {
+            let b = s.bundle()?;
+            let c = s.require(&b, r)?;
+            s.check_if_match(c)?;
+            if !c.frontmatter.is_current() {
+                return Err(OkfError::validation(format!(
+                    "memory {} is {}; only current memories can be promoted",
+                    Self::memory_id(c),
+                    c.frontmatter.effective_status()
+                ))
+                .with_hint("promote its successor instead"));
+            }
+            let (out, successor) = copy(c)?;
+            let rec = s.forget_locked(r, Some(reason), Some(&successor), false, now)?;
+            Ok((out, rec))
+        })
     }
 
     /// Open contradictions as `(declaring id, other id, note)`.
@@ -1372,17 +1557,13 @@ impl MemoryStore {
             }
         }
         if let Ok(log) = std::fs::read_to_string(self.root.join("log.md")) {
-            let recent: Vec<&str> = log
-                .lines()
-                .filter(|l| l.starts_with("* ") || l.starts_with("## "))
-                .take(12)
-                .collect();
+            let recent = recent_log_entries(&log, 12);
             if !recent.is_empty() {
                 s.push_str("\n## Recent activity\n\n");
-                for l in recent {
-                    match l.strip_prefix("## ") {
-                        Some(d) => s.push_str(&format!("{d}:\n")),
-                        None => s.push_str(&format!("  {l}\n")),
+                for (date, entries) in recent {
+                    s.push_str(&format!("{date}:\n"));
+                    for e in entries {
+                        s.push_str(&format!("  {e}\n"));
                     }
                 }
             }
@@ -1434,6 +1615,34 @@ impl MemoryStore {
             "update_creation_ratio": if creations > 0.0 { (updates / creations * 100.0).round() / 100.0 } else { 0.0 },
         }))
     }
+}
+
+/// The newest `n` entries of a `log.md`, newest first, grouped by date. [`append_log`] keeps
+/// dates newest first but entries within a date oldest first.
+pub fn recent_log_entries(log: &str, n: usize) -> Vec<(&str, Vec<&str>)> {
+    let mut groups: Vec<(&str, Vec<&str>)> = vec![];
+    for l in log.lines() {
+        if let Some(d) = l.strip_prefix("## ") {
+            groups.push((d.trim(), vec![]));
+        } else if l.starts_with("* ")
+            && let Some(g) = groups.last_mut()
+        {
+            g.1.push(l);
+        }
+    }
+    let mut left = n;
+    let mut out = vec![];
+    for (date, entries) in groups {
+        if left == 0 {
+            break;
+        }
+        let newest: Vec<&str> = entries.into_iter().rev().take(left).collect();
+        if !newest.is_empty() {
+            left -= newest.len();
+            out.push((date, newest));
+        }
+    }
+    out
 }
 
 /// Split a body at its `## Related` section (typed-link mirrors), wherever it is.
@@ -1550,6 +1759,23 @@ mod tests {
             join_related("new", Some("## Related\n- a\n")),
             "new\n\n## Related\n- a\n"
         );
+    }
+
+    #[test]
+    fn recent_activity_lists_the_latest_entries_first() {
+        let mut log = append_log("", "2026-07-01", "Creation", "old");
+        for i in 0..14 {
+            log = append_log(&log, "2026-07-02", "Creation", &format!("c{i}"));
+        }
+        log = append_log(&log, "2026-07-02", "Deprecation", "latest");
+        let r = recent_log_entries(&log, 12);
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert_eq!(r[0].0, "2026-07-02");
+        assert_eq!(r[0].1[0], "* **Deprecation**: latest");
+        assert_eq!(r[0].1[1], "* **Creation**: c13");
+        assert_eq!(r[0].1.len(), 12);
+        let r = recent_log_entries(&log, 20);
+        assert_eq!(r[1], ("2026-07-01", vec!["* **Creation**: old"]));
     }
 
     #[test]
