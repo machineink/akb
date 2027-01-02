@@ -1,0 +1,28 @@
+{
+  "schema": "application/vnd.akb.validation-report.v1+json",
+  "tool": { "name": "akb-server", "version": "0.1.0" },
+  "bundle": { "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "namespace": "akb", "name": "akb knowledge base" },
+  "generated_at": "2026-12-30T00:00:00Z",
+  "evaluated_at": "2026-12-30T00:00:00Z",
+  "okf_version": "0.3",
+  "spec_version": "v0.3",
+  "aixf_level": 3,
+  "unmet": [{ "level": 4, "reason": "no attested computation" }],
+  "summary": { "errors": 1, "warnings": 1, "infos": 0, "valid": false },
+  "sections": {
+    "okf": {
+      "errors": 0, "warnings": 1, "infos": 0,
+      "findings": [
+        { "concept_id": "components/akb-wasm", "path": "components/akb-wasm.md", "rule": "okf/recommended-field", "severity": "WARN", "message": "missing `description`", "line": 2, "suggestion": "Add a one-line description." }
+      ]
+    },
+    "aixf": { "errors": 0, "warnings": 0, "infos": 0, "findings": [] },
+    "linkml": { "errors": 0, "warnings": 0, "infos": 0, "schema": "aixf", "findings": [] },
+    "shacl": {
+      "errors": 1, "warnings": 0, "infos": 0, "schema": "aixf", "conforms": false,
+      "findings": [
+        { "concept_id": "specs/okf-v0-3", "path": "specs/okf-v0-3.md", "rule": "shacl/min-count", "severity": "ERROR", "message": "title is required" }
+      ]
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@machineink/akb-ontology-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only web viewer for an akb-server registry: federation, bundles, concepts, link graph, ontology and validation reports.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "bun --hot src/server.ts",
+    "start": "NODE_ENV=production bun dist/server.js",
+    "build": "bun scripts/build.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "d3-force": "^3.0.1",
+    "markdown-it": "^15.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/d3-force": "^3.0.10",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
+  }
+}
