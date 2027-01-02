@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Bearer-token authentication with per-repository scopes.
 //!
 //! **Tokens** come from `--token` / `AKB_SERVER_TOKENS` and `--tokens-file`:

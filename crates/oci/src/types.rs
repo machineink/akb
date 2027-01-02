@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! OCI Image Spec v1.1 types used by bundle artifacts: descriptors, image manifests, image
 //! indexes, and the media types of AI-XF Appendix C.
 

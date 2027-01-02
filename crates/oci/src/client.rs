@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! An async OCI Distribution client (v1.1): ping, blobs (monolithic, chunked, cross-repository
 //! mount), manifests, tags, referrers and deletes, with anonymous, Basic and Bearer-token
 //! authentication driven by `WWW-Authenticate` challenges.

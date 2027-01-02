@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! # akb-memory
 //!
 //! An agent memory interface backed by an OKF v0.3 / AI-XF bundle. Every

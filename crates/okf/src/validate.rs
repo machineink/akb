@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Bundle validation against OKF v0.3 (with v0.2/v0.1 compatibility).
 
 use std::collections::{HashMap, HashSet};

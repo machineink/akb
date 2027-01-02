@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Install an akb release for the current runner (used by the repository's action.yml; also works
 # locally). Downloads the release archive and SHA256SUMS from GitHub Releases, verifies the
 # checksum, extracts akb and akb-server, and prints `version=` and `path=` lines.

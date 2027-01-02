@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Build the npm-style WASM package @machineink/akb-wasm and smoke-test it under Node.
 #
 #   scripts/wasm-package.sh <version> [out-dir]      # default out-dir: target/dist

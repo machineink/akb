@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! # akb-server
 //!
 //! An OCI Distribution Spec v1.1 registry for OKF/AI-XF knowledge bundles (and any other OCI

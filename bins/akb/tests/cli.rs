@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! End-to-end tests of the `akb` binary: JSON envelopes, exit codes and the
 //! okfcli command surface (ported from okfcli `cmd/okf/main_test.go`), plus
 //! the extension commands.

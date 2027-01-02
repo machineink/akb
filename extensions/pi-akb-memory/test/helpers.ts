@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // Test doubles shared by the test files: a minimal pi ExtensionAPI and tool context.
 
 import { createServer, type Server, type Socket } from "node:net";

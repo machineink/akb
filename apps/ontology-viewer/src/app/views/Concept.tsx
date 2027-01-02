@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 import type { ReactNode } from "react";
 import { ApiError, api } from "../api.ts";
 import { Await, Badge, Digest, TrustBadge, useAsync } from "../components.tsx";

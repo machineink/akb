@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # A local S3 emulator (moto) for akb-server's S3/R2 storage tests and conformance runs.
 #
 #   eval "$(scripts/s3-emulator.sh start)"   # start in the background, export the endpoint

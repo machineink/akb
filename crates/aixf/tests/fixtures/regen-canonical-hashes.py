@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 """Regenerate canonical-hashes.json with the AI-XF reference canonicaliser.
 
     python3 crates/aixf/tests/fixtures/regen-canonical-hashes.py /path/to/ai-xf-format/tools/ai-xf-canon.py

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Build the akb-wasm web module (wasm-bindgen --target web) into target/wasm-pkg/akb-wasm/web,
 # the directory scripts/wasm-package.sh also fills, where the viewer's server and build find it.
 set -euo pipefail

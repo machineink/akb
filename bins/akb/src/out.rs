@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Output helpers: JSON on stdout, diagnostics on stderr, envelopes for errors.
 //!
 //! Every write to stdout goes through [`stdout`], which treats a closed pipe (`akb schema |

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `--attach-reports`: the server attaches a validation report to every AI-XF bundle pushed to
 //! it, as a referrer of the bundle manifest (`application/vnd.akb.validation-report.v1+json`,
 //! `vnd.akb.report.producer: akb-server`). The report is built from the bundle the federation

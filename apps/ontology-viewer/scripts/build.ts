@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Production build: `dist/server.js` (a standalone server with every dependency bundled) and
  * the app's assets next to it. When the akb-wasm web build exists (`AKB_WASM_DIR`, default

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! S3-compatible object storage (AWS S3, Cloudflare R2, emulators), via `object_store`.
 //!
 //! The layout is the filesystem layout as object keys under an optional prefix:

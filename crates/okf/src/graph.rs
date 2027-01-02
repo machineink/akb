@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The bundle graph (OKF v0.3 §6.4): links and path fields that resolve to concepts.
 
 use std::collections::{BTreeMap, BTreeSet};

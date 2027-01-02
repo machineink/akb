@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `log.md` and the AI-XF log vocabulary (§10.2).
 //!
 //! The log is date-grouped (`## YYYY-MM-DD`, newest first) and **read-then-add, never

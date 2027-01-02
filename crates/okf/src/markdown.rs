@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Markdown body analysis (OKF v0.3 §4.2: CommonMark + GFM tables + `[^label]` footnotes).
 //!
 //! Links, headings and code blocks come from `pulldown-cmark`, so link syntax

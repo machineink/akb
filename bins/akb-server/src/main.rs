@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `akb-server`: OCI registry for OKF/AI-XF knowledge bundles with AI-XF federation.
 //!
 //! `akb-server [serve] [flags]` serves; `akb-server gc [flags]` collects garbage once and

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `index.md` generation for progressive disclosure (OKF v0.3 §8).
 //!
 //! Planning is pure: [`plan`] returns the files to write and whether each is a

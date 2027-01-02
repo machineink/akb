@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! OCI Distribution error responses: `{"errors": [{"code", "message", "detail"}]}` with the
 //! spec's codes, and AI-XF API envelopes.
 

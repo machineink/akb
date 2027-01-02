@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # End-to-end smoke test of a running akb-server (local, or deployed behind Cloudflare).
 #
 #   scripts/smoke-test.sh <base-url> [token]

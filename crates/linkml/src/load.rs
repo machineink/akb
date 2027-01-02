@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Loading LinkML schemas from YAML, the embedded OKF / AI-XF schemas, the
 //! built-in `linkml:types`, and import resolution.
 

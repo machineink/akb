@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Wiring the memory into agent harnesses.
 //!
 //! Each harness gets an MCP server entry (tools `memory_*` and `okf_*`) and, where the harness

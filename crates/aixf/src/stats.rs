@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Curation health, as the reference validator's `--stats` (§6.5, §7.2, §10.2).
 //!
 //! Informational only: these numbers never affect conformance. They measure whether a bundle

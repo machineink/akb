@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Parsing ontology documents and extracting their terms.
 //!
 //! Formats: Turtle, N-Triples and RDF/XML (through `oxigraph::io`).

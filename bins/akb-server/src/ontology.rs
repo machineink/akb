@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The ontology view of a held bundle (`GET /akb/v1/bundles/<namespace>/ontology`), computed
 //! once when the bundle is loaded from its unpacked directory:
 //!

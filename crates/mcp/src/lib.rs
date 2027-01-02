@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! # akb-mcp
 //!
 //! A Model Context Protocol server for OKF bundles. [`tools::Toolbox`] is a

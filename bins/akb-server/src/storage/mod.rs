@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Registry storage: content-addressed blobs, per-repository links (layers, manifests, tags,
 //! referrers), upload sessions, and small state documents for the AI-XF index.
 //!

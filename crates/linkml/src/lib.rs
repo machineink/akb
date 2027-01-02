@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! LinkML schemas for the Open Knowledge Format (OKF v0.3) and AI-XF v0.6.2.
 //!
 //! LinkML is the schema language for OKF / AI-XF frontmatter. This crate

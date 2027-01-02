@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Structured errors with stable exit codes and JSON envelopes, shared by the
 //! CLI, the MCP server and the WASM bindings.
 

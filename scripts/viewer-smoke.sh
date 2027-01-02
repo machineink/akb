@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Smoke test of a running akb ontology viewer (local, or deployed behind Cloudflare). Read-only:
 # it pushes nothing, so the registry behind the viewer must already hold at least one bundle.
 #

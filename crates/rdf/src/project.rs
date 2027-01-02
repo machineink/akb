@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Projection of a bundle to RDF.
 //!
 //! Per concept (IRI = base + percent-encoded concept ID):

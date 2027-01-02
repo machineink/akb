@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // Node smoke test for the WASM bindings: node smoke.cjs <pkg-dir>
 const assert = require('node:assert');
 const path = require('node:path');

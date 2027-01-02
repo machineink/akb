@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `memory_*` tools.
 //!
 //! Two modes: one memory bundle (`--memory`/`--bundle`, or a `bundle` argument), or scoped

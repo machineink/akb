@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 use akb_memory::{LinkSpec, MemoryStore, Remember, Update};
 use akb_okf::{Instant, TrustTier, validate};
 

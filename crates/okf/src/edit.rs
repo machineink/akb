@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Minimal-diff frontmatter editing and a small block-style YAML emitter.
 //!
 //! OKF v0.3 §4: "A producer that modifies an existing file SHOULD NOT

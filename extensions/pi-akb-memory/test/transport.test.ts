@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // The socket transport against a fake daemon: timeouts, cancellation and reconnecting.
 // Test names carry the finding they cover (pi-ext F<n>).
 

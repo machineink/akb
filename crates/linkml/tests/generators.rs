@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! JSON Schema, SHACL, OWL, docs and RDF projection.
 
 mod common;

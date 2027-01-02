@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Curated classes for concept types whose best class is not found by name.
 //!
 //! [`OntologyManager::suggest`](crate::OntologyManager::suggest) ranks classes by

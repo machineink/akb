@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Artifact references: `[registry[:port]/]repository[:tag][@digest]` (the distribution
 //! reference grammar) and the federation form `ai-xf://<namespace>[:tag][@digest]`.
 

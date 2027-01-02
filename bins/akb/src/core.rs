@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Core OKF commands (parity with the okfcli reference, extended for OKF v0.3).
 
 use std::collections::HashSet;

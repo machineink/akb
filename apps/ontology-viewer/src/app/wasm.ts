@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Thin adapter over akb-wasm (`@machineink/akb-wasm` web build, served by the viewer under
  * `/akb-wasm/` when it was built). Everything here is optional: when the module or a function

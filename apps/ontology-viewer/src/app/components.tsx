@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /** Building blocks shared by the views. */
 import { type DependencyList, type ReactNode, useEffect, useState } from "react";
 import { ApiError } from "./api.ts";

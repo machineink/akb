@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! OWL 2 ontology (Turtle) from a [`SchemaView`].
 //!
 //! - the root schema is an `owl:Ontology` (`owl:versionInfo`, `owl:imports`

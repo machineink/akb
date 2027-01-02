@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Scoped memory (ADR 0001 §1–5): `session`, `agent`, `user` and `global` holder layers,
 //! each its own bundle with a unique namespace, read together most-specific-first and
 //! written one bundle at a time.

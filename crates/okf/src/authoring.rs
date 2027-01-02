@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Authoring helpers: concept templates, the authoring schema, and bundle descriptions.
 
 use std::collections::BTreeMap;

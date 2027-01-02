@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Validating whole OKF bundles against a LinkML schema.
 
 use akb_okf::bundle::{Bundle, SpecVersion};

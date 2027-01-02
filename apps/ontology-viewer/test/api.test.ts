@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, test } from "bun:test";
 import { ApiClient, ApiError } from "../src/app/api.ts";
 import bundlesFixture from "./fixtures/bundles.json";

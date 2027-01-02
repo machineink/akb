@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, test } from "bun:test";
 import { filterEdges, layout, neighbourhood, relsOf, targetKey, viewGraph } from "../src/app/graph.ts";
 import type { BundleGraph } from "../src/app/types.ts";

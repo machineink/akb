@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Concurrent writers (ADR 0001 §6): no lost log entries, no duplicate ids, no lost updates.
 //! Each thread opens its own store, so each takes the bundle lock through its own file handle,
 //! exactly as separate processes do.

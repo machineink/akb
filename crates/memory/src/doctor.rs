@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `akb memory doctor`: checks that a memory setup is safe for concurrent writers (ADR 0001).
 
 use std::path::Path;

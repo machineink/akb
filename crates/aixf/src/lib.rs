@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! # akb-aixf
 //!
 //! [AI-XF](https://github.com/DavidROliverBA/ai-xf-format) v0.6.2, the AI eXchange Format: a

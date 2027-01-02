@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // Context injection: the prompt is the query; memory layers and knowledge bundles answer.
 
 import type { Exec, Transport } from "./transport.ts";

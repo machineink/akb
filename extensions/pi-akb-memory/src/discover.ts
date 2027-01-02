@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // Knowledge-bundle discovery: when no `bundles` are configured, search the OKF/AI-XF bundles
 // in the working directory, its subdirectories and the repository root.
 

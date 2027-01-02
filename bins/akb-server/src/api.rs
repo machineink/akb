@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The AI-XF federation API under `/akb/v1/` (outside `/v2/`, so OCI clients never see it).
 //!
 //! | Route | |

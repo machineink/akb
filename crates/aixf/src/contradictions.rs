@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Contradiction lifecycle (§6.5).
 //!
 //! A `contradicts` edge with no `state` is open. The state lives on the declaring side; when

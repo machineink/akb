@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Scoped memory layers (ADR 0001 §1–5).
 
 use std::path::Path;

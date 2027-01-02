@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /** Typed fetchers for the viewer's proxy of akb-server (`/api/*` = `/akb/v1/*`, `/oci/*`). */
 import type {
   BundleDetail,

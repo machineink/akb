@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! JSON-LD serialisation of the RDF projection.
 //!
 //! Every document embeds one `@context` with:

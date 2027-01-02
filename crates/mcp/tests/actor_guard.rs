@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `Toolbox::check_actor`: `human:` actors are refused, and the refusal names the CLI command a
 //! person runs for that tool.
 

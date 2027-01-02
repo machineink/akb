@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Rebuild the third-party built-in ontologies in crates/ontology/builtin/ from their
 # upstream sources (see docs/ontologies/ANALYSIS.md for the selection and licences).
 #

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `bundle.typeHierarchy()`: concept types with their mapped classes, and the SKOS `broader`
 //! structure of the bundle's own Turtle files.
 //!

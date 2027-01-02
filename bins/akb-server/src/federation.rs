@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The AI-XF federation index: every AI-XF bundle pushed to the registry is verified,
 //! unpacked, loaded as an [`AixfBundle`], checked against the push policy and, when it declares
 //! a namespace, held by the server's [`Federation`] (§9).

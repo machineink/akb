@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Bundles: discovery of concepts, reserved files and assets (OKF v0.3 §3).
 //!
 //! [`Bundle::from_files`] builds a bundle from in-memory files and works on

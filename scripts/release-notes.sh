@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Generate the GitHub Release notes for akb <version> (Markdown on stdout).
 #
 #   scripts/release-notes.sh <version> [ref]      # ref: default v<version> if it exists, else HEAD

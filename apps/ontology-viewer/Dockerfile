@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1.7
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 #
 # akb ontology viewer: the Bun server and single-page app, with the akb-wasm web module.
 # Build from the repository root (the wasm stage compiles crates/wasm):

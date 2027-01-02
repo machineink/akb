@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Concept bodies rendered as React elements. Bundle content is data: markdown-it parses with
  * `html: false` (raw HTML stays text), only a fixed set of elements is produced, no attribute

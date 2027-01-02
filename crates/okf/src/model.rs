@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Typed, tolerant views over OKF frontmatter.
 //!
 //! The raw YAML mapping is always kept (`Frontmatter::raw`) so unknown keys

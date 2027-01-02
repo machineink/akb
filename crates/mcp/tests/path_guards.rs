@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `Toolbox::check_path`, `okf_write_concept` and `bundle` arguments on scoped servers: an agent
 //! cannot reach paths outside the configured roots, forge human review, or bypass a memory
 //! layer's write rules.
