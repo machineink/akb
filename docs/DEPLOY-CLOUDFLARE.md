@@ -378,6 +378,8 @@ The test writes `kb/akb:smoke` into the target registry. Re-pushing identical co
 
 ## The ontology viewer
 
+Machine Ink's deployment: the viewer at <https://akb.machineink.dev> reads the registry at <https://registry.machineink.dev>. After changing a var, redeploy; a container that is already running keeps its old environment until it sleeps or the image changes, so check with the smoke test after the next cold start.
+
 The [ontology viewer](../apps/ontology-viewer/README.md) is a read-only web frontend to the registry: federation, bundles and versions, concepts, the link graph, ontology mappings and class trees, search and validation reports. It deploys as a second, independent Worker with its own Container, in the same pattern as the registry:
 
 ```
@@ -405,7 +407,7 @@ The [ontology viewer](../apps/ontology-viewer/README.md) is a read-only web fron
 
 | Name | Kind | Default here | Meaning |
 |---|---|---|---|
-| `AKB_REGISTRY_URL` | var | placeholder (`https://akb-registry.<your-subdomain>.workers.dev`) | The registry's base URL: the `akb-registry` Worker URL or its custom domain. Pass it with `--var AKB_REGISTRY_URL:https://…`. The Worker refuses to start the container (`503`) while it is not an `http(s)://` URL. |
+| `AKB_REGISTRY_URL` | var | `https://registry.machineink.dev` (Machine Ink's deployment) | The registry's base URL: the `akb-registry` Worker URL or its custom domain. Forks override it with `--var AKB_REGISTRY_URL:https://…`. The Worker refuses to start the container (`503`) while it is not an `http(s)://` URL. |
 | `AKB_REGISTRY_TOKEN` | **secret** (optional) | none | Credential for a registry with `AKB_SERVER_PRIVATE=true`: a bearer token, or `user:secret` for Basic. A pull-only scoped token (`AKB_SERVER_TOKENS_JSON` entry with `"pull": ["kb/*"]` and no push) is enough. It is used inside the container only; browsers never receive it. |
 | `AKB_VIEWER_CACHE_SECONDS` | var | `30` | How long the viewer reuses a registry API response. Every `AKB_VIEWER_*` var is passed to the container. |
 | `AKB_CONTAINER_INSTANCE_TYPE` | var (Worker only) | `basic` | Named instance type. `basic` (1 GiB) covers the viewer's blob cache (at most 256 MiB). |
