@@ -479,6 +479,12 @@ svg.graph:active {
   stroke-dasharray: 2 2;
 }
 
+.type-unresolved {
+  fill: var(--bg);
+  stroke: var(--error);
+  stroke-dasharray: 1 2;
+}
+
 .node-link:focus-visible circle {
   stroke: var(--focus);
   stroke-width: 4;

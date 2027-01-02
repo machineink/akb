@@ -55,6 +55,17 @@ describe("filters and view graph", () => {
     expect(v.edges).toHaveLength(5);
   });
 
+  test("an unresolved target is a node of its own, marked unresolved", () => {
+    const g: BundleGraph = {
+      namespace: "akb",
+      nodes: [{ id: "a", ref: "akb/a", type: "Note", title: "A", status: "draft", trust_tier: "unverified" }],
+      edges: [{ from: "a", to: { id: "./gone.md", unresolved: true }, rel: "relates-to", origin: "body" }],
+    };
+    const v = viewGraph(g, {});
+    expect(v.nodes.find((n) => n.key === "./gone.md")).toMatchObject({ unresolved: true, external: false });
+    expect(v.nodes.find((n) => n.key === "a")!.unresolved).toBe(false);
+  });
+
   test("a neighbourhood keeps only edges between its nodes", () => {
     const within = neighbourhood(graph, "a", 1);
     const v = viewGraph(graph, {}, within, "a");
@@ -79,14 +90,29 @@ describe("filters and view graph", () => {
 });
 
 describe("akb-wasm neighbourhood results", () => {
-  test("node lists of ids or objects are accepted", () => {
-    expect(sorted(neighborhoodIds({ nodes: [{ id: "a" }, { id: "b" }], edges: [] })!)).toEqual(["a", "b"]);
-    expect(sorted(neighborhoodIds(["a", "c"])!)).toEqual(["a", "c"]);
+  // The shape of crates/wasm `bundle.neighborhood(id, depth)`.
+  const result = {
+    nodes: [
+      { id: "a", path: "a.md", type: "Note", title: "A", status: "draft", trustTier: "unverified", depth: 0 },
+      { id: "b", path: "b.md", type: "Note", title: "B", status: "draft", trustTier: "unverified", depth: 1 },
+    ],
+    edges: [
+      { from: "a", to: { kind: "local", id: "b" }, rel: "depends-on", origin: "declared" },
+      { from: "a", to: { kind: "remote", namespace: "ext", id: "x" }, rel: "references", origin: "declared" },
+      { from: "a", to: { kind: "remote", namespace: "kb", id: "c" }, rel: "references", origin: "declared" },
+      { from: "b", to: { kind: "unresolved", to: "nowhere" }, rel: "relates-to", origin: "body" },
+    ],
+  };
+
+  test("node ids plus the remote and unresolved ends of their edges, keyed as in the graph", () => {
+    expect(sorted(neighborhoodIds(result, "kb")!)).toEqual(["a", "b", "c", "ext/x", "nowhere"]);
+    expect(sorted(neighborhoodIds({ nodes: [{ id: "a" }], edges: [] }, "kb")!)).toEqual(["a"]);
   });
 
   test("anything else means fall back", () => {
-    expect(neighborhoodIds(null)).toBeNull();
-    expect(neighborhoodIds({ edges: [] })).toBeNull();
-    expect(neighborhoodIds({ nodes: [1, 2] })).toBeNull();
+    expect(neighborhoodIds(null, "kb")).toBeNull();
+    expect(neighborhoodIds(undefined, "kb")).toBeNull();
+    expect(neighborhoodIds({ edges: [] }, "kb")).toBeNull();
+    expect(neighborhoodIds({ nodes: [1, 2] }, "kb")).toBeNull();
   });
 });

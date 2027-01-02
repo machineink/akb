@@ -9,6 +9,7 @@
     "dev": "bun --hot src/server.ts",
     "start": "NODE_ENV=production bun dist/server.js",
     "build": "bun scripts/build.ts",
+    "wasm": "bash scripts/wasm-web.sh",
     "test": "bun test",
     "typecheck": "tsc --noEmit -p ."
   },

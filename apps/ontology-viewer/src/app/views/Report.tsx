@@ -14,7 +14,13 @@ function severityClass(s: string): string {
   return s === "ERROR" ? "sev-error" : s === "WARN" ? "sev-warn" : "sev-info";
 }
 
-function SectionView({ ns, title, section }: { ns: string; title: string; section: ReportSection }) {
+/**
+ * The AI-XF id of a concept named by its OKF concept id (findings name concepts by path), from
+ * the held bundle's concept list; the concept view resolves anything not found here.
+ */
+export type ConceptIdOf = (conceptId: string) => string | undefined;
+
+function SectionView({ ns, title, section, idOf }: { ns: string; title: string; section: ReportSection; idOf: ConceptIdOf }) {
   const extra = [section.schema ? `schema ${section.schema}` : "", section.conforms === undefined ? "" : section.conforms ? "conforms" : "does not conform"]
     .filter(Boolean)
     .join(", ");
@@ -47,7 +53,7 @@ function SectionView({ ns, title, section }: { ns: string; title: string; sectio
                   <code>{f.rule}</code>
                 </td>
                 <td>
-                  <a href={href.concept(ns, f.concept_id)}>{f.path}</a>
+                  <a href={href.concept(ns, idOf(f.concept_id) ?? f.concept_id)}>{f.path}</a>
                   {f.line ? `:${f.line}` : ""}
                 </td>
                 <td>
@@ -63,7 +69,7 @@ function SectionView({ ns, title, section }: { ns: string; title: string; sectio
   );
 }
 
-export function ReportPage({ ns, data }: { ns: string; data: ValidationReport }) {
+export function ReportPage({ ns, data, idOf = () => undefined }: { ns: string; data: ValidationReport; idOf?: ConceptIdOf }) {
   const s = data.summary;
   return (
     <section>
@@ -109,13 +115,17 @@ export function ReportPage({ ns, data }: { ns: string; data: ValidationReport })
         </section>
       ) : null}
       {SECTIONS.map(([key, title]) => (
-        <SectionView key={key} ns={ns} title={title} section={data.sections[key]} />
+        <SectionView key={key} ns={ns} title={title} section={data.sections[key]} idOf={idOf} />
       ))}
     </section>
   );
 }
 
 export function ReportView({ ns, digest }: { ns: string; digest: string }) {
-  const data = useAsync(() => api.report(ns, digest), [ns, digest]);
-  return <Await value={data} what="the validation report">{(d) => <ReportPage ns={ns} data={d} />}</Await>;
+  const data = useAsync(async () => {
+    const [report, bundle] = await Promise.all([api.report(ns, digest), api.bundle(ns).catch(() => undefined)]);
+    const ids = new Map(bundle?.concepts.map((c) => [c.concept_id, c.id]) ?? []);
+    return { report, idOf: (conceptId: string) => ids.get(conceptId) };
+  }, [ns, digest]);
+  return <Await value={data} what="the validation report">{(d) => <ReportPage ns={ns} data={d.report} idOf={d.idOf} />}</Await>;
 }

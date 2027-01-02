@@ -4,7 +4,7 @@ import { Await, BundleNav, useAsync } from "../components.tsx";
 import { type EdgeFilter, ORIGINS, layout, neighbourhood, relsOf, viewGraph } from "../graph.ts";
 import { href } from "../router.ts";
 import type { BundleGraph } from "../types.ts";
-import { wasmNeighborhood } from "../wasm.ts";
+import { type LayerRef, wasmNeighborhood } from "../wasm.ts";
 
 const DEPTHS = [1, 2, 3, 4];
 const PAD = 60;
@@ -28,7 +28,7 @@ export interface GraphPageProps {
   focus?: string;
   depth?: number;
   /** The bundle layer, for akb-wasm's neighbourhood. */
-  layer?: { repository: string; layer_digest: string };
+  layer?: LayerRef;
   /** Navigate (tests pass a no-op). */
   navigate?: (hash: string) => void;
 }
@@ -47,7 +47,7 @@ export function GraphPage({ graph, focus, depth = 1, layer, navigate = (h) => (l
   useEffect(() => {
     if (!focusKnown || !layer || !unfiltered) return;
     let live = true;
-    wasmNeighborhood(api, layer, focus!, depth).then((ids) => {
+    wasmNeighborhood(api, ns, layer, focus!, depth).then((ids) => {
       if (live && ids) setWasmIds({ key: wasmKey, ids });
     });
     return () => {
@@ -210,22 +210,33 @@ export function GraphPage({ graph, focus, depth = 1, layer, navigate = (h) => (l
               </line>
             );
           })}
-          {placed.nodes.map((n) => (
-            <a key={n.key} href={href.concept(n.ns, n.id)} className="node-link">
-              <circle
-                cx={n.x}
-                cy={n.y}
-                r={n.focus ? 11 : 8}
-                className={`node type-${n.external ? "external" : typeSlot(n.type)} trust-${n.trust_tier || "unknown"}${n.focus ? " focus" : ""}`}
-              />
-              {showLabels || n.focus ? (
-                <text x={n.x + 12} y={n.y + 4} className="label">
-                  {n.title}
-                </text>
-              ) : null}
-              <title>{`${n.title} (${n.external ? `${n.ns}/${n.id}` : `${n.type}, ${n.status}, ${n.trust_tier}`})`}</title>
-            </a>
-          ))}
+          {placed.nodes.map((n) => {
+            const shape = (
+              <>
+                <circle
+                  cx={n.x}
+                  cy={n.y}
+                  r={n.focus ? 11 : 8}
+                  className={`node type-${n.unresolved ? "unresolved" : n.external ? "external" : typeSlot(n.type)} trust-${n.trust_tier || "unknown"}${n.focus ? " focus" : ""}`}
+                />
+                {showLabels || n.focus ? (
+                  <text x={n.x + 12} y={n.y + 4} className="label">
+                    {n.title}
+                  </text>
+                ) : null}
+                <title>{`${n.title} (${n.unresolved ? "unresolved reference" : n.external ? `${n.ns}/${n.id}` : `${n.type}, ${n.status}, ${n.trust_tier}`})`}</title>
+              </>
+            );
+            return n.unresolved ? (
+              <g key={n.key} className="node-unresolved">
+                {shape}
+              </g>
+            ) : (
+              <a key={n.key} href={href.concept(n.ns, n.id)} className="node-link" data-node={n.key}>
+                {shape}
+              </a>
+            );
+          })}
         </g>
       </svg>
       {types.length ? (
@@ -261,7 +272,7 @@ export function GraphPage({ graph, focus, depth = 1, layer, navigate = (h) => (l
                     <a href={href.concept(ns, e.source)}>{pos.get(e.source)?.title ?? e.source}</a>
                   </td>
                   <td>{e.rel}</td>
-                  <td>{target ? <a href={href.concept(target.ns, target.id)}>{target.title}</a> : e.target}</td>
+                  <td>{target && !target.unresolved ? <a href={href.concept(target.ns, target.id)}>{target.title}</a> : e.target}</td>
                   <td>{e.origin}</td>
                 </tr>
               );

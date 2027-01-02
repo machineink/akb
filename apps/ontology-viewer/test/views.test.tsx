@@ -17,7 +17,7 @@ import { BundlePage } from "../src/app/views/Bundle.tsx";
 import { ConceptPage } from "../src/app/views/Concept.tsx";
 import { FederationPage } from "../src/app/views/Federation.tsx";
 import { GraphPage } from "../src/app/views/Graph.tsx";
-import { OntologyPage } from "../src/app/views/Ontology.tsx";
+import { OntologyPage, TypeHierarchyPage } from "../src/app/views/Ontology.tsx";
 import { ReportPage } from "../src/app/views/Report.tsx";
 import { SearchForm, SearchResults } from "../src/app/views/Search.tsx";
 import { VersionsPage } from "../src/app/views/Versions.tsx";
@@ -97,6 +97,8 @@ describe("Versions view", () => {
     expect(html).toContain("held</span>");
     expect(html).toContain(`href="#/b/akb/reports/${encodeURIComponent(versions.versions[0]!.digest)}"`);
     expect(html).toContain(", level 3");
+    expect(html).toContain(" (by akb-server)");
+    expect(html).toContain('<time dateTime="2026-12-29T12:00:00Z">2026-12-29T12:00:00Z</time>');
   });
 });
 
@@ -112,6 +114,11 @@ describe("Validation report view", () => {
     expect(html).toContain('<a href="#/c/akb/components/akb-wasm">components/akb-wasm.md</a>:2');
     expect(html).toContain("Add a one-line description.");
     expect(html).toContain("Level 4: no attested computation");
+  });
+
+  test("findings link to the AI-XF id of their concept when the bundle lists it", () => {
+    const html = render(<ReportPage ns="akb" data={report} idOf={(p) => (p === "components/akb-wasm" ? "akb-wasm" : undefined)} />);
+    expect(html).toContain('<a href="#/c/akb/akb-wasm">components/akb-wasm.md</a>:2');
   });
 });
 
@@ -162,8 +169,8 @@ describe("Link graph view", () => {
     expect(html).toContain("Link graph of akb");
     expect(html).toContain("6 concepts, 5 links");
     expect(html.match(/<circle /g)!.length).toBeGreaterThanOrEqual(6);
-    expect(html).toContain('<a href="#/c/akb/a" class="node-link">');
-    expect(html).toContain('<a href="#/c/ext/x" class="node-link">');
+    expect(html).toContain('<a href="#/c/akb/a" class="node-link" data-node="a">');
+    expect(html).toContain('<a href="#/c/ext/x" class="node-link" data-node="ext/x">');
     expect(html).toContain('class="edge origin-inverse"');
     expect(html).toContain('class="edge origin-body"');
     for (const rel of ["depends-on", "implements", "relates-to", "depended-on-by"]) expect(html).toContain(`> ${rel}</label>`);
@@ -215,6 +222,65 @@ describe("Ontology view", () => {
   test("empty trees say so", () => {
     const empty = render(<OntologyPage data={{ ...ontology, trees: { owl: [], skos: [] } }} />);
     expect(empty).toContain("No OWL class tree structure.");
+  });
+
+  test("a repeated node (several parents) says its children are listed above", () => {
+    const skos = [{ iri: "urn:x", curie: "ex:x", children: [], repeated: true }];
+    const html = render(<OntologyPage data={{ ...ontology, trees: { owl: [], skos } }} />);
+    expect(html).toContain("(repeated; children listed above)");
+  });
+
+  test("an unreadable ontology registry is an error and hides coverage", () => {
+    const broken = { ...ontology, error: "bad .okf/ontology.yaml", ontologies: [], mappings: [], coverage: null };
+    const html = render(<OntologyPage data={broken} />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("ontology registry is unreadable: bad .okf/ontology.yaml");
+    expect(html).not.toContain("coverage-meter");
+    expect(html).toContain("SKOS concept tree");
+  });
+
+  test("an ontology file that does not load shows its error", () => {
+    const withError = { ...ontology, ontologies: [{ ...ontology.ontologies[0]!, error: "parse error at line 3" }] };
+    expect(render(<OntologyPage data={withError} />)).toContain('<div class="sev-error">parse error at line 3</div>');
+  });
+
+  test("the akb-wasm section appears with a bundle layer", () => {
+    const layer = { repository: "kb/akb", layer_digest: "sha256:00" };
+    expect(render(<OntologyPage data={ontology} layer={layer} />)).toContain("Type hierarchy in the browser");
+    expect(html).not.toContain("Type hierarchy in the browser");
+  });
+});
+
+describe("Type hierarchy (akb-wasm)", () => {
+  const html = render(
+    <TypeHierarchyPage
+      data={{
+        types: [
+          { type: "Term", count: 2, class: "skos:Concept", classIri: "http://www.w3.org/2004/02/skos/core#Concept", classSource: "ontology-registry", overrides: [] },
+          { type: "Note", count: 1, overrides: [{ id: "n1", class: "schema:Thing", classIri: "https://schema.org/Thing" }] },
+        ],
+        skos: [{ iri: "urn:a", curie: "ex:a", label: "A", children: [{ iri: "urn:b", curie: "ex:b", children: [] }] }],
+        sources: [
+          { path: "ontology/t.skos.ttl", triples: 12 },
+          { path: "ontology/bad.ttl", error: "syntax error" },
+        ],
+        truncated: false,
+      }}
+    />,
+  );
+
+  test("types with their class, its source and overrides", () => {
+    expect(html).toContain("Computed by akb-wasm from the bundle layer: 2 types, 1 Turtle files read, 1 unreadable.");
+    expect(html).toContain('<code title="http://www.w3.org/2004/02/skos/core#Concept">skos:Concept</code>');
+    expect(html).toContain("ontology-registry");
+    expect(html).toContain('<code>n1</code> → <code title="https://schema.org/Thing">schema:Thing</code>');
+  });
+
+  test("Turtle sources and the broader forest", () => {
+    expect(html).toContain("<code>ontology/t.skos.ttl</code>: 12 triples");
+    expect(html).toContain('<span class="sev-error">syntax error</span>');
+    expect(html).toContain('aria-label="SKOS broader forest, computed in the browser"');
+    expect(html).toContain("ex:b");
   });
 });
 

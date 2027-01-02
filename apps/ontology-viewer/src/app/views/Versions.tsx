@@ -18,6 +18,7 @@ export function VersionsPage({ data }: { data: VersionsResponse }) {
           <tr>
             <th scope="col">Tag</th>
             <th scope="col">Digest</th>
+            <th scope="col">Created</th>
             <th scope="col">Pushed</th>
             <th scope="col">Held</th>
             <th scope="col">AI-XF level</th>
@@ -27,7 +28,7 @@ export function VersionsPage({ data }: { data: VersionsResponse }) {
         <tbody>
           {data.versions.length === 0 ? (
             <tr>
-              <td colSpan={6}>No tags.</td>
+              <td colSpan={7}>No tags.</td>
             </tr>
           ) : (
             data.versions.map((v) => (
@@ -38,6 +39,7 @@ export function VersionsPage({ data }: { data: VersionsResponse }) {
                 <td>
                   <Digest value={v.digest} />
                 </td>
+                <td>{v.created ? <time dateTime={v.created}>{v.created}</time> : ""}</td>
                 <td>{v.pushed_at ? <time dateTime={v.pushed_at}>{v.pushed_at}</time> : ""}</td>
                 <td>{v.held ? <Badge kind="held">held</Badge> : <span className="muted">no</span>}</td>
                 <td>{v.level === undefined ? "" : <LevelBadge level={v.level} />}</td>
@@ -46,6 +48,7 @@ export function VersionsPage({ data }: { data: VersionsResponse }) {
                     <>
                       <a href={href.report(ns, v.digest)}>report</a>: <Findings errors={v.report.errors} warnings={v.report.warnings} />
                       {v.report.aixf_level !== undefined && v.report.aixf_level !== null ? `, level ${v.report.aixf_level}` : null}
+                      {v.report.producer ? ` (by ${v.report.producer})` : null}
                     </>
                   ) : (
                     <span className="muted">none</span>

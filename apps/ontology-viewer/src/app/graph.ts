@@ -71,6 +71,8 @@ export interface ViewNode extends SimulationNodeDatum {
   trust_tier: string;
   /** A concept of another bundle. */
   external: boolean;
+  /** A reference that names no concept (drawn, but not a link). */
+  unresolved: boolean;
   focus: boolean;
 }
 
@@ -106,6 +108,7 @@ export function viewGraph(g: BundleGraph, f: EdgeFilter, within?: ReadonlySet<st
       status: n.status,
       trust_tier: n.trust_tier,
       external: false,
+      unresolved: false,
       focus: n.id === focus,
     });
   for (const n of g.nodes) if (keep(n.id)) addLocal(n);
@@ -127,6 +130,7 @@ export function viewGraph(g: BundleGraph, f: EdgeFilter, within?: ReadonlySet<st
           status: "",
           trust_tier: "",
           external: ns !== g.namespace,
+          unresolved: e.to.unresolved === true,
           focus: t === focus,
         });
       }

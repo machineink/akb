@@ -87,10 +87,12 @@ export interface BundleDetail extends BundleSummary {
 export interface VersionEntry {
   tag: string;
   digest: string;
+  /** The manifest's `org.opencontainers.image.created` annotation. */
+  created?: string | null;
   pushed_at?: string | null;
   held: boolean;
   level?: number | null;
-  report?: { digest: string; errors: number; warnings: number; aixf_level?: number | string | null } | null;
+  report?: ReportSummary | null;
 }
 
 export interface VersionsResponse {
@@ -167,7 +169,8 @@ export type EdgeOrigin = "declared" | "inverse" | "body";
 
 export interface GraphEdge {
   from: string;
-  to: { namespace?: string | null; id: string };
+  /** `unresolved`: the reference as written, which names no concept. */
+  to: { namespace?: string | null; id: string; unresolved?: boolean };
   rel: string;
   origin: EdgeOrigin;
   tier?: string | null;
@@ -187,6 +190,8 @@ export interface OntologyInfo {
   version?: string | null;
   classes: number;
   properties: number;
+  /** The ontology file could not be read. */
+  error?: string | null;
 }
 
 export interface OntologyMapping {
@@ -220,10 +225,14 @@ export interface TreeNode {
   curie: string;
   label?: string | null;
   children: TreeNode[];
+  /** A node with several parents lists its children at its first occurrence only. */
+  repeated?: boolean;
 }
 
 export interface OntologyResponse {
   namespace: string;
+  /** The bundle's ontology registry is unreadable; `coverage` is then `null`. */
+  error?: string | null;
   ontologies: OntologyInfo[];
   mappings: OntologyMapping[];
   coverage: {
@@ -231,7 +240,7 @@ export interface OntologyResponse {
     unmapped_count: number;
     types: TypeCoverage[];
     overrides: OverrideCoverage[];
-  };
+  } | null;
   trees: { owl: TreeNode[]; skos: TreeNode[] };
 }
 
