@@ -10,6 +10,7 @@ binary and registered with `akb ontology import <bundle> <name>`), which ones it
 - [Inclusion rules](#inclusion-rules)
 - [Method](#method)
 - [SPDX licence identifiers](#spdx-licence-identifiers)
+- [Curated built-ins](#curated-built-ins)
 - [Ranked summary](#ranked-summary)
 - [Security](#security)
 - [IT service management and the software lifecycle](#it-service-management-and-the-software-lifecycle)
@@ -39,6 +40,9 @@ which the maintainer accepted for it. akb uses the file under the licence's copy
 (section 1) and gives the attribution section 1.2 requires in the file's header; it does not opt
 into the section 2 patent terms, so the licence text is kept out of the repository root and no
 `Notices.md` is filed (Community-Spec-1.0 section 2.1.3).
+
+These rules apply to the vendored built-ins. The curated `schema` subset predates them and is
+licensed CC-BY-SA-3.0, as Schema.org is; see [Curated built-ins](#curated-built-ins).
 
 Anything else is *importable by URL only* (it fails a rule but is useful and legally usable by the
 person who downloads it) or *rejected* (unclear or incompatible licence, no RDF, off-topic or
@@ -83,11 +87,21 @@ domains akb users asked for and the ones with the fewest open vocabularies.
   (UCO 13,523, CASE 230, ITSMO 753). D3FEND and SWO are written as `<name>.ttl.gz` with
   `gzip -n -9` (no file name or time stamp), so a rebuild with GNU gzip reproduces them byte for
   byte; akb decompresses them with `flate2` when they are imported.
+- **Licence texts.** Where a licence asks for its full text on every copy, the text follows the
+  header as comments: MIT (STONES, D3FEND), the D3FEND, ATT&CK, SPARTA and CWE terms and the
+  ATLAS Apache-2.0 licence (D3FEND), Community-Spec-1.0 §1 (SPDX), W3C-20150513 (SOSA, ODRL),
+  OGC-1.0 (SOSA) and the W3C Document License (vCard, DQV). The SPDX-listed texts are fetched
+  from `spdx/license-list-data` pinned to its v3.29.0 commit (`text/<id>.txt`); the W3C Document
+  License, which has no SPDX text, is quoted verbatim in `vendor.sh` from its 2023 version
+  (<https://www.w3.org/copyright/document-license-2023/>), the page the Notes' undated
+  `copyright-documents` link now resolves to. The curated built-ins carry the same kind of header
+  (see [Curated built-ins](#curated-built-ins)).
 - **SPDX headers.** Every vendored header also carries `SPDX-License-Identifier: <expression>`
   and one `SPDX-FileCopyrightText: <years> <holder>` line for each copyright holder the source
-  states (see [SPDX licence identifiers](#spdx-licence-identifiers)); a unit test
-  (`vendored_headers_carry_their_spdx_license_identifier`) checks that the expression equals the
-  `license` that `akb ontology builtins` reports.
+  states (see [SPDX licence identifiers](#spdx-licence-identifiers)); the curated built-ins carry
+  the same lines. A unit test (`builtin_headers_carry_their_spdx_license_identifier`) checks, for
+  curated and vendored files, that the expression equals the `license` that
+  `akb ontology builtins` reports.
 - **Lossless conversion. `rapper`'s Turtle writer abbreviates `rdf:List`s as `( … )` and
   silently drops any other triple on a list node. SWO's 23 SWRL rules type their list nodes
   `swrl:AtomList`, so its Turtle conversion lost 79 of 34,428 triples; SWO is therefore vendored
@@ -132,7 +146,10 @@ The `LicenseRef`s: `LicenseRef-D3FEND-Terms-of-Use` (<https://d3fend.mitre.org/t
 `LicenseRef-Aerospace-SPARTA-Terms-of-Service` (<https://sparta.aerospace.org/terms-of-service>),
 `LicenseRef-CWE-Terms-of-Use` (<https://cwe.mitre.org/about/termsofuse.html>), whose texts the
 D3FEND header quotes, and `LicenseRef-W3C-Document-License`
-(<https://www.w3.org/Consortium/Legal/copyright-documents>).
+(<https://www.w3.org/Consortium/Legal/copyright-documents>), whose 2023 version
+(<https://www.w3.org/copyright/document-license-2023/>, the page that undated link now redirects
+to) the vCard and DQV files quote in full. The W3C Notes and Recommendations link to the undated
+address; neither file names a version (neither has a `dcterms:license` or `dcterms:rights`).
 
 Decisions behind the expressions:
 
@@ -154,6 +171,36 @@ Decisions behind the expressions:
   header's attribution and in NOTICE.
 - **D3FEND** is MIT and the D3FEND Terms of Use, and embeds ATT&CK, ATLAS (Apache-2.0), SPARTA and
   CWE content under their own terms: all of them apply, joined with `AND`.
+
+## Curated built-ins
+
+`skos`, `dcterms`, `dcat`, `prov` and `schema` are Turtle files written for akb with the core
+terms of each vocabulary. They copy the official IRIs, labels and definitions, so they are
+derivatives of the upstream vocabularies and carry the upstream licence. Their headers have the
+same fields as the vendored ones (source, version, licence, `SPDX-License-Identifier`, one
+`SPDX-FileCopyrightText` for the upstream holder and one for akb's contributors, attribution), the
+date the licence was verified (2027-01-02), and a line saying the file is a curated subset.
+
+| File | SPDX-License-Identifier | SPDX-FileCopyrightText | Evidence |
+|---|---|---|---|
+| `skos` | `LicenseRef-W3C-Document-License` | 2009 W3C (MIT, ERCIM, Keio); akb contributors | The RDF schema (`http://www.w3.org/2004/02/skos/core.rdf`) states no licence; the SKOS Reference Recommendation (<https://www.w3.org/TR/2009/REC-skos-reference-20090818/>) says "W3C liability, trademark and document use rules apply" |
+| `dcterms` | `CC-BY-4.0` | 1995-2026 DCMI; akb contributors | The specification page (<https://www.dublincore.org/specifications/dublin-core/dcmi-terms/>): "Unless indicated otherwise, DCMI documents are licensed under a Creative Commons Attribution 4.0 International License" |
+| `dcat` | `CC-BY-4.0` | 2024 World Wide Web Consortium; akb contributors | The DCAT 3 RDF (<https://www.w3.org/ns/dcat.ttl>) states `dcterms:license <https://creativecommons.org/licenses/by/4.0/>`. The Recommendation text is under the W3C Software and Document License 2023 ("permissive document license"), which has no SPDX identifier of its own; the file derives from the RDF terms, so the RDF's licence is used |
+| `prov` | `LicenseRef-W3C-Document-License` | 2011-2013 W3C (MIT, ERCIM, Keio, Beihang); akb contributors | The OWL file (<http://www.w3.org/ns/prov-o>) states no licence; the PROV-O Recommendation (<https://www.w3.org/TR/2013/REC-prov-o-20130430/>) says "document use rules apply" |
+| `schema` | `CC-BY-SA-3.0` | Google, Inc., Yahoo, Inc., Microsoft Corporation and Yandex (the Schema.org sponsors); akb contributors | Schema.org Terms of Service (<https://schema.org/docs/terms.html>): "The Sponsors' copyrights in the schema are licensed to website publishers and other third parties under the Creative Commons Attribution-ShareAlike License (version 3.0)" |
+
+- **W3C Document License** (`skos`, `prov`). It allows derivative works "in software, in
+  supporting materials accompanying software", provided they include the notice "Copyright © 2023
+  W3C®. This software or document includes material copied from or derived from [title and URI of
+  the W3C document]"; each header carries that notice with the Recommendation's title and URI, and
+  the licence text itself (the licence asks for it "when space permits").
+- **CC BY 4.0** (`dcterms`, `dcat`). Attribution, the licence URI and an indication of changes
+  ("curated … (modified)") are in the header; the licence does not ask for its text.
+- **CC BY-SA 3.0** (`schema`). The header gives the attribution "Schema.org, https://schema.org/,
+  CC BY-SA 3.0" and the licence URI, and states that the subset itself is offered under
+  CC BY-SA 3.0, as section 4(b) requires of an adaptation. The akb binary embeds the file unchanged
+  alongside other works: a collection in the licence's terms, not an adaptation, so the share-alike
+  terms do not extend to akb's code.
 
 ## Ranked summary
 
@@ -183,14 +230,14 @@ built-ins and the upstream file for the others.
 | 17 | `oslc_am` | ITSM | Apache-2.0 | 2,902 | Architecture Resource and LinkType |
 | 18 | `org` | Cross-cutting | PDDL-1.0 | 84,713 | Organization, OrganizationalUnit (team), Membership, Post |
 | 19 | `foaf` | Cross-cutting | CC-BY-1.0 | 23,694 | Person, Organization, Group, Project: referenced by DOAP, ODRL, vCard |
-| 20 | `odrl` | Cross-cutting | W3C | 91,761 | Policy, Permission, Prohibition, Duty |
+| 20 | `odrl` | Cross-cutting | W3C | 93,735 | Policy, Permission, Prohibition, Duty |
 | 21 | `time` | Cross-cutting | CC-BY-4.0 | 88,476 | Instant, Interval, Duration |
-| 22 | `sosa` | Cross-cutting | W3C + OGC | 27,968 | Observation, Sensor, Platform (monitoring) |
-| 23 | `dqv` | Cross-cutting | W3C | 12,951 | Metric, Dimension, QualityMeasurement |
+| 22 | `sosa` | Cross-cutting | W3C + OGC | 32,281 | Observation, Sensor, Platform (monitoring) |
+| 23 | `dqv` | Cross-cutting | W3C | 16,444 | Metric, Dimension, QualityMeasurement |
 | 24 | `spdx` | Packaging | Community-Spec-1.0 | 184,060 | Package, Sbom, Build, File, Vulnerability and licences: the SBOM standard, OWL with SHACL shapes. Licence accepted by the maintainer |
 | 25 | `doap` | Packaging | Apache-2.0 | 32,856 | Project, Version (release), Repository |
 | 26 | `swo` | Packaging | CC-BY-4.0 | 4,265,925 N-Triples (332,503 gzip) | Software and a licence hierarchy with licence clauses. Above the size guideline, at the maintainer's direction |
-| 27 | `vcard` | Cross-cutting | W3C | 32,895 | Individual, Organization, Address (contacts) |
+| 27 | `vcard` | Cross-cutting | W3C | 36,388 | Individual, Organization, Address (contacts) |
 | 28 | `adms` | Packaging | CC-BY-4.0 | 13,109 | Asset, AssetDistribution, Identifier (DCAT companion) |
 
 `d3fend` and `swo` are included at the maintainer's direction, above the ~1 MB guideline, and
@@ -1023,12 +1070,12 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
 | Candidate | Verdict | Licence | Version | Size (bytes) | Namespace |
 |---|---|---|---|---|---|
 | OWL-Time | built-in `time` | CC-BY-4.0 | versionIRI `#2026` (2026-10-06) | 87,925 / 88,476 | `http://www.w3.org/2006/time#` |
-| SOSA (2017) | built-in `sosa` | W3C Software and Document + OGC | Rec 2017-10-19 | 27,326 / 27,968 | `http://www.w3.org/ns/sosa/` |
+| SOSA (2017) | built-in `sosa` | W3C Software and Document + OGC | Rec 2017-10-19 | 27,326 / 32,281 | `http://www.w3.org/ns/sosa/` |
 | ORG | built-in `org` | PDDL-1.0 | 0.8, Rec 2014-01-16 | 84,162 / 84,713 | `http://www.w3.org/ns/org#` |
 | FOAF | built-in `foaf` | CC-BY-1.0 | 0.99 (2014-01-14) | 44,209 RDF/XML / 23,694 TTL | `http://xmlns.com/foaf/0.1/` |
-| vCard | built-in `vcard` | W3C Document License | Note 2014-05-22 | 32,183 / 32,895 | `http://www.w3.org/2006/vcard/ns#` |
-| ODRL 2.2 | built-in `odrl` | W3C | Rec 2018-02-15 | 91,012 / 91,761 | `http://www.w3.org/ns/odrl/2/` |
-| DQV | built-in `dqv` | W3C Document License | Note 2016-12-15 | 12,246 / 12,951 | `http://www.w3.org/ns/dqv#` |
+| vCard | built-in `vcard` | W3C Document License | Note 2014-05-22 | 32,183 / 36,388 | `http://www.w3.org/2006/vcard/ns#` |
+| ODRL 2.2 | built-in `odrl` | W3C | Rec 2018-02-15 | 91,012 / 93,735 | `http://www.w3.org/ns/odrl/2/` |
+| DQV | built-in `dqv` | W3C Document License | Note 2016-12-15 | 12,246 / 16,444 | `http://www.w3.org/ns/dqv#` |
 | gist | URL only | CC-BY-4.0 | 14.1.0 (2026-04-17) | 141,140 | `https://w3id.org/semanticarts/ns/ontology/gist/` |
 | SSN (2017) | URL only | W3C + OGC | Rec 2017-10-19 | 22,714 | `http://www.w3.org/ns/ssn/` |
 | DCMI Type | URL only | CC-BY-4.0 | 2012-06-14 | 6,958 | `http://purl.org/dc/dcmitype/` |
@@ -1068,7 +1115,7 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   edition (101,772 bytes over six modules **[git]**) is a Working Draft; the verdict allowed either,
   and the Recommendation was chosen for stability (it is also what the namespace serves).
 - **Formats:** Turtle, RDF/XML.
-- **Size:** 27,326 bytes upstream, 27,968 vendored; 16 classes, 37 properties.
+- **Size:** 27,326 bytes upstream, 32,281 vendored; 16 classes, 37 properties.
 - **Canonical IRI:** `http://www.w3.org/ns/sosa/`. **Download:** <https://www.w3.org/ns/sosa/>.
 - **Overlap:** `sosa:Observation` is activity-like (`prov:Activity`); `sosa:Procedure` parallels
   `prov:Plan`.
@@ -1125,7 +1172,7 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   `LicenseRef-W3C-Document-License`.
 - **Version:** `owl:versionInfo "Final"`. The served file contains six non-IETF Solid terms
   (AddressBook, WebID…), each commented "not part of vCard as defined by the IETF".
-- **Size:** 32,183 bytes upstream, 32,895 vendored; 62 classes (many telephone/email type
+- **Size:** 32,183 bytes upstream, 36,388 vendored; 62 classes (many telephone/email type
   classes), 84 properties.
 - **Canonical IRI:** `http://www.w3.org/2006/vcard/ns#`. **Download:** <https://www.w3.org/2006/vcard/ns.ttl>.
 - **Overlap:** `vcard:Individual`, `vcard:Organization` parallel `foaf:`/`org:`/`schema:`.
@@ -1144,7 +1191,7 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   (`https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document`, SPDX
   `W3C-20150513`, re-read on the TR page); earlier notes called it the W3C Document License.
 - **Version:** 2.2, W3C Recommendation 15 February 2018; the ODRL Community Group remains active.
-- **Size:** 91,012 bytes upstream, 91,761 vendored; 160 classes (its actions, operators and left
+- **Size:** 91,012 bytes upstream, 93,735 vendored; 160 classes (its actions, operators and left
   operands are typed `skos:Concept`), 73 properties. ODRL types every property as a
   `skos:Concept` too; akb now reads a term declared both a property and a concept as a property.
 - **Canonical IRI:** `http://www.w3.org/ns/odrl/2/`. **Download:**
@@ -1163,7 +1210,7 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   © 2016 W3C® (MIT, ERCIM, Keio, Beihang). W3C liability, trademark and document use rules
   apply": the W3C Document License (re-read on the TR page), `LicenseRef-W3C-Document-License`.
 - **Version:** modified 2016-08-26; static. **Formats:** Turtle, RDF/XML, JSON-LD.
-- **Size:** 12,246 bytes upstream, 12,951 vendored; 10 classes, 9 properties.
+- **Size:** 12,246 bytes upstream, 16,444 vendored; 10 classes, 9 properties.
 - **Canonical IRI:** `http://www.w3.org/ns/dqv#`. **Download:** <https://www.w3.org/ns/dqv.ttl>.
 - **Overlap:** extends DCAT and PROV; `dqv:QualityPolicy` parallels `dcterms:Policy`.
 - **akb concept types:** Metric → `dqv:Metric`; QualityMeasurement; Dimension; Category.
@@ -1234,8 +1281,9 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   (`SWO_0000001`), so suggestions rely on labels and the curated synonyms, and SWO has had no
   release since 2023.
 - **The curated `schema` built-in** reproduces schema.org labels and definitions; schema.org is
-  licensed CC-BY-SA-3.0, which is not on the allowed list. This predates this change and should be
-  reviewed separately.
+  licensed CC-BY-SA-3.0. Resolved by labelling: the file's header states `CC-BY-SA-3.0`, gives
+  the Schema.org attribution and offers the subset itself under CC-BY-SA-3.0, and the crate, the
+  akb binary and NOTICE list the licence (see [Curated built-ins](#curated-built-ins)).
 
 ## Recommended follow-up: an akb-native `itsm` vocabulary
 
@@ -1401,11 +1449,15 @@ upstream file.
   `builtin/swo.ttl.gz` (the crate's `include` lists `builtin/*.ttl.gz`); with `spdx.ttl` the
   crate packages as 49 files, 2.8 MiB (1.4 MiB compressed), and `cargo publish --workspace
   --dry-run` (CI's `publish-dry-run` job) passes.
-- **Crate licence.** `akb-ontology`'s `license` is `Apache-2.0` (akb's code) `AND` every
-  licence of the vendored files: `CC-BY-4.0 AND CC-BY-1.0 AND MIT AND PDDL-1.0 AND W3C-20150513
-  AND OGC-1.0 AND Community-Spec-1.0` and the five `LicenseRef`s
-  ([SPDX licence identifiers](#spdx-licence-identifiers)). crates.io validates `license` with the
-  `spdx` crate (0.13.8, `allow_unknown: false`), which rejects identifiers that are not on the SPDX
-  License List but accepts `LicenseRef-<name>`; this expression parses in that mode. A unit test
-  (`crate_license_covers_every_vendored_licence`) checks that it names every vendored licence.
+- **Crate licence.** `akb-ontology`'s `license` is `Apache-2.0` (akb's code) `AND` every SPDX
+  License List identifier of the curated and vendored files: `CC-BY-4.0 AND CC-BY-1.0 AND
+  CC-BY-SA-3.0 AND MIT AND PDDL-1.0 AND W3C-20150513 AND OGC-1.0 AND Community-Spec-1.0`. The
+  akb binary (`bins/akb`), which embeds the files, declares the same expression. The Cargo
+  manual asks for identifiers from the SPDX License List, so the five `LicenseRef`s
+  ([SPDX licence identifiers](#spdx-licence-identifiers)) stay in the file headers, the crate
+  README and NOTICE, not in `license`. A unit test (`crate_license_covers_every_builtin_licence`)
+  checks that the expression names every listed licence of the built-ins and nothing else, and
+  that every `LicenseRef` is defined in the crate README and NOTICE. `akb-server` links
+  `akb-ontology` but its release binary contains none of the ontology text (`strings` finds no
+  `Vendored for akb-ontology`), so it stays `Apache-2.0`.
   The repository has no licence checker (no `cargo-deny` configuration) to update.

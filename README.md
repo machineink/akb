@@ -401,5 +401,8 @@ SPDX-License-Identifier: Apache-2.0
 ```
 
 `scripts/spdx-headers.py` adds missing headers and CI checks them with `--check`. Third-party
-material (testdata/, the vendored ontologies in crates/ontology/builtin/) keeps its own licence;
-see [NOTICE](NOTICE).
+material (testdata/, the ontologies in crates/ontology/builtin/, vendored or curated from upstream
+vocabularies) keeps its own licence; see [NOTICE](NOTICE). The akb binary embeds those ontologies,
+so the `akb` and `akb-ontology` crates declare `Apache-2.0 AND CC-BY-4.0 AND CC-BY-1.0 AND
+CC-BY-SA-3.0 AND MIT AND PDDL-1.0 AND W3C-20150513 AND OGC-1.0 AND Community-Spec-1.0`. The akb
+binary also contains material under the terms listed in NOTICE, which have no SPDX identifier.

@@ -8,4 +8,10 @@ The agentic-first command line for [OKF](https://github.com/open-knowledge-forma
 - Agent memory and an MCP server (`akb mcp`)
 - OCI push/pull with sha512 digests, referrers (`akb attach`, `akb discover`) and `akb federation pull`
 
-Part of [akb](https://github.com/machineink/akb), the agentic knowledge base. Licensed under Apache-2.0.
+Part of [akb](https://github.com/machineink/akb), the agentic knowledge base. akb's code is licensed
+under Apache-2.0. The binary embeds the built-in ontologies of
+[akb-ontology](https://crates.io/crates/akb-ontology), which keep their own licences, so the crate's
+`license` is `Apache-2.0 AND CC-BY-4.0 AND CC-BY-1.0 AND CC-BY-SA-3.0 AND MIT AND PDDL-1.0 AND
+W3C-20150513 AND OGC-1.0 AND Community-Spec-1.0`. The akb binary also contains material under the
+terms listed in [NOTICE](https://github.com/machineink/akb/blob/main/NOTICE), which have no SPDX
+identifier.
