@@ -1,6 +1,6 @@
 {
   "name": "@machineink/akb-ontology-viewer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Read-only web viewer for an akb-server registry: federation, bundles, concepts, link graph, ontology and validation reports.",
   "license": "Apache-2.0",

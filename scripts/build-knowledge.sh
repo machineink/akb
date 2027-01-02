@@ -35,7 +35,7 @@ q init "$K" \
   --license Apache-2.0 \
   --dir organizations --dir specs --dir components --dir applications --dir datasets \
   --dir concepts --dir decisions --dir playbooks --dir computations --dir platforms \
-  --log --aixf akb --bundle-version 0.1.0
+  --log --aixf akb --bundle-version 0.2.0
 
 # --- organizations ----------------------------------------------------------
 new organizations/machine-ink.md --type Organization --title "Machine Ink" \

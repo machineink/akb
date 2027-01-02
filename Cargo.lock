@@ -25,7 +25,7 @@ dependencies = [
 
 [[package]]
 name = "akb"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "akb-aixf",
  "akb-linkml",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "akb-aixf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "akb-okf",
  "percent-encoding",
@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "akb-linkml"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "akb-okf",
  "oxjsonld",
@@ -73,7 +73,7 @@ dependencies = [
 
 [[package]]
 name = "akb-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "akb-aixf",
  "akb-linkml",
@@ -91,7 +91,7 @@ dependencies = [
 
 [[package]]
 name = "akb-memory"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "akb-aixf",
  "akb-okf",
@@ -103,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "akb-oci"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "akb-aixf",
  "akb-linkml",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "akb-okf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "percent-encoding",
  "pulldown-cmark",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "akb-ontology"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "akb-linkml",
  "akb-okf",
@@ -158,7 +158,7 @@ dependencies = [
 
 [[package]]
 name = "akb-rdf"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "akb-linkml",
  "akb-okf",
@@ -176,7 +176,7 @@ dependencies = [
 
 [[package]]
 name = "akb-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "akb-aixf",
  "akb-linkml",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "akb-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "akb-aixf",
  "akb-linkml",

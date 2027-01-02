@@ -7,7 +7,7 @@ branding:
 
 inputs:
   version:
-    description: akb version to install (`latest`, `0.1.0` or `v0.1.0`).
+    description: akb version to install (`latest`, `0.2.0` or `v0.2.0`).
     required: false
     default: latest
   args:

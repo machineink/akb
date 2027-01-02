@@ -196,7 +196,7 @@ export async function prime(
   if (r.code !== 0) {
     const why = execFailure(s.bin, r);
     if (/unrecognized subcommand|unexpected argument/.test(why)) {
-      return { error: `akb at \`${s.bin}\` is too old for pi-akb-memory (${why}); upgrade akb to a release after 0.1.0, which has \`akb prime --no-knowledge\`` };
+      return { error: `akb at \`${s.bin}\` is too old for pi-akb-memory (${why}); upgrade akb to 0.2.0 or later, which has \`akb prime --no-knowledge\`` };
     }
     return { error: `akb prime failed: ${why}` };
   }

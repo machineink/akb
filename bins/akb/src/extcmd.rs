@@ -17,6 +17,9 @@ pub fn register_extension_rules() {
     akb_ontology::register_rules();
 }
 
+/// Actor recorded on memory reads that open a store without `--actor` (`akb/<version>`).
+const DEFAULT_ACTOR: &str = concat!("akb/", env!("CARGO_PKG_VERSION"));
+
 fn rdf_err(e: impl std::fmt::Display) -> OkfError {
     OkfError::validation(e.to_string())
 }
@@ -832,7 +835,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
         } => {
             let hits = if let Some(None) = at_scope(&bundle)? {
                 let at = (!applies_to.is_empty()).then_some(applies_to);
-                json!(fed("akb/0.1.0", None)?.recall(
+                json!(fed(DEFAULT_ACTOR, None)?.recall(
                     &query,
                     limit,
                     tag,
@@ -845,7 +848,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             } else if bundle.starts_with('@') {
                 // `@user` etc.: one layer.
                 let s = at_scope(&bundle)?.flatten().map(|s| vec![s]);
-                json!(fed("akb/0.1.0", None)?.recall(
+                json!(fed(DEFAULT_ACTOR, None)?.recall(
                     &query,
                     limit,
                     tag,
@@ -856,7 +859,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                     now
                 )?)
             } else {
-                json!(open(&bundle, "akb/0.1.0")?.recall(&query, limit, tag, all, now)?)
+                json!(open(&bundle, DEFAULT_ACTOR)?.recall(&query, limit, tag, all, now)?)
             };
             let count = hits.as_array().map_or(0, Vec::len);
             out(
@@ -869,9 +872,9 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             archived,
         } => {
             let m = if at_scope(&bundle)?.is_some() {
-                json!(fed("akb/0.1.0", None)?.get_in(&id, archived)?)
+                json!(fed(DEFAULT_ACTOR, None)?.get_in(&id, archived)?)
             } else {
-                json!(open(&bundle, "akb/0.1.0")?.get(&id)?)
+                json!(open(&bundle, DEFAULT_ACTOR)?.get(&id)?)
             };
             out(&json!({"command": "memory get", "bundle": bundle, "memory": m}))
         }
@@ -1028,9 +1031,14 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                         Some(s) => Some(vec![s]),
                         None => parse_scopes(&scopes)?,
                     };
-                    fed("akb/0.1.0", None)?.context(query.as_deref(), budget, s.as_deref(), now)?
+                    fed(DEFAULT_ACTOR, None)?.context(
+                        query.as_deref(),
+                        budget,
+                        s.as_deref(),
+                        now,
+                    )?
                 }
-                None => open(&bundle, "akb/0.1.0")?.context(query.as_deref(), budget, now)?,
+                None => open(&bundle, DEFAULT_ACTOR)?.context(query.as_deref(), budget, now)?,
             };
             if raw {
                 crate::out::text(&md)
@@ -1040,10 +1048,10 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
         }
         MemoryCmd::Stats { bundle } => {
             if at_scope(&bundle)?.is_some() {
-                let f = fed("akb/0.1.0", None)?;
+                let f = fed(DEFAULT_ACTOR, None)?;
                 let mut layers = vec![];
                 for l in f.layers.iter().filter(|l| l.exists()) {
-                    let mut v = MemoryStore::open(&l.path, "akb/0.1.0")?.stats(now)?;
+                    let mut v = MemoryStore::open(&l.path, DEFAULT_ACTOR)?.stats(now)?;
                     v["scope"] = json!(l.scope);
                     layers.push(v);
                 }
@@ -1051,7 +1059,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
                     &json!({"command": "memory stats", "bundle": bundle, "layers": layers}),
                 );
             }
-            let mut v = open(&bundle, "akb/0.1.0")?.stats(now)?;
+            let mut v = open(&bundle, DEFAULT_ACTOR)?.stats(now)?;
             v["command"] = json!("memory stats");
             v["bundle"] = json!(bundle);
             out(&v)
@@ -1080,7 +1088,7 @@ pub fn memory(args: MemoryArgs, now: Instant) -> CmdResult {
             out(&v)
         }
         MemoryCmd::Layers => {
-            let mut v = fed("akb/0.1.0", None)?.describe();
+            let mut v = fed(DEFAULT_ACTOR, None)?.describe();
             v["command"] = json!("memory layers");
             out(&v)
         }

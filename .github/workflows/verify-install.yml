@@ -1,14 +1,14 @@
 name: verify-install
 # Post-release check of the public install channels for a published version:
 # the Homebrew tap (machineink/homebrew-tap) on macOS and Linux, and the GitHub Release archives
-# with SHA256SUMS. Run it by hand after a release: gh workflow run verify-install -f version=0.1.0
+# with SHA256SUMS. Run it by hand after a release: gh workflow run verify-install -f version=0.2.0
 on:
   workflow_dispatch:
     inputs:
       version:
         description: Released version to verify (without the leading v)
         required: true
-        default: "0.1.0"
+        default: "0.2.0"
 
 permissions:
   contents: read
