@@ -431,6 +431,21 @@ npx wrangler deploy --var AKB_REGISTRY_URL:https://akb-registry.<subdomain>.work
 
 Wrangler builds `apps/ontology-viewer/Dockerfile` from the repository root for `linux/amd64` (the wasm stage compiles `crates/wasm`, so the first build takes several minutes), pushes the image and uploads the Worker. For a custom domain, uncomment `routes` in `wrangler.jsonc`. To protect the viewer of a private registry, put [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/) in front of it: anyone who can reach the viewer can read what its token can read.
 
+### Deploy from CI
+
+The `deploy-cloudflare` workflow deploys the viewer after the registry. Its `target` input is `both` (the default), `registry` or `viewer`:
+
+```bash
+gh workflow run deploy-cloudflare -f target=both     # registry, push knowledge/, then the viewer
+gh workflow run deploy-cloudflare -f target=viewer   # only the viewer, against AKB_VIEWER_REGISTRY_URL
+```
+
+The `deploy-viewer` job:
+1. builds `apps/ontology-viewer/Dockerfile`;
+2. pushes `knowledge/` to the registry as `ai-xf://akb:latest` when a push token (`AKB_SMOKE_TOKEN`, or the first of `AKB_SERVER_TOKENS`) is set;
+3. deploys `deploy/cloudflare-viewer` with `AKB_REGISTRY_URL` set to the registry it just deployed (or the `AKB_VIEWER_REGISTRY_URL` variable), uploading the `AKB_VIEWER_REGISTRY_TOKEN` secret as `AKB_REGISTRY_TOKEN` when it is set;
+4. runs `scripts/viewer-smoke.sh` against the deployed URL (the `AKB_VIEWER_PUBLIC_URL` variable, or the `workers.dev` URL Wrangler prints).
+
 ### Smoke check
 
 ```bash
