@@ -1,6 +1,6 @@
 {
   "name": "@machineink/pi-akb-memory",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "akb memory for pi: scoped memory tools over the akb daemon socket or CLI, knowledge-bundle search with automatic discovery, and context injection for each prompt.",
   "license": "Apache-2.0",
   "author": "Machine Ink <hello@machineink.dev>",

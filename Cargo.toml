@@ -27,7 +27,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
@@ -38,14 +38,14 @@ categories = ["command-line-utilities", "parser-implementations", "wasm"]
 
 [workspace.dependencies]
 # internal
-akb-okf = { path = "crates/okf", version = "0.1.0", default-features = false }
-akb-aixf = { path = "crates/aixf", version = "0.1.0", default-features = false }
-akb-linkml = { path = "crates/linkml", version = "0.1.0" }
-akb-rdf = { path = "crates/rdf", version = "0.1.0", default-features = false }
-akb-ontology = { path = "crates/ontology", version = "0.1.0" }
-akb-memory = { path = "crates/memory", version = "0.1.0" }
-akb-mcp = { path = "crates/mcp", version = "0.1.0" }
-akb-oci = { path = "crates/oci", version = "0.1.0" }
+akb-okf = { path = "crates/okf", version = "0.2.0", default-features = false }
+akb-aixf = { path = "crates/aixf", version = "0.2.0", default-features = false }
+akb-linkml = { path = "crates/linkml", version = "0.2.0" }
+akb-rdf = { path = "crates/rdf", version = "0.2.0", default-features = false }
+akb-ontology = { path = "crates/ontology", version = "0.2.0" }
+akb-memory = { path = "crates/memory", version = "0.2.0" }
+akb-mcp = { path = "crates/mcp", version = "0.2.0" }
+akb-oci = { path = "crates/oci", version = "0.2.0" }
 
 # wasm-safe core deps
 serde = { version = "1", features = ["derive"] }

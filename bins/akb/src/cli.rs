@@ -188,7 +188,7 @@ pub enum Command {
         #[arg(long)]
         body: Option<String>,
         /// Actor recorded in generated.by (OKF §7).
-        #[arg(long, env = "AKB_ACTOR", default_value = "akb/0.1.0")]
+        #[arg(long, env = "AKB_ACTOR", default_value = concat!("akb/", env!("CARGO_PKG_VERSION")))]
         by: String,
         /// Replace an existing file.
         #[arg(long)]

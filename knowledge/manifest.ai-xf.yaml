@@ -2,10 +2,10 @@ ai-xf: "0.6"
 name: "akb knowledge base"
 namespace: "akb"
 description: "What akb is and how it is built: the specifications it implements, its crates and applications, test data, terms, design decisions and playbooks. Use it to learn or change akb."
-producer: akb/0.1.0
+producer: akb/0.2.0
 generated: "2026-12-30T00:00:00Z"
 conformance: 3
-x-akb-version: "0.1.0"
+x-akb-version: "0.2.0"
 vocabularies:
   types: vocab/types.json
   rels: vocab/rels.json

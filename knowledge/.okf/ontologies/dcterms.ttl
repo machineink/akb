@@ -1,4 +1,14 @@
-# Curated core of DCMI Metadata Terms (2020-01-20) for akb-ontology.
+# DCMI Metadata Terms: core classes and properties of the /terms/ namespace, curated for akb-ontology
+# Source: https://www.dublincore.org/specifications/dublin-core/dcmi-terms/
+# Version: DCMI Recommendation 2020-01-20 (http://dublincore.org/specifications/dublin-core/dcmi-terms/2020-01-20/)
+# Licence: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/): "Unless indicated otherwise, DCMI documents are licensed under a Creative Commons Attribution 4.0 International License" (the specification page)
+# SPDX-License-Identifier: CC-BY-4.0
+# SPDX-FileCopyrightText: 1995-2026 DCMI
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# Attribution: DCMI Metadata Terms, DCMI Usage Board, Copyright (c) 1995-2026 DCMI (Dublin Core Metadata Initiative), https://www.dublincore.org/specifications/dublin-core/dcmi-terms/, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+# Licence verified: 2027-01-02
+# Curated for akb-ontology (modified): a subset of DCMI Metadata Terms written by akb with the official IRIs, labels and definitions, not a copy of the upstream file.
+
 @prefix dcterms: <http://purl.org/dc/terms/> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
 @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .

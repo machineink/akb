@@ -12,13 +12,17 @@ This repository includes third-party material:
 
 Built-in ontologies in crates/ontology/builtin/ (embedded in the akb binary and copied into a
 bundle's .okf/ontologies/ by `akb ontology import`). Each file starts with a header naming its
-source, version, licence and retrieval date; docs/ontologies/vendor.sh rebuilds them and
-docs/ontologies/ANALYSIS.md explains the selection. Apart from that header, the files are
-unmodified except where stated (RDF/XML converted to Turtle, modules merged into one file, or the
-file stored gzip-compressed as <name>.ttl.gz). The header also states the file's licence as an
-SPDX-License-Identifier (identifiers from the SPDX License List, https://spdx.org/licenses/) and
-each copyright holder the source names as an SPDX-FileCopyrightText. Licences that are not on the
-SPDX License List are written as these LicenseRefs, each defined in the headers that use it:
+source, version, licence and retrieval date; docs/ontologies/vendor.sh rebuilds the vendored ones
+and docs/ontologies/ANALYSIS.md explains the selection. Apart from that header (followed, where a
+licence asks for it, by the licence's full text as comments), the vendored files are unmodified
+except where stated (RDF/XML converted to Turtle, modules merged into one file, or the file stored
+gzip-compressed as <name>.ttl.gz). The five curated files (skos, dcterms, dcat, prov, schema) were
+written for akb but copy official IRIs, labels and definitions from their vocabularies, so they
+are derivatives under the upstream licences, with the same kind of header. The header also states
+the file's licence as an SPDX-License-Identifier (identifiers from the SPDX License List,
+https://spdx.org/licenses/) and each copyright holder as an SPDX-FileCopyrightText. Licences that
+are not on the SPDX License List are written as these LicenseRefs, each defined in the headers
+that use it:
 
 - LicenseRef-D3FEND-Terms-of-Use: the D3FEND Terms of Use, https://d3fend.mitre.org/tou/
 - LicenseRef-MITRE-ATTACK-Terms-of-Use: the MITRE ATT&CK Terms of Use,
@@ -27,13 +31,46 @@ SPDX License List are written as these LicenseRefs, each defined in the headers 
   https://sparta.aerospace.org/terms-of-service
 - LicenseRef-CWE-Terms-of-Use: the CWE Terms of Use, https://cwe.mitre.org/about/termsofuse.html
 - LicenseRef-W3C-Document-License: the W3C Document License,
-  https://www.w3.org/Consortium/Legal/copyright-documents
+  https://www.w3.org/Consortium/Legal/copyright-documents (the headers quote its 2023 version,
+  https://www.w3.org/copyright/document-license-2023/)
 
-The akb-ontology crate, which embeds these files, declares the SPDX expression Apache-2.0 (akb's
-code) AND the licences of the files: CC-BY-4.0, CC-BY-1.0, MIT, PDDL-1.0, W3C-20150513, OGC-1.0,
-Community-Spec-1.0 and the LicenseRefs above.
+The akb-ontology crate, which embeds these files, and the akb binary declare the SPDX expression
+Apache-2.0 (akb's code) AND the SPDX License List licences of the files: CC-BY-4.0, CC-BY-1.0,
+CC-BY-SA-3.0, MIT, PDDL-1.0, W3C-20150513, OGC-1.0 and Community-Spec-1.0. Cargo accepts only
+identifiers from that list, so the terms above, which have no SPDX identifier, are not in that
+expression; the akb binary contains material under them too. akb-server does not contain the
+ontologies.
 
-The files:
+The curated files:
+
+- skos.ttl: core of SKOS, from SKOS Simple Knowledge Organization System Reference,
+  https://www.w3.org/TR/2009/REC-skos-reference-20090818/ (W3C Recommendation 18 August 2009),
+  Copyright (c) 2009 W3C (MIT, ERCIM, Keio), used under the W3C Document License
+  (LicenseRef-W3C-Document-License; its text is in the file). Notice: "Copyright © 2023 W3C®. This
+  software or document includes material copied from or derived from SKOS Simple Knowledge
+  Organization System Reference, https://www.w3.org/TR/2009/REC-skos-reference-20090818/."
+- dcterms.ttl: core of DCMI Metadata Terms (DCMI Recommendation 2020-01-20) by the DCMI Usage
+  Board, Copyright (c) 1995-2026 DCMI (Dublin Core Metadata Initiative),
+  https://www.dublincore.org/specifications/dublin-core/dcmi-terms/, Creative Commons Attribution
+  4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. Modified: a subset.
+- dcat.ttl: core of the Data Catalog Vocabulary (DCAT) - Version 3 (W3C Recommendation 22 August
+  2024) by the W3C Dataset Exchange Working Group, Copyright (c) 2024 World Wide Web Consortium,
+  https://www.w3.org/ns/dcat, CC BY 4.0 (the dcterms:license of the DCAT 3 RDF),
+  https://creativecommons.org/licenses/by/4.0/. Modified: a subset.
+- prov.ttl: core of PROV-O: The PROV Ontology, https://www.w3.org/TR/2013/REC-prov-o-20130430/
+  (W3C Recommendation 30 April 2013), Copyright (c) 2011-2013 W3C (MIT, ERCIM, Keio, Beihang),
+  used under the W3C Document License (LicenseRef-W3C-Document-License; its text is in the file).
+  Notice: "Copyright © 2023 W3C®. This software or document includes material copied from or
+  derived from PROV-O: The PROV Ontology, https://www.w3.org/TR/2013/REC-prov-o-20130430/."
+- schema.ttl: a curated subset of Schema.org. Attribution: Schema.org, https://schema.org/,
+  CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/); the Sponsors' copyrights
+  (Google, Inc., Yahoo, Inc., Microsoft Corporation and Yandex) are licensed under it by the
+  Schema.org Terms of Service, https://schema.org/docs/terms.html. As the licence requires, the
+  subset itself is offered under CC BY-SA 3.0. The akb binary embeds it unchanged alongside other
+  works, as part of a collection rather than an adaptation, so the share-alike terms apply to
+  schema.ttl, not to akb's code.
+
+The vendored files:
 
 - cwe.ttl, capec.ttl, cve.ttl, cvss.ttl, attack.ttl: the SEPSES CWE, CAPEC, CVE, CVSS and ATT&CK
   vocabularies 2.0.0 by the SEPSES project, TU Wien (Andreas Ekelhart, Elmar Kiesling,
@@ -104,7 +141,7 @@ The files:
 - sosa.ttl: Sensor, Observation, Sample, and Actuator (SOSA) Ontology, Copyright 2017 W3C/OGC,
   https://www.w3.org/TR/vocab-ssn/, W3C Software and Document License
   (https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document) and OGC Software
-  License.
+  License 1.0 (the full texts of both are in the file).
 - org.ttl: The Organization Ontology, https://www.w3.org/TR/vocab-org/ (W3C Recommendation
   16 January 2014), Open Data Commons Public Domain Dedication and License (PDDL) 1.0.
 - foaf.ttl: FOAF Vocabulary Specification 0.99, Copyright 2000-2014 Dan Brickley and Libby
@@ -116,8 +153,9 @@ The files:
   Recommendation 15 February 2018), Copyright 2018 W3C (MIT, ERCIM, Keio, Beihang), W3C Software
   and Document License (W3C-20150513),
   https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document (the Recommendation's
-  "permissive document license").
+  "permissive document license"; the full text is in the file).
 - dqv.ttl: Data Quality Vocabulary, https://www.w3.org/TR/vocab-dqv/ (W3C Working Group Note
   15 December 2016), Copyright 2016 W3C (MIT, ERCIM, Keio, Beihang).
   vcard.ttl and dqv.ttl are used under the W3C Document License
-  (LicenseRef-W3C-Document-License), https://www.w3.org/Consortium/Legal/copyright-documents.
+  (LicenseRef-W3C-Document-License), https://www.w3.org/Consortium/Legal/copyright-documents; each
+  file contains its text (2023 version).

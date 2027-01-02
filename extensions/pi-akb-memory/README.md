@@ -47,7 +47,7 @@ write the global layer. Reads (`scopes`) can also name `repo`, the read-only
 
 ## Install
 
-Requires `akb` on `PATH` (or set `bin`), in a release after 0.1.0 (for `akb prime
+Requires `akb` on `PATH` (or set `bin`), in release 0.2.0 or later (for `akb prime
 --no-knowledge`), and Node 22.18 or later (pi runs TypeScript directly).
 
 ```sh

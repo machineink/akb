@@ -431,7 +431,7 @@ pub enum MemoryCmd {
         #[arg(long)]
         shared: bool,
         /// Actor writing the memory.
-        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
+        #[arg(long, env = "AKB_ACTOR", default_value = concat!("akb-memory/", env!("CARGO_PKG_VERSION")))]
         actor: String,
     },
     /// Ranked recall of current memories.
@@ -488,7 +488,7 @@ pub enum MemoryCmd {
         #[arg(long = "tag")]
         tags: Vec<String>,
         /// Actor.
-        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
+        #[arg(long, env = "AKB_ACTOR", default_value = concat!("akb-memory/", env!("CARGO_PKG_VERSION")))]
         actor: String,
         /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
         #[arg(long)]
@@ -521,7 +521,7 @@ pub enum MemoryCmd {
         #[arg(long)]
         note: Option<String>,
         /// Actor.
-        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
+        #[arg(long, env = "AKB_ACTOR", default_value = concat!("akb-memory/", env!("CARGO_PKG_VERSION")))]
         actor: String,
         /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
         #[arg(long)]
@@ -539,7 +539,7 @@ pub enum MemoryCmd {
         #[arg(long)]
         note: Option<String>,
         /// Actor.
-        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
+        #[arg(long, env = "AKB_ACTOR", default_value = concat!("akb-memory/", env!("CARGO_PKG_VERSION")))]
         actor: String,
         /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
         #[arg(long)]
@@ -579,7 +579,7 @@ pub enum MemoryCmd {
         #[arg(long)]
         merged: bool,
         /// Actor.
-        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
+        #[arg(long, env = "AKB_ACTOR", default_value = concat!("akb-memory/", env!("CARGO_PKG_VERSION")))]
         actor: String,
         /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
         #[arg(long)]
@@ -620,7 +620,7 @@ pub enum MemoryCmd {
         #[arg(long)]
         reason: Option<String>,
         /// Actor.
-        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
+        #[arg(long, env = "AKB_ACTOR", default_value = concat!("akb-memory/", env!("CARGO_PKG_VERSION")))]
         actor: String,
         /// Fail with a conflict (exit 5) unless the memory's etag still equals this.
         #[arg(long)]
@@ -678,7 +678,7 @@ pub enum SessionCmd {
     /// Archive the session layer (moved, never deleted) and list promotion candidates.
     End {
         /// Actor.
-        #[arg(long, env = "AKB_ACTOR", default_value = "akb-memory/0.1.0")]
+        #[arg(long, env = "AKB_ACTOR", default_value = concat!("akb-memory/", env!("CARGO_PKG_VERSION")))]
         actor: String,
     },
 }
@@ -707,7 +707,7 @@ pub struct McpArgs {
     #[arg(long)]
     pub read_only: bool,
     /// Actor recorded by memory writes.
-    #[arg(long, env = "AKB_ACTOR", default_value = "akb-mcp/0.1.0")]
+    #[arg(long, env = "AKB_ACTOR", default_value = concat!("akb-mcp/", env!("CARGO_PKG_VERSION")))]
     pub actor: String,
     /// Let tool calls record `human:` actors (verifications, resolutions). Off by default so an
     /// agent cannot mark its own work human-reviewed.

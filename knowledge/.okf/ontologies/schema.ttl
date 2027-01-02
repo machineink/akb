@@ -1,4 +1,13 @@
-# A curated subset of Schema.org core types and properties for akb-ontology.
+# Schema.org: a curated subset of core types and properties for akb-ontology
+# Source: https://schema.org/
+# Licence: CC-BY-SA-3.0 (https://creativecommons.org/licenses/by-sa/3.0/): "The Sponsors' copyrights in the schema are licensed to website publishers and other third parties under the Creative Commons Attribution-ShareAlike License (version 3.0)" (Schema.org Terms of Service, https://schema.org/docs/terms.html)
+# SPDX-License-Identifier: CC-BY-SA-3.0
+# SPDX-FileCopyrightText: Google, Inc., Yahoo, Inc., Microsoft Corporation and Yandex (the Schema.org sponsors)
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# Attribution: Schema.org, https://schema.org/, CC BY-SA 3.0
+# Licence verified: 2027-01-02
+# Curated for akb-ontology (modified): a subset of Schema.org written by akb with the official IRIs, labels and definitions, not a copy of the upstream file. As CC BY-SA 3.0 requires, this subset is itself offered under CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). The akb binary embeds it unchanged next to other works, as part of a collection rather than an adaptation, so the share-alike terms apply to this file, not to the rest of akb.
+
 # Schema.org publishes types as rdfs:Class and properties as rdf:Property.
 @prefix schema: <https://schema.org/> .
 @prefix dcterms: <http://purl.org/dc/terms/> .

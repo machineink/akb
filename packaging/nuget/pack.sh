@@ -41,9 +41,13 @@ TOOL_TFM=net10.0
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/akb-nuget.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
-docs() { # docs <dir> <readme>: package README, LICENSE and NOTICE at the package root
+# docs <dir> <readme>: package README, NOTICE and LICENSE at the package root. LICENSE is the
+# nuspecs' licence file (<license type="file">): akb's LICENSE followed by NOTICE, which lists the
+# licences of the ontologies the akb binary embeds.
+docs() {
   cp "$2" "$1/README.md"
-  cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$1/"
+  cp "$ROOT/NOTICE" "$1/"
+  { cat "$ROOT/LICENSE"; printf '\n'; cat "$ROOT/NOTICE"; } >"$1/LICENSE"
 }
 
 pack() { # pack <nuspec> <stage-dir> [extra NuspecProperties]

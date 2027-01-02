@@ -14,9 +14,9 @@ HTML doctype when the file has one:
     SPDX-License-Identifier: Apache-2.0
 
 Third-party material keeps its own licence and is skipped: testdata/, the generated knowledge/
-bundle, the vendored ontologies in crates/ontology/builtin/ (their headers name their licences;
-see NOTICE), lock files and build output. A file that already has an SPDX-License-Identifier in
-its first lines is left as it is.
+bundle, the curated and vendored ontologies in crates/ontology/builtin/ (their headers name their
+licences; see NOTICE), lock files and build output. A file that already has an
+SPDX-License-Identifier in its first lines is left as it is.
 """
 import subprocess
 import sys

@@ -15,7 +15,9 @@
 #
 # Every header carries an SPDX-License-Identifier (identifiers from the SPDX License List; a
 # licence without one is a LicenseRef-<name> that the header defines) and an
-# SPDX-FileCopyrightText line for each copyright holder the source states.
+# SPDX-FileCopyrightText line for each copyright holder the source states. Where a licence asks for
+# its full text on every copy (MIT, the W3C licences, OGC-1.0, the D3FEND and related terms), the
+# text follows the header as comments.
 #
 # Usage: docs/ontologies/vendor.sh [output dir]   (needs bash 4, curl, rapper and gzip)
 # RETRIEVED=<yyyy-mm-dd> overrides the retrieval date written into the headers.
@@ -35,8 +37,52 @@ declare -A LICENSE_REF=(
     [LicenseRef-MITRE-ATTACK-Terms-of-Use]="the MITRE ATT&CK Terms of Use, https://attack.mitre.org/resources/legal-and-branding/terms-of-use/ (quoted below)"
     [LicenseRef-Aerospace-SPARTA-Terms-of-Service]="the Aerospace SPARTA Terms of Service, https://sparta.aerospace.org/terms-of-service (quoted below)"
     [LicenseRef-CWE-Terms-of-Use]="the CWE Terms of Use, https://cwe.mitre.org/about/termsofuse.html (quoted below)"
-    [LicenseRef-W3C-Document-License]="the W3C Document License, https://www.w3.org/Consortium/Legal/copyright-documents (the 'document use rules' of the W3C Note)"
+    [LicenseRef-W3C-Document-License]="the W3C Document License, https://www.w3.org/Consortium/Legal/copyright-documents (the 'document use rules' of the W3C Note; now the 2023 version, https://www.w3.org/copyright/document-license-2023/, quoted below)"
 )
+
+# Full licence texts come from the SPDX License List data, pinned to its v3.29.0 commit.
+SPDX_TEXT=https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text
+
+# The W3C Document License has no SPDX identifier and no plain-text form. The vCard and DQV Notes
+# link to https://www.w3.org/Consortium/Legal/copyright-documents, which redirects to the current
+# version, https://www.w3.org/copyright/document-license-2023/; its text is quoted verbatim below
+# (one paragraph or list item per line), from the status line to the end of the disclaimers.
+W3C_DOCUMENT_LICENSE=https://www.w3.org/copyright/document-license-2023/
+w3c_document_license() {
+    cat <<'EOF'
+Status: This document is in effect since 1 January 2023.
+
+Public documents on the W3C site are provided by the copyright holders under the following license.
+
+License
+
+By using and/or copying this document, or the W3C document from which this statement is linked, you (the licensee) agree that you have read, understood, and will comply with the following terms and conditions:
+
+Permission to copy, and distribute the contents of this document, or the W3C document from which this statement is linked, in any medium for any purpose and without fee or royalty is hereby granted, provided that you include the following on ALL copies of the document, or portions thereof, that you use:
+
+- A link or URL to the original W3C document.
+- The pre-existing copyright notice of the original author, or if it doesn't exist, a notice (hypertext is preferred, but a textual representation is permitted) of the form: "Copyright © [$date-of-document] World Wide Web Consortium. https://www.w3.org/copyright/document-license-2023/"
+- If it exists, the STATUS of the W3C document.
+
+When space permits, inclusion of the full text of this NOTICE should be provided. We request that authorship attribution be provided in any software, documents, or other items or products that you create pursuant to the implementation of the contents of this document, or any portion thereof.
+
+No right to create modifications or derivatives of W3C documents is granted pursuant to this license, except as follows: To facilitate implementation of the technical specifications set forth in this document, anyone may prepare and distribute derivative works and portions of this document in software, in supporting materials accompanying software, and in documentation of software, PROVIDED that all such works include the notice below. HOWEVER, the publication of derivative works of this document for use as a technical specification is expressly prohibited.
+
+In addition, "Code Components" —Web IDL in sections clearly marked as Web IDL; and W3C-defined markup (HTML, CSS, etc.) and computer programming language code clearly marked as code examples— are licensed under the W3C Software License.
+
+The notice is:
+
+"Copyright © 2023 W3C®. This software or document includes material copied from or derived from [title and URI of the W3C document]."
+
+Disclaimers
+
+THIS DOCUMENT IS PROVIDED "AS IS," AND COPYRIGHT HOLDERS MAKE NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, OR TITLE; THAT THE CONTENTS OF THE DOCUMENT ARE SUITABLE FOR ANY PURPOSE; NOR THAT THE IMPLEMENTATION OF SUCH CONTENTS WILL NOT INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS.
+
+COPYRIGHT HOLDERS WILL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL OR CONSEQUENTIAL DAMAGES ARISING OUT OF ANY USE OF THE DOCUMENT OR THE PERFORMANCE OR IMPLEMENTATION OF THE CONTENTS THEREOF.
+
+The name and trademarks of copyright holders may NOT be used in advertising or publicity pertaining to this document or its contents without specific, written prior permission. Title to copyright in this document will at all times remain with copyright holders.
+EOF
+}
 
 # header <title> <version> <licence> <attribution> <processing> <source URL>...
 # The caller sets SPDX_LICENSE (an SPDX licence expression) and, when the source states copyright
@@ -63,22 +109,35 @@ header() {
     echo
 }
 
-# ttl <name> <url> <title> <version> <licence> <attribution> [<licence text URL>]
-# A licence text URL (for licences whose notice must travel with every copy) is
-# copied into the header as comments.
+# ttl <name> <url> <title> <version> <licence> <attribution> [<licence text>...]
+# Each licence text (for licences whose notice must travel with every copy; see licence_text) is
+# copied after the header as comments.
 ttl() {
-    local name=$1 url=$2 notice=${7:-}
+    local name=$1 url=$2 notice
     fetch "$url" "$WORK/$name.src"
     {
         header "$3" "$4" "$5" "$6" "this header (line endings normalised to LF)" "$url"
-        if [ -n "$notice" ]; then
-            echo "# Licence text ($notice):"
-            fetch "$notice" "$WORK/$name.notice"
-            tr -d '\r' <"$WORK/$name.notice" | sed -e 's/^/# /' -e 's/[ \t]*$//'
+        for notice in "${@:7}"; do
+            licence_text "$notice"
             echo
-        fi
+        done
         tr -d '\r' <"$WORK/$name.src"
     } >"$OUT/$name.ttl"
+}
+
+# licence_text <URL | W3C-Document-License>: the full text of a licence as Turtle comments, after a
+# line naming its source: fetched from the URL, or the W3C Document License quoted above.
+licence_text() {
+    case $1 in
+    W3C-Document-License)
+        echo "# Licence text (the W3C Document License, 2023 version, $W3C_DOCUMENT_LICENSE, quoted verbatim):"
+        w3c_document_license | sed -e 's/^/# /' -e 's/[ \t]*$//'
+        ;;
+    *)
+        echo "# Licence text ($1):"
+        comment_text "$1"
+        ;;
+    esac
 }
 
 # rdfxml <name> <url> <title> <version> <licence> <attribution>
@@ -320,11 +379,11 @@ compress swo
 
 # SPDX 3.0.1 (OWL and SHACL in one file). Community-Spec-1.0 §1.2 requires attribution to the
 # Working Group with the material's name, version number and source; the header gives them and
-# quotes §1 (the copyright licence) from the SPDX licence list, pinned to its v3.29.0 commit. akb
+# quotes §1 (the copyright licence) from the SPDX licence list ($SPDX_TEXT). akb
 # uses the file under §1 only and does not opt into the §2 patent terms, so the licence text is
 # not added to the repository root (Community-Spec-1.0 §2.1.3).
 SPDX_MODEL=https://spdx.org/rdf/3.0.1/spdx-model.ttl
-COMMUNITY_SPEC=https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/Community-Spec-1.0.txt
+COMMUNITY_SPEC=$SPDX_TEXT/Community-Spec-1.0.txt
 fetch "$SPDX_MODEL" "$WORK/spdx.src"
 fetch "$COMMUNITY_SPEC" "$WORK/community-spec.txt"
 {
@@ -343,7 +402,9 @@ fetch "$COMMUNITY_SPEC" "$WORK/community-spec.txt"
     tr -d '\r' <"$WORK/spdx.src"
 } >"$OUT/spdx.ttl"
 
-# Cross-cutting W3C vocabularies.
+# Cross-cutting W3C vocabularies. W3C-20150513 and OGC-1.0 require their full text ("the full text
+# of this NOTICE") on every copy, and the W3C Document License asks for it "when space permits", so
+# each of these headers is followed by the texts of its licences.
 W3CDOC="W3C Document License (https://www.w3.org/Consortium/Legal/copyright-documents)"
 SPDX_LICENSE=CC-BY-4.0 SPDX_COPYRIGHT="2006-2026 W3C, OGC" \
     ttl time https://raw.githubusercontent.com/w3c/sdw-time/8b5b456f1b8c739418d3e7c8dab5057ae3dc20ae/rdf/time.ttl "Time Ontology in OWL (OWL-Time)" "2026 (versionIRI time#2026, modified 2026-10-06)" "$CCBY4" \
@@ -351,7 +412,8 @@ SPDX_LICENSE=CC-BY-4.0 SPDX_COPYRIGHT="2006-2026 W3C, OGC" \
 SPDX_LICENSE="W3C-20150513 AND OGC-1.0" SPDX_COPYRIGHT="2017 W3C/OGC" \
     ttl sosa https://www.w3.org/ns/sosa/ "Sensor, Observation, Sample, and Actuator (SOSA) Ontology" "W3C Recommendation 2017-10-19 (the file served at the namespace)" \
     "W3C Software and Document License (http://www.w3.org/Consortium/Legal/2015/copyright-software-and-document) and OGC Software License (http://www.opengeospatial.org/ogc/Software)" \
-    "Copyright 2017 W3C/OGC, https://www.w3.org/TR/vocab-ssn/"
+    "Copyright 2017 W3C/OGC, https://www.w3.org/TR/vocab-ssn/" \
+    "$SPDX_TEXT/W3C-20150513.txt" "$SPDX_TEXT/OGC-1.0.txt"
 SPDX_LICENSE=PDDL-1.0 ttl org https://www.w3.org/ns/org.ttl "The Organization Ontology (W3C ORG)" "0.8 (W3C Recommendation 2014-01-16)" \
     "PDDL-1.0 (http://www.opendatacommons.org/licenses/pddl/1.0/); the Recommendation is under the $W3CDOC" \
     "W3C Government Linked Data Working Group, https://www.w3.org/TR/vocab-org/"
@@ -361,11 +423,14 @@ SPDX_LICENSE=CC-BY-1.0 SPDX_COPYRIGHT="2000-2014 Dan Brickley and Libby Miller" 
     "Copyright (c) 2000-2014 Dan Brickley and Libby Miller, http://xmlns.com/foaf/spec/"
 SPDX_LICENSE=LicenseRef-W3C-Document-License SPDX_COPYRIGHT="2014 W3C (MIT, ERCIM, Keio, Beihang)" \
     ttl vcard https://www.w3.org/2006/vcard/ns.ttl "vCard Ontology (W3C)" "Final (W3C Interest Group Note 2014-05-22)" "$W3CDOC" \
-    "Copyright (c) 2014 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/vcard-rdf/"
+    "Copyright (c) 2014 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/vcard-rdf/" \
+    W3C-Document-License
 SPDX_LICENSE=W3C-20150513 SPDX_COPYRIGHT="2018 W3C (MIT, ERCIM, Keio, Beihang)" \
     ttl odrl https://www.w3.org/ns/odrl/2/ODRL22.ttl "ODRL Vocabulary and Expression 2.2" "2.2 (W3C Recommendation 2018-02-15)" \
     "W3C Software and Document License (https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document), the 'permissive document license' of the Recommendation; dct:license https://www.w3.org/Consortium/Legal/2002/ipr-notice-20021231#Copyright/ (the W3C IPR notice) in the file" \
-    "Copyright (c) 2018 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/odrl-vocab/"
+    "Copyright (c) 2018 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/odrl-vocab/" \
+    "$SPDX_TEXT/W3C-20150513.txt"
 SPDX_LICENSE=LicenseRef-W3C-Document-License SPDX_COPYRIGHT="2016 W3C (MIT, ERCIM, Keio, Beihang)" \
     ttl dqv https://www.w3.org/ns/dqv.ttl "Data Quality Vocabulary (DQV)" "W3C Working Group Note 2016-12-15" "$W3CDOC" \
-    "Copyright (c) 2016 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/vocab-dqv/"
+    "Copyright (c) 2016 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/vocab-dqv/" \
+    W3C-Document-License

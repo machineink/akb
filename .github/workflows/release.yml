@@ -328,6 +328,10 @@ jobs:
           owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
           created=$(git log -1 --format=%cI)
           for t in akb akb-server; do
+            # The akb binary embeds the vendored ontologies (NOTICE); akb-server does not.
+            licenses=Apache-2.0
+            if [ "$t" = akb ]; then licenses=$(sed -n 's/^license = "\(.*\)"$/\1/p' bins/akb/Cargo.toml); fi
+            [ -n "$licenses" ] || { echo "::error::no license for $t"; exit 1; }
             tags=(-t "ghcr.io/$owner/$t:$VERSION")
             case "$VERSION" in *-*) ;; *) tags+=(-t "ghcr.io/$owner/$t:latest") ;; esac
             docker buildx build --platform linux/amd64,linux/arm64 --push --target "$t" "${tags[@]}" \
@@ -335,7 +339,7 @@ jobs:
               --label org.opencontainers.image.version="$VERSION" \
               --label org.opencontainers.image.revision="$GITHUB_SHA" \
               --label org.opencontainers.image.created="$created" \
-              --label org.opencontainers.image.licenses=Apache-2.0 \
+              --label org.opencontainers.image.licenses="$licenses" \
               --label org.opencontainers.image.title="$t" \
               -f packaging/docker/Dockerfile ctx
           done

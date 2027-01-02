@@ -1,8 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2027-01-02
 
-- Needs an akb release after 0.1.0: the briefing passes `akb prime --no-knowledge` / `--bundle`,
+- Needs akb 0.2.0 or later: the briefing passes `akb prime --no-knowledge` / `--bundle`,
   so `bundles: []`, `discover: false` and `exclude` apply to it too. Discovered bundles are
   passed with `--bundle-optional`, so one unreadable bundle does not drop the briefing.
 - Security: bundle and memory text is put on one line with `<`/`>` replaced, and the briefing

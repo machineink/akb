@@ -34,7 +34,7 @@ Each release `v<version>` carries:
 | `SHA256SUMS` | `sha256sum` format, every asset above |
 
 ```bash
-v=0.1.0 t=aarch64-apple-darwin
+v=0.2.0 t=aarch64-apple-darwin
 curl -LO https://github.com/machineink/akb/releases/download/v$v/akb-$v-$t.tar.gz
 curl -LO https://github.com/machineink/akb/releases/download/v$v/SHA256SUMS
 sha256sum -c SHA256SUMS --ignore-missing        # macOS: shasum -a 256 -c SHA256SUMS --ignore-missing
@@ -58,12 +58,17 @@ brew install machineink/tap/akb
 The tap is [machineink/homebrew-tap](https://github.com/machineink/homebrew-tap).
 [`homebrew/akb.rb.template`](homebrew/akb.rb.template) is the formula (`on_macos`/`on_linux` ×
 `on_arm`/`on_intel`, pointing at the release archives); its test runs `akb version`, `akb init`
-plus `akb validate` in the test directory, and `akb-server --help`.
+plus `akb validate` in the test directory, and `akb-server --help`. Its `license` is
+`all_of: ["Apache-2.0", "CC-BY-4.0", "CC-BY-1.0", "CC-BY-SA-3.0", "MIT", "PDDL-1.0",
+"W3C-20150513", "OGC-1.0", "Community-Spec-1.0"]`, the akb crate's licence expression: Homebrew
+takes identifiers from the SPDX License List and `all_of` for licences that all apply
+([Licence Guidelines](https://docs.brew.sh/License-Guidelines)); all nine are in Homebrew's SPDX
+data (3.29.0). The terms with no SPDX identifier are in NOTICE, which the archives carry.
 [`homebrew/render.sh`](homebrew/render.sh) fills in the version and SHA-256 sums:
 
 ```bash
-packaging/homebrew/render.sh 0.1.0 SHA256SUMS Formula/akb.rb             # release URLs
-packaging/homebrew/render.sh --url-base file://$PWD/dist 0.1.0 dist akb.rb  # local archives
+packaging/homebrew/render.sh 0.2.0 SHA256SUMS Formula/akb.rb             # release URLs
+packaging/homebrew/render.sh --url-base file://$PWD/dist 0.2.0 dist akb.rb  # local archives
 ```
 
 [`homebrew/TAP_README.md`](homebrew/TAP_README.md) is the tap's README (the release workflow
@@ -97,20 +102,30 @@ The tool carries the native Rust binary; it uses the .NET 10
 .NET 9 and older SDKs do not understand RID-specific tool packages and cannot install the tool;
 use a release archive or Homebrew there.
 
+The three nuspecs declare `<license type="file">LICENSE</license>`, and `pack.sh` writes that
+LICENSE as akb's LICENSE followed by NOTICE (the packages also carry NOTICE and README.md). A
+licence expression is not possible: nuget.org "only accepts license expressions that are approved
+by the Open Source Initiative or the Free Software Foundation"
+([nuspec reference](https://learn.microsoft.com/nuget/reference/nuspec#license)), and the akb
+binary embeds ontologies under CC-BY-1.0, CC-BY-SA-3.0, PDDL-1.0, OGC-1.0 and Community-Spec-1.0
+(neither OSI- nor FSF-approved in the SPDX License List 3.29.0) and under terms with no SPDX
+identifier. `Akb.Native` ships the akb executable too, so it uses the same licence file. NuGet
+accepts a licence file with no extension (as well as `.txt` and `.md`).
+
 [`nuget/pack.sh`](nuget/pack.sh) builds all eight packages from a directory of release archives
 (`dotnet pack` of [`nuget/Pack.csproj`](nuget/Pack.csproj) with the `.nuspec` files there, so it
 needs the .NET 10 SDK, tar and unzip):
 
 ```bash
-packaging/nuget/pack.sh dist 0.1.0 nupkg
-dotnet tool install --tool-path ./tools --add-source ./nupkg akb --version 0.1.0 && ./tools/akb version
+packaging/nuget/pack.sh dist 0.2.0 nupkg
+dotnet tool install --tool-path ./tools --add-source ./nupkg akb --version 0.2.0 && ./tools/akb version
 ```
 
 ### Cargo
 
 ```bash
 cargo install --git https://github.com/machineink/akb akb akb-server
-cargo install --git https://github.com/machineink/akb --tag v0.1.0 akb akb-server   # a release
+cargo install --git https://github.com/machineink/akb --tag v0.2.0 akb akb-server   # a release
 ```
 
 ### WASM (`@machineink/akb-wasm`)
@@ -120,7 +135,7 @@ an ES module web build (`web/`, also `@machineink/akb-wasm/web`), from `wasm-bin
 nodejs` and `--target web`:
 
 ```bash
-npm install https://github.com/machineink/akb/releases/download/v0.1.0/akb-wasm-0.1.0.tgz
+npm install https://github.com/machineink/akb/releases/download/v0.2.0/akb-wasm-0.2.0.tgz
 node -e 'console.log(require("@machineink/akb-wasm").okfVersion())'
 ```
 
@@ -145,8 +160,8 @@ runs its tests against the x86_64 musl release binary. It then packs
 ### Container images (GitHub Packages)
 
 ```bash
-docker run --rm -v "$PWD:/work" ghcr.io/machineink/akb:0.1.0 validate .
-docker run --rm -p 8080:8080 ghcr.io/machineink/akb-server:0.1.0 --memory
+docker run --rm -v "$PWD:/work" ghcr.io/machineink/akb:0.2.0 validate .
+docker run --rm -p 8080:8080 ghcr.io/machineink/akb-server:0.2.0 --memory
 ```
 
 [`docker/Dockerfile`](docker/Dockerfile) packages the static musl release binaries on
@@ -175,9 +190,9 @@ on Linux, macOS and Windows runners, x64 and arm64. With `args`, the action also
 command:
 
 ```yaml
-- uses: machineink/akb@main   # or a release tag v<version>, from the release after 0.1.0
+- uses: machineink/akb@main   # or a release tag v<version>, from 0.2.0 on
   with:
-    version: 0.1.0            # akb release to install, or latest (default)
+    version: 0.2.0            # akb release to install, or latest (default)
     args: validate knowledge --aixf
 - uses: machineink/akb@main
   with:

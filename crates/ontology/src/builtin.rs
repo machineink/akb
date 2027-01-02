@@ -6,17 +6,20 @@
 //!
 //! - curated: `skos`, `dcterms`, `dcat`, `prov` and `schema` are small Turtle
 //!   documents written for akb with the core terms of each vocabulary (official
-//!   IRIs, labels and definitions);
+//!   IRIs, labels and definitions). They derive from the upstream vocabularies, so
+//!   each is under its upstream licence, stated in its header like a vendored one;
 //! - generated: `okf` and `aixf` come from the embedded LinkML schemas at
 //!   runtime, through [`akb_linkml::to_owl_turtle`];
 //! - vendored: every other built-in is a third-party ontology copied
 //!   unmodified (except for a provenance header, and where needed RDF/XML to
 //!   Turtle conversion or a merge of modules into one document) by
 //!   `docs/ontologies/vendor.sh`. Licences and the reasons for the selection
-//!   are in `docs/ontologies/ANALYSIS.md`; attributions in `NOTICE`. Each file's
-//!   header carries an `SPDX-License-Identifier` equal to [`Builtin::license`]. The two
+//!   are in `docs/ontologies/ANALYSIS.md`; attributions in `NOTICE`. The two
 //!   large ones, `d3fend` and `swo`, are embedded gzip-compressed and
 //!   decompressed on use.
+//!
+//! The header of every curated and vendored file carries an `SPDX-License-Identifier`
+//! equal to [`Builtin::license`].
 
 use std::io::Read;
 
@@ -47,8 +50,8 @@ pub struct Builtin {
     pub title: &'static str,
     /// How it is produced.
     pub origin: BuiltinOrigin,
-    /// Licence of a vendored ontology: the SPDX licence expression of its file header
-    /// (`LicenseRef-<name>` for a licence that is not on the SPDX License List).
+    /// Licence of a curated or vendored ontology: the SPDX licence expression of its file
+    /// header (`LicenseRef-<name>` for a licence that is not on the SPDX License List).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub license: Option<&'static str>,
     /// Where the vendored copy, or the specification of a curated subset, comes from.
@@ -59,6 +62,7 @@ const fn curated(
     name: &'static str,
     namespace: &'static str,
     title: &'static str,
+    license: &'static str,
     source: &'static str,
 ) -> Builtin {
     Builtin {
@@ -66,7 +70,7 @@ const fn curated(
         namespace,
         title,
         origin: BuiltinOrigin::Curated,
-        license: None,
+        license: Some(license),
         source,
     }
 }
@@ -98,30 +102,35 @@ pub const BUILTINS: [Builtin; 35] = [
         "skos",
         "http://www.w3.org/2004/02/skos/core#",
         "SKOS Vocabulary (core)",
+        "LicenseRef-W3C-Document-License",
         "https://www.w3.org/TR/skos-reference/",
     ),
     curated(
         "dcterms",
         "http://purl.org/dc/terms/",
         "DCMI Metadata Terms (core)",
+        "CC-BY-4.0",
         "https://www.dublincore.org/specifications/dublin-core/dcmi-terms/",
     ),
     curated(
         "dcat",
         "http://www.w3.org/ns/dcat#",
         "Data Catalog Vocabulary (DCAT) 3 (core)",
+        "CC-BY-4.0",
         "https://www.w3.org/TR/vocab-dcat-3/",
     ),
     curated(
         "prov",
         "http://www.w3.org/ns/prov#",
         "PROV-O (core)",
+        "LicenseRef-W3C-Document-License",
         "https://www.w3.org/TR/prov-o/",
     ),
     curated(
         "schema",
         "https://schema.org/",
         "Schema.org (curated subset)",
+        "CC-BY-SA-3.0",
         "https://schema.org/",
     ),
     Builtin {
@@ -452,7 +461,7 @@ mod tests {
             );
             assert_eq!(
                 b.license.is_some(),
-                b.origin == BuiltinOrigin::Vendored,
+                b.origin != BuiltinOrigin::Generated,
                 "{}",
                 b.name
             );
@@ -482,8 +491,10 @@ mod tests {
                     info.terms.len()
                 );
             }
-            if b.origin == BuiltinOrigin::Vendored {
+            if b.origin != BuiltinOrigin::Generated {
                 assert!(text.starts_with("# "), "{}: provenance header", b.name);
+            }
+            if b.origin == BuiltinOrigin::Vendored {
                 // Larger ontologies are embedded compressed; either way, at most 1 MiB each.
                 let embedded = COMPRESSED
                     .iter()
@@ -514,16 +525,32 @@ mod tests {
         assert!(err.to_string().contains("broken.ttl.gz"), "{err}");
     }
 
-    /// The header (the comment lines before the first blank line) of each vendored file states its
-    /// licence once as `SPDX-License-Identifier`, defines every `LicenseRef-` it uses, and the
-    /// rest of the file states none.
+    /// Identifiers from the SPDX License List that the built-ins use (checked against its v3.29.0
+    /// JSON); every other identifier is a `LicenseRef-`.
+    const SPDX_LISTED: [&str; 9] = [
+        "Apache-2.0",
+        "CC-BY-1.0",
+        "CC-BY-4.0",
+        "CC-BY-SA-3.0",
+        "Community-Spec-1.0",
+        "MIT",
+        "OGC-1.0",
+        "PDDL-1.0",
+        "W3C-20150513",
+    ];
+
+    /// The header (the comment lines before the first blank line) of each curated and vendored
+    /// file states its licence once as `SPDX-License-Identifier`, defines every `LicenseRef-` it
+    /// uses, and the rest of the file states none.
     #[test]
-    fn vendored_headers_carry_their_spdx_license_identifier() {
+    fn builtin_headers_carry_their_spdx_license_identifier() {
+        let mut curated = 0;
         for b in BUILTINS
             .iter()
-            .filter(|b| b.origin == BuiltinOrigin::Vendored)
+            .filter(|b| b.origin != BuiltinOrigin::Generated)
         {
-            let license = b.license.expect("vendored");
+            let license = b.license.expect("curated or vendored");
+            curated += usize::from(b.origin == BuiltinOrigin::Curated);
             let text = builtin_turtle(b.name).expect("read").expect("known");
             let header: Vec<&str> = text.lines().take_while(|l| !l.is_empty()).collect();
             assert!(header.iter().all(|l| l.starts_with('#')), "{}", b.name);
@@ -548,39 +575,79 @@ mod tests {
                     b.name
                 );
             }
-            // Identifiers from the SPDX License List (checked against its v3.29.0 JSON).
-            const LISTED: [&str; 8] = [
-                "Apache-2.0",
-                "CC-BY-1.0",
-                "CC-BY-4.0",
-                "Community-Spec-1.0",
-                "MIT",
-                "OGC-1.0",
-                "PDDL-1.0",
-                "W3C-20150513",
-            ];
             for t in license.split(' ') {
                 assert!(
-                    t == "AND" || t.starts_with("LicenseRef-") || LISTED.contains(&t),
+                    t == "AND" || t.starts_with("LicenseRef-") || SPDX_LISTED.contains(&t),
                     "{}: {t}",
                     b.name
                 );
             }
+            // A curated file derives from its upstream vocabulary and is written by akb.
+            if b.origin == BuiltinOrigin::Curated {
+                assert!(
+                    header.contains(
+                        &"# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors"
+                    ),
+                    "{}",
+                    b.name
+                );
+                assert!(
+                    header
+                        .iter()
+                        .filter(|l| l.starts_with("# SPDX-FileCopyrightText: "))
+                        .count()
+                        >= 2,
+                    "{}: upstream copyright holder",
+                    b.name
+                );
+            }
         }
+        assert_eq!(curated, 5);
     }
 
-    /// The crate's `license` (Cargo.toml) names every licence of the vendored files.
+    /// The crate's `license` (Cargo.toml) is `Apache-2.0` for akb's code `AND` every SPDX License
+    /// List identifier of the curated and vendored files; Cargo accepts only listed identifiers, so
+    /// each `LicenseRef-` is defined in the crate README and, in the repository, in NOTICE instead.
     #[test]
-    fn crate_license_covers_every_vendored_licence() {
+    fn crate_license_covers_every_builtin_licence() {
         let crate_license: Vec<&str> = env!("CARGO_PKG_LICENSE").split(" AND ").collect();
         assert_eq!(crate_license[0], "Apache-2.0", "akb's own code");
-        for b in BUILTINS
+        for id in &crate_license {
+            assert!(
+                SPDX_LISTED.contains(id),
+                "not on the SPDX License List: {id}"
+            );
+        }
+        let readme = include_str!("../README.md");
+        // NOTICE is at the repository root, outside the published crate.
+        let notice =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../NOTICE")).ok();
+        let mut used = Vec::new();
+        for (name, license) in BUILTINS
             .iter()
-            .filter(|b| b.origin == BuiltinOrigin::Vendored)
+            .filter_map(|b| b.license.map(|l| (b.name, l)))
         {
-            for id in b.license.expect("vendored").split(" AND ") {
-                assert!(crate_license.contains(&id), "{}: {id}", b.name);
+            for id in license.split(" AND ") {
+                used.push(id);
+                if id.starts_with("LicenseRef-") {
+                    assert!(
+                        readme.contains(&format!("`{id}`: ")),
+                        "{name}: {id} in README.md"
+                    );
+                    if let Some(notice) = &notice {
+                        assert!(
+                            notice.contains(&format!("- {id}: ")),
+                            "{name}: {id} in NOTICE"
+                        );
+                    }
+                } else {
+                    assert!(crate_license.contains(&id), "{name}: {id}");
+                }
             }
+        }
+        // And names nothing that no built-in uses.
+        for id in &crate_license[1..] {
+            assert!(used.contains(id), "unused: {id}");
         }
     }
 
