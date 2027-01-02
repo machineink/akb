@@ -55,7 +55,11 @@ fn concurrent_writers_lose_nothing() {
         .map(|i| {
             let (root, gate) = (root.clone(), gate.clone());
             std::thread::spawn(move || {
-                let s = MemoryStore::open(&root, format!("writer-{i}/1")).unwrap();
+                // A generous lock wait: this test checks that nothing is lost, not latency, and a
+                // slow CI runner can take more than the default 5 s to drain 96 queued writes.
+                let s = MemoryStore::open(&root, format!("writer-{i}/1"))
+                    .unwrap()
+                    .with_lock_timeout(std::time::Duration::from_secs(120));
                 gate.wait();
                 let mut ids = vec![];
                 for _ in 0..per {
