@@ -259,6 +259,18 @@ curl -H 'Accept: application/ld+json' localhost:5000/akb/v1/concepts/akb/trust-t
 - `scripts/oras-interop.sh` checks push, pull, copy, attach and discover in both directions with `oras`, including referrers-tag mode.
 - Both run in CI.
 
+## Ontology viewer
+
+[`apps/ontology-viewer`](apps/ontology-viewer/README.md) is a read-only web frontend to an akb-server registry: the federation, bundles and their versions, concepts with backlinks and successor chains, the typed link graph, ontology mappings and OWL/SKOS trees, search, and validation reports. A Bun server serves the React app and proxies `/akb/v1` and bundle layers, adding `AKB_REGISTRY_TOKEN` server-side so the token never reaches the browser; akb-wasm computes neighbourhoods and the type hierarchy in the browser.
+
+```bash
+cd apps/ontology-viewer && bun install && bun run wasm
+AKB_REGISTRY_URL=http://localhost:5000 bun run dev   # or: bun run build && bun run start
+bun run e2e                                           # real akb-server + Chromium, every view
+```
+
+It ships as a container image (`apps/ontology-viewer/Dockerfile`) and deploys to Cloudflare next to the registry ([`deploy/cloudflare-viewer`](deploy/cloudflare-viewer/README.md), [docs/DEPLOY-CLOUDFLARE.md](docs/DEPLOY-CLOUDFLARE.md#the-ontology-viewer)); `scripts/viewer-smoke.sh <url>` checks a running one.
+
 ## MCP server
 
 ```bash

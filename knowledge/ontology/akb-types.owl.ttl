@@ -14,7 +14,7 @@ bundle:ontology a owl:Ontology ;
 	rdfs:label "akb knowledge base" .
 bundle:type\/Application a owl:Class ;
 	rdfs:label "Application" ;
-	rdfs:comment "OKF type `Application` (3 concepts)" ;
+	rdfs:comment "OKF type `Application` (4 concepts)" ;
 	rdfs:isDefinedBy bundle:ontology ;
 	rdfs:subClassOf schema:SoftwareApplication .
 bundle:type\/Attested\%20Computation a owl:Class ;

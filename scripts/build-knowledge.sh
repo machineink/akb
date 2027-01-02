@@ -373,6 +373,28 @@ new applications/akb-registry.md --type Application --title "akb registry" \
 Pushes to \`kb/<namespace>\` must declare that namespace in their manifest; \`--require-level\` and
 \`--reject-invalid\` gate pushes on AI-XF conformance and validation; \`--token\` protects writes."
 
+new applications/akb-ontology-viewer.md --type Application --title "akb ontology viewer" \
+  --description "A read-only web frontend to an akb registry: federation, bundles and versions, concepts, the link graph, ontology mappings and class trees, search and validation reports." \
+  --tag ontology --tag wasm --resource "$REPO/tree/main/apps/ontology-viewer" \
+  --link depends-on:akb-registry --link depends-on:akb-wasm --link depends-on:cloudflare-containers \
+  --body "# Pieces
+
+- A Bun server (\`apps/ontology-viewer/src/server.ts\`) serves the React app and proxies the
+  registry read-only: \`/api/*\` to \`/akb/v1/*\` and \`/oci/<repository>/blobs/<digest>\` to
+  \`/v2\`. It follows the registry's Bearer challenge with \`AKB_REGISTRY_TOKEN\`, so the token never
+  reaches the browser, and sends a strict Content-Security-Policy.
+- The registry precomputes what every reader needs: \`/akb/v1/bundles/<namespace>/{graph,ontology,versions}\`,
+  validation reports, and backlinks and successor chains on concepts.
+- akb-wasm computes what depends on the reader's focus: \`Bundle.fromLayer\` reads the bundle
+  layer in the browser, \`neighborhood(id, depth)\` draws the link graph around a concept and
+  \`typeHierarchy()\` lists each type's class.
+
+# Checks and deployment
+
+\`bun run e2e\` drives every view in Chromium against a real akb-server, open and \`--private\`.
+The image is \`apps/ontology-viewer/Dockerfile\`; \`deploy/cloudflare-viewer\` runs it as a
+Cloudflare Container next to the registry, and \`scripts/viewer-smoke.sh\` checks a deployment."
+
 # --- datasets ---------------------------------------------------------------
 new datasets/upstream-reference-bundles.md --type Dataset --title "Upstream OKF reference bundles" \
   --description "The four reference bundles from the OKF project (acme_retail, crypto_bitcoin, ga4, stackoverflow), vendored under testdata/upstream." \

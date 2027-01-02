@@ -11,7 +11,7 @@
       "name": "depends-on",
       "inverse": "depended-on-by",
       "definition": "The source requires the target to function.",
-      "count": 30
+      "count": 33
     },
     {
       "name": "derived-from",
