@@ -29,6 +29,10 @@ A built-in must have:
 2. **A published RDF/OWL/SKOS form that is maintained, or stable and standardised.**
 3. **At most about 1 MB of Turtle.**
 
+Two built-ins are exceptions to rule 3: **MITRE D3FEND** (`d3fend`) and the **Software Ontology**
+(`swo`) are included at the maintainer's direction, above the ~1 MB guideline, and embedded
+gzip-compressed (835,461 and 332,429 bytes in the binary).
+
 Anything else is *importable by URL only* (it fails a rule but is useful and legally usable by the
 person who downloads it) or *rejected* (unclear or incompatible licence, no RDF, off-topic or
 abandoned). Security and IT service management were weighted highest, because they are the
@@ -53,7 +57,9 @@ domains akb users asked for and the ones with the fewest open vocabularies.
   - *Upstream bytes*: `curl -sSfL <url> | wc -c` on 2027-01-02, for every built-in and every
     URL-only candidate. For multi-module ontologies, the sum of the modules.
   - *Vendored bytes*: the size of `crates/ontology/builtin/<name>.ttl`, which adds a provenance
-    header (and, for RDF/XML sources, is the Turtle conversion).
+    header (and, for RDF/XML sources, is the Turtle conversion). For the gzip-compressed
+    `d3fend.ttl.gz` and `swo.ttl.gz` it is the decompressed size, with the compressed size next to
+    it.
   - Sizes of rejected candidates come from the research passes, which used the GitHub git-trees
     API (exact blob bytes, marked **[git]**) or the character count of the fetched file
     (≈ bytes for ASCII, marked **≈**).
@@ -64,16 +70,26 @@ domains akb users asked for and the ones with the fewest open vocabularies.
 - **Vendoring.** [`vendor.sh`](vendor.sh) rebuilds every vendored file from pinned upstream URLs
   (git tags or commit SHAs where the host allows it). Files are unmodified except for a
   provenance header (source, version, licence, attribution, retrieval date), CRLF → LF, RDF/XML →
-  Turtle with `rapper` 2.0.16 (DOAP, FOAF), and the merge of modules into one Turtle document with
-  `rapper` (UCO, CASE, ITSMO). Merges keep module blank nodes apart and were checked to contain
-  exactly the union of the modules' triples (UCO 13,523, CASE 230, ITSMO 753).
+  Turtle with `rapper` 2.0.16 (DOAP, FOAF), RDF/XML → N-Triples with `rapper` (SWO; see below),
+  and the merge of modules into one Turtle document with `rapper` (UCO, CASE, ITSMO). Merges keep
+  module blank nodes apart and were checked to contain exactly the union of the modules' triples
+  (UCO 13,523, CASE 230, ITSMO 753). D3FEND and SWO are written as `<name>.ttl.gz` with
+  `gzip -n -9` (no file name or time stamp), so a rebuild with GNU gzip reproduces them byte for
+  byte; akb decompresses them with `flate2` when they are imported.
+- **Lossless conversion.** `rapper`'s Turtle writer abbreviates `rdf:List`s as `( … )` and
+  silently drops any other triple on a list node. SWO's 23 SWRL rules type their list nodes
+  `swrl:AtomList`, so its Turtle conversion lost 79 of 34,428 triples; SWO is therefore vendored
+  as N-Triples, which is valid Turtle and keeps all 34,428. The two other RDF/XML conversions were
+  checked the same way on 2027-01-02: DOAP keeps all 741 triples (the same non-blank triples and
+  the same 13 blank-node triples up to relabelling), and FOAF keeps all 631 distinct triples (the
+  RDF/XML states 4 of them twice, so `rapper -c` counts 635 there).
 
 ## Ranked summary
 
 Ranked by value to akb users, security and ITSM first. "Size" is the vendored Turtle for
 built-ins and the upstream file for the others.
 
-### Built-in (25)
+### Built-in (27)
 
 | # | Name | Domain | Licence | Size (bytes) | Why |
 |---|---|---|---|---|---|
@@ -82,50 +98,52 @@ built-ins and the upstream file for the others.
 | 3 | `cwe` | Security | CC-BY-4.0 | 21,934 | The only open class for a CWE weakness |
 | 4 | `capec` | Security | CC-BY-4.0 | 18,752 | The only open class for a CAPEC attack pattern |
 | 5 | `attack` | Security | CC-BY-4.0 | 11,101 | ATT&CK schema: Technique, Tactic, Mitigation, AdversaryGroup |
-| 6 | `stix` | Security | MIT | 178,013 | STIX 2.1 SDOs and SCOs: ThreatActor, Malware, Indicator, CourseOfAction |
-| 7 | `itsmo` | ITSM | CC-BY-4.0 | 39,612 | The only open ConfigurationItem and ITService classes |
-| 8 | `oslc_qm` | ITSM | Apache-2.0 | 10,458 | TestCase, TestPlan, TestResult |
-| 9 | `oslc_rm` | ITSM | Apache-2.0 | 8,155 | Requirement, RequirementCollection |
-| 10 | `oslc_config` | ITSM | Apache-2.0 | 11,599 | Baseline, Stream, ChangeSet, Component |
-| 11 | `cvss` | Security | CC-BY-4.0 | 9,740 | CVSS v2/v3 metrics (no v4) |
-| 12 | `uco` | Security | Apache-2.0 | 574,130 | Cyber observables, tools, actions, identities, with SHACL shapes |
-| 13 | `case` | Security | Apache-2.0 | 14,985 | Investigation and investigative actions (uses UCO) |
-| 14 | `oslc` | ITSM | Apache-2.0 | 28,172 | OSLC Core: the namespace the other OSLC vocabularies build on |
-| 15 | `oslc_auto` | ITSM | Apache-2.0 | 13,618 | AutomationPlan, AutomationRequest, AutomationResult (draft) |
-| 16 | `oslc_am` | ITSM | Apache-2.0 | 2,822 | Architecture Resource and LinkType |
-| 17 | `org` | Cross-cutting | PDDL-1.0 | 84,677 | Organization, OrganizationalUnit (team), Membership, Post |
-| 18 | `foaf` | Cross-cutting | CC-BY-1.0 | 23,591 | Person, Organization, Group, Project: referenced by DOAP, ODRL, vCard |
-| 19 | `odrl` | Cross-cutting | W3C | 91,568 | Policy, Permission, Prohibition, Duty |
-| 20 | `time` | Cross-cutting | CC-BY-4.0 | 88,394 | Instant, Interval, Duration |
-| 21 | `sosa` | Cross-cutting | W3C + OGC | 27,877 | Observation, Sensor, Platform (monitoring) |
-| 22 | `dqv` | Cross-cutting | W3C | 12,669 | Metric, Dimension, QualityMeasurement |
-| 23 | `doap` | Packaging | Apache-2.0 | 32,668 | Project, Version (release), Repository |
-| 24 | `vcard` | Cross-cutting | W3C | 32,613 | Individual, Organization, Address (contacts) |
-| 25 | `adms` | Packaging | CC-BY-4.0 | 13,072 | Asset, AssetDistribution, Identifier (DCAT companion) |
+| 6 | `d3fend` | Security | MIT + D3FEND Terms of Use | 3,779,898 (835,461 gzip) | DefensiveTechnique, OffensiveTechnique, DigitalArtifact: the countermeasure knowledge graph. Above the size guideline, at the maintainer's direction |
+| 7 | `stix` | Security | MIT | 178,013 | STIX 2.1 SDOs and SCOs: ThreatActor, Malware, Indicator, CourseOfAction |
+| 8 | `itsmo` | ITSM | CC-BY-4.0 | 39,612 | The only open ConfigurationItem and ITService classes |
+| 9 | `oslc_qm` | ITSM | Apache-2.0 | 10,458 | TestCase, TestPlan, TestResult |
+| 10 | `oslc_rm` | ITSM | Apache-2.0 | 8,155 | Requirement, RequirementCollection |
+| 11 | `oslc_config` | ITSM | Apache-2.0 | 11,599 | Baseline, Stream, ChangeSet, Component |
+| 12 | `cvss` | Security | CC-BY-4.0 | 9,740 | CVSS v2/v3 metrics (no v4) |
+| 13 | `uco` | Security | Apache-2.0 | 574,130 | Cyber observables, tools, actions, identities, with SHACL shapes |
+| 14 | `case` | Security | Apache-2.0 | 14,985 | Investigation and investigative actions (uses UCO) |
+| 15 | `oslc` | ITSM | Apache-2.0 | 28,172 | OSLC Core: the namespace the other OSLC vocabularies build on |
+| 16 | `oslc_auto` | ITSM | Apache-2.0 | 13,618 | AutomationPlan, AutomationRequest, AutomationResult (draft) |
+| 17 | `oslc_am` | ITSM | Apache-2.0 | 2,822 | Architecture Resource and LinkType |
+| 18 | `org` | Cross-cutting | PDDL-1.0 | 84,677 | Organization, OrganizationalUnit (team), Membership, Post |
+| 19 | `foaf` | Cross-cutting | CC-BY-1.0 | 23,591 | Person, Organization, Group, Project: referenced by DOAP, ODRL, vCard |
+| 20 | `odrl` | Cross-cutting | W3C | 91,568 | Policy, Permission, Prohibition, Duty |
+| 21 | `time` | Cross-cutting | CC-BY-4.0 | 88,394 | Instant, Interval, Duration |
+| 22 | `sosa` | Cross-cutting | W3C + OGC | 27,877 | Observation, Sensor, Platform (monitoring) |
+| 23 | `dqv` | Cross-cutting | W3C | 12,669 | Metric, Dimension, QualityMeasurement |
+| 24 | `doap` | Packaging | Apache-2.0 | 32,668 | Project, Version (release), Repository |
+| 25 | `swo` | Packaging | CC-BY-4.0 | 4,265,729 N-Triples (332,429 gzip) | Software and a licence hierarchy with licence clauses. Above the size guideline, at the maintainer's direction |
+| 26 | `vcard` | Cross-cutting | W3C | 32,613 | Individual, Organization, Address (contacts) |
+| 27 | `adms` | Packaging | CC-BY-4.0 | 13,072 | Asset, AssetDistribution, Identifier (DCAT companion) |
 
-Together the vendored files are 1,372,435 bytes; the release `akb` binary grows by 1,406,904
-bytes (see [Verification](#verification-of-the-built-ins)).
+`d3fend` and `swo` are included at the maintainer's direction, above the ~1 MB guideline, and
+embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Turtle
+(1,372,435 for the other 25), embedded as 2,540,325 bytes; the release `akb` binary grows by
+1,186,216 bytes for D3FEND and SWO (see [Verification](#verification-of-the-built-ins)).
 
-### Importable by URL only (16)
+### Importable by URL only (14)
 
 | # | Name | Domain | Licence | Upstream bytes | Why not built-in |
 |---|---|---|---|---|---|
-| 1 | MITRE D3FEND 1.7.0 | Security | MIT + D3FEND Terms of Use | 3,774,399 | Too large; embeds ATT&CK, ATLAS and SPARTA content under their own terms |
-| 2 | SPDX 3.0.1 | Packaging | Community-Spec-1.0 | 182,034 | Licence not on the allowed list. **Strongest packaging candidate if Community-Spec-1.0 is accepted** |
-| 3 | PackageGraph core 0.15.0 | Packaging | CC0-1.0 | 98,608 | One maintainer, project from 2025 |
-| 4 | gist 14.1.0 | Cross-cutting | CC-BY-4.0 | 141,140 | Upper ontology; not needed by default |
-| 5 | SWO | Packaging | CC-BY-4.0 | 3,132,540 | Too large |
-| 6 | SSN (2017) | Cross-cutting | W3C + OGC | 22,714 | SOSA covers the default need |
-| 7 | DCMI Type | Cross-cutting | CC-BY-4.0 | 6,958 | Tiny and optional |
-| 8 | P-Plan 1.3 | Automation | CC-BY-4.0 | 16,658 | Unmaintained since 2014 |
-| 9 | wfdesc | Automation | CC-BY-4.0 | 24,317 | Stale (2016) |
-| 10 | wfprov | Automation | CC-BY-4.0 | 17,561 | Stale (2016) |
-| 11 | Workflow Run terms (wfrun) 0.6.0 | Automation | Apache-2.0 | 9,419 | Niche (container images, parameter connections) |
-| 12 | DevOps Infrastructure core | ITSM | CC-BY-4.0 | 14,876 | Stale (2021) |
-| 13 | SD 1.9.0 | Packaging | CC-BY-2.0 (file) / Apache-2.0 (repo) | 67,311 | Conflicting licence statements |
-| 14 | SPDX 2.3 | Packaging | CC-BY-3.0 (repo) | 144,138 | Superseded by SPDX 3 |
-| 15 | OSLC PLM | ITSM | Apache-2.0 | 17,081 | Working draft |
-| 16 | CWL RDFS | Automation | none in file (repo Apache-2.0) | 15,681 | Invalid Turtle as published |
+| 1 | SPDX 3.0.1 | Packaging | Community-Spec-1.0 | 182,034 | Licence not on the allowed list. **Strongest packaging candidate if Community-Spec-1.0 is accepted** |
+| 2 | PackageGraph core 0.15.0 | Packaging | CC0-1.0 | 98,608 | One maintainer, project from 2025 |
+| 3 | gist 14.1.0 | Cross-cutting | CC-BY-4.0 | 141,140 | Upper ontology; not needed by default |
+| 4 | SSN (2017) | Cross-cutting | W3C + OGC | 22,714 | SOSA covers the default need |
+| 5 | DCMI Type | Cross-cutting | CC-BY-4.0 | 6,958 | Tiny and optional |
+| 6 | P-Plan 1.3 | Automation | CC-BY-4.0 | 16,658 | Unmaintained since 2014 |
+| 7 | wfdesc | Automation | CC-BY-4.0 | 24,317 | Stale (2016) |
+| 8 | wfprov | Automation | CC-BY-4.0 | 17,561 | Stale (2016) |
+| 9 | Workflow Run terms (wfrun) 0.6.0 | Automation | Apache-2.0 | 9,419 | Niche (container images, parameter connections) |
+| 10 | DevOps Infrastructure core | ITSM | CC-BY-4.0 | 14,876 | Stale (2021) |
+| 11 | SD 1.9.0 | Packaging | CC-BY-2.0 (file) / Apache-2.0 (repo) | 67,311 | Conflicting licence statements |
+| 12 | SPDX 2.3 | Packaging | CC-BY-3.0 (repo) | 144,138 | Superseded by SPDX 3 |
+| 13 | OSLC PLM | ITSM | Apache-2.0 | 17,081 | Working draft |
+| 14 | CWL RDFS | Automation | none in file (repo Apache-2.0) | 15,681 | Invalid Turtle as published |
 
 ### Rejected
 
@@ -150,7 +168,7 @@ bytes (see [Verification](#verification-of-the-built-ins)).
 | Git2PROV / GitHub2PROV | Packaging | Converters emitting PROV; no ontology of their own |
 | ProvONE | Automation | Licence unclear for the OWL file |
 | BBO (BPMN-based ontology) | Automation | GPL-3.0; unmaintained since 2019 |
-| EDAM | Automation | CC-BY-SA-4.0 and ≈3.5 MB |
+| EDAM | Automation | CC-BY-SA-4.0 and ≈3.5 MB (SWO includes 25 EDAM classes; see SWO) |
 
 ## Security
 
@@ -164,7 +182,7 @@ bytes (see [Verification](#verification-of-the-built-ins)).
 | UCO | built-in `uco` | Apache-2.0 | 1.5.0 (2026-07-24) | 537,371 (18 modules) / 574,130 | `https://ontology.unifiedcyberontology.org/uco/<module>/` |
 | CASE | built-in `case` | Apache-2.0 | 1.5.0 (2026-07-24) | 14,029 (3 modules) / 14,985 | `https://ontology.caseontology.org/case/investigation/` |
 | STONES (STIX 2.1) | built-in `stix` | MIT | 0.3.1 | 176,203 / 178,013 | `https://cyberterrain.org/ns/stones#` |
-| MITRE D3FEND | URL only | MIT + ToU | 1.7.0 (2026-12-21) | 3,774,399 | `http://d3fend.mitre.org/ontologies/d3fend.owl#` |
+| MITRE D3FEND | built-in `d3fend` | MIT + ToU | 1.7.0 (2026-12-21) | 3,774,399 / 3,779,898 (835,461 gzip) | `http://d3fend.mitre.org/ontologies/d3fend.owl#` |
 | OASIS TAC | rejected | unclear | none (2021) | ≈88 RDF/XML modules | — |
 | IEEE C3O | rejected | unverified | v1.5 (2025) | ≈285.77 KiB (UI) | — |
 | Ebiquity UCO | rejected | none | 2019 | ≈65.7 KB (stix2.ttl) | — |
@@ -340,7 +358,7 @@ bytes (see [Verification](#verification-of-the-built-ins)).
   [downloads page](https://cyberterrain.org/downloads/),
   [tags API](https://api.github.com/repos/Cyber-Terrain-Ontology/stones/tags).
 
-### MITRE D3FEND 1.7.0 (URL only)
+### MITRE D3FEND 1.7.0 (`d3fend`)
 
 - **Domain:** security (defensive techniques, digital artefacts, offensive techniques).
 - **Publisher:** The MITRE Corporation, funded by the NSA Cybersecurity Directorate.
@@ -352,21 +370,47 @@ bytes (see [Verification](#verification-of-the-built-ins)).
 - **Version and maintenance:** `owl:versionInfo "1.7.0"`, `d3f:release-date
   "2026-12-21T00:12:00+00:00"`; last commit 2026-12-22. Very active.
 - **Formats:** Turtle, RDF/XML (`.owl`), JSON-LD.
-- **Size:** 3,774,399 bytes of Turtle; 4,496 classes, 295 properties (akb's count).
+- **Size:** 3,774,399 bytes of Turtle upstream, 3,779,898 vendored, embedded as 835,461 bytes of
+  gzip; 4,496 classes, 295 properties (akb's count), 47,824 triples (the same as `rapper -c` on
+  the download).
 - **Canonical IRI:** `http://d3fend.mitre.org/ontologies/d3fend.owl#`. **Download:**
   <https://d3fend.mitre.org/ontologies/d3fend.ttl>.
+- **Prefix:** akb registers it as `d3fend` (the built-in's name), so classes are written
+  `d3fend:DefensiveTechnique`; D3FEND itself uses `d3f:`, which `akb ontology import <bundle>
+  d3fend --prefix d3f` gives.
+- **Embedded third-party content** (counted in the 1.7.0 file): 1,160 MITRE ATT&CK techniques
+  (`d3f:attack-id "T…"`, with ATT&CK names and definitions), 189 MITRE ATLAS techniques
+  (`AML.T…`), 226 Aerospace SPARTA techniques (ids `DE-`, `EX-`, `EXF-`, `IA-`, `IMP-`, `LM-`,
+  `PER-`, `RD-`, `REC-`), 956 CWE weaknesses (`d3f:CWE-<n>` classes labelled with the CWE names)
+  and 2 CAPEC ids. D3FEND's own Terms of Use list ATT&CK, ATLAS and SPARTA; the CWE content is
+  covered by the CWE Terms of Use.
+- **Notices reproduced:** the vendored header carries, verbatim, the MIT licence text
+  (LICENSE.md at tag 1.7.0), the LICENSE and THIRD-PARTY LICENSES sections of the D3FEND Terms of
+  Use, the ATT&CK Terms of Use licence paragraph with "© 2026 The MITRE Corporation. This work is
+  reproduced and distributed with the permission of The MITRE Corporation.", the SPARTA notice
+  ("©2023 The Aerospace Corporation. This work is reproduced and distributed with the permission
+  of The Aerospace Corporation." and its licence paragraph, quoted from the D3FEND Terms of Use
+  page because sparta.aerospace.org serves an incomplete TLS certificate chain), the CWE Terms of
+  Use licence paragraph with MITRE's copyright designation, and the MITRE ATLAS LICENSE
+  (Apache-2.0, pinned to atlas-data commit `da9ebf9b`; the ATLAS terms link on the D3FEND page,
+  <https://atlas.mitre.org/terms>, returned 404). NOTICE lists them too.
 - **Overlap:** `d3f:Vulnerability`, `d3f:Weakness`, `d3f:OffensiveTechnique` parallel `cve:`,
   `cwe:`, `attack:`.
-- **akb concept types:** Countermeasure → `d3f:DefensiveTechnique`; Tactic →
-  `d3f:DefensiveTactic`/`d3f:OffensiveTactic`; Asset → `d3f:DigitalArtifact`; Weakness,
+- **akb concept types:** Countermeasure → `d3fend:DefensiveTechnique`; Offensive Technique →
+  `d3fend:OffensiveTechnique`; Artifact/Digital Artifact → `d3fend:DigitalArtifact` (these three
+  are curated suggestions); Tactic → `d3fend:DefensiveTactic`/`d3fend:OffensiveTactic`; Weakness,
   Vulnerability.
-- **Verdict: importable by URL only.** Strongest and best-maintained security ontology, but 3.7×
-  the size limit, and its embedded ATT&CK/ATLAS/SPARTA content complicates redistribution.
+- **Verdict: built-in**, included at the maintainer's direction, above the ~1 MB guideline (3.7×)
+  and embedded gzip-compressed. It is the strongest and best-maintained security ontology.
 - **Sources (accessed 2027-01-02):** [ontology resources](https://d3fend.mitre.org/resources/ontology/),
   [d3fend.ttl](https://d3fend.mitre.org/ontologies/d3fend.ttl),
   [LICENSE.md @1.7.0](https://raw.githubusercontent.com/d3fend/d3fend-ontology/1.7.0/LICENSE.md),
   [Terms of Use](https://d3fend.mitre.org/tou/),
-  [commits API](https://api.github.com/repos/d3fend/d3fend-ontology/commits?per_page=1).
+  [commits API](https://api.github.com/repos/d3fend/d3fend-ontology/commits?per_page=1),
+  [ATT&CK Terms of Use](https://attack.mitre.org/resources/legal-and-branding/terms-of-use/),
+  [ATLAS LICENSE](https://raw.githubusercontent.com/mitre-atlas/atlas-data/da9ebf9b66e6902ad97c267e2a20af0bd996a60f/LICENSE),
+  [SPARTA Terms of Service](https://sparta.aerospace.org/terms-of-service),
+  [CWE Terms of Use](https://cwe.mitre.org/about/termsofuse.html).
 
 ### OASIS TAC / STIX-spec OWL (rejected)
 
@@ -645,7 +689,7 @@ bytes (see [Verification](#verification-of-the-built-ins)).
 | ADMS 2.0 | built-in `adms` | CC-BY-4.0 | issued 2023-04-05 | 12,687 / 13,072 | `http://www.w3.org/ns/adms#` |
 | SPDX 3.0.1 | URL only | Community-Spec-1.0 | 3.0.1 (2024) | 182,034 | `https://spdx.org/rdf/3.0.1/terms/` |
 | PackageGraph core | URL only | CC0-1.0 | 0.15.0 (2026-09-02) | 98,608 | `https://purl.org/packagegraph/ontology/core#` |
-| SWO | URL only | CC-BY-4.0 | 2023-03-05 | 3,132,540 RDF/XML | `http://www.ebi.ac.uk/swo/` |
+| SWO | built-in `swo` | CC-BY-4.0 | 2023-03-05 | 3,132,540 RDF/XML / 4,265,729 N-Triples (332,429 gzip) | `http://www.ebi.ac.uk/swo/` |
 | SD 1.9.0 | URL only | CC-BY-2.0 / Apache-2.0 | 1.9.0 | 67,311 | `https://w3id.org/okn/o/sd#` |
 | SPDX 2.3 | URL only | CC-BY-3.0 (repo) | 2.3 (2022) | 144,138 | `http://spdx.org/rdf/terms#` |
 | CycloneDX, purl, CodeMeta, ForgeFed, OpenAPI | rejected | various | — | no OWL | — |
@@ -735,14 +779,34 @@ bytes (see [Verification](#verification-of-the-built-ins)).
 - **Sources (accessed 2027-01-02):** [repository](https://github.com/packagegraph/ontology),
   [core.ttl](https://raw.githubusercontent.com/packagegraph/ontology/main/core/core.ttl).
 
-### SWO: Software Ontology (URL only)
+### SWO: Software Ontology (`swo`)
 
+- **Domain:** software, software versions and licences (mainly bioinformatics software).
+- **Publisher:** Allyson Lister, Andy Brown, Duncan Hull, Helen Parkinson, James Malone, Jon Ison,
+  Nandini Badarinarayan and Robert Stevens (`terms:creator` in the file).
 - **Licence:** `terms:license https://creativecommons.org/licenses/by/4.0/` (re-read);
   `owl:versionInfo 2023-03-05`. Imports BFO, IAO, OBI, EDAM.
-- **Size:** 3,132,540 bytes of RDF/XML; 1,971 classes, 240 properties.
-- **IRI:** `http://www.ebi.ac.uk/swo/`. **Download:** <http://purl.obolibrary.org/obo/swo.owl>.
-- **akb concept types:** Software, SoftwareVersion, License (a rich licence-clause hierarchy).
-- **Verdict: importable by URL only**: 3× the size limit; last release 2023.
+- **Embedded third-party terms:** the file includes terms from OBI, IAO, RO, BFO, UO, GO and
+  NCBITaxon (and a few APOLLO, OMO and PATO terms), and **25 EDAM classes**
+  (`http://edamontology.org/…`), all as published by SWO under CC-BY-4.0. **EDAM itself is
+  licensed CC-BY-SA-4.0** (see [EDAM](#provone-bbo-edam-rejected)); whoever reuses those EDAM
+  classes beyond SWO may be bound by its share-alike terms. The vendored header and NOTICE say so.
+- **Version and maintenance:** last release 2023-03-05; not actively maintained since.
+- **Size:** 3,132,540 bytes of RDF/XML upstream; vendored as 4,265,729 bytes of N-Triples
+  (lossless; `rapper`'s Turtle writer would drop 79 `swrl:AtomList` triples, see
+  [Method](#method)), embedded as 332,429 bytes of gzip; 1,971 classes, 240 properties,
+  34,428 triples. 661 of the classes are deprecated duplicates under
+  `http://www.ebi.ac.uk/efo/swo/`.
+- **Canonical IRI:** `http://www.ebi.ac.uk/swo/` (classes `swo:SWO_0000001`; licences
+  `swo:license/SWO_…`, shown as full IRIs by suggestions because a CURIE local name cannot
+  contain `/`). **Download:** <http://purl.obolibrary.org/obo/swo.owl>.
+- **Overlap:** `swo:SWO_0000001` (software) parallels `doap:Project`, `attack:Software` and
+  `uco:observable/Software`; the licence classes parallel SPDX licences.
+- **akb concept types:** Software → `swo:SWO_0000001` ("software"); License/Licence →
+  `swo:SWO_0000002` ("licence"), with a licence-clause hierarchy (both are curated suggestions);
+  SoftwareVersion.
+- **Verdict: built-in**, included at the maintainer's direction, above the ~1 MB guideline and
+  embedded gzip-compressed.
 - **Sources (accessed 2027-01-02):** [swo.owl](http://purl.obolibrary.org/obo/swo.owl),
   [repository](https://github.com/allysonlister/swo).
 
@@ -860,7 +924,8 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
 - **BBO** (BPMN-based ontology) 1.0.0: GPL-3.0 repository, last push 2019-06-26; 234,086 bytes
   plus a 630,263-byte import. [repository](https://github.com/AminaANNANE/BBO_BPMNbasedOntology).
 - **EDAM** 1.25.20260626T1230Z: CC-BY-SA-4.0, 3,475,749 bytes of RDF/XML.
-  [releases](https://github.com/edamontology/edamontology/releases).
+  [releases](https://github.com/edamontology/edamontology/releases). The built-in `swo` includes
+  25 EDAM classes as published by SWO under CC-BY-4.0 (see [SWO](#swo-software-ontology-swo)).
 - **Verdict: rejected.** Sources accessed 2027-01-02.
 
 ## Cross-cutting vocabularies
@@ -1062,7 +1127,15 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
 - **Packaging/SBOM** depends on a licence decision: SPDX 3.0.1 (Community-Spec-1.0) is URL-only.
 - **ITSMO is a release candidate** and STONES is version 0.x from one author; both may change.
 - **UCO CURIEs:** UCO spans one namespace per module, so its classes are written
-  `uco:<module>/<Class>` or as full IRIs.
+  `uco:<module>/<Class>` or as full IRIs. SWO licence classes likewise are `swo:license/SWO_…`.
+- **D3FEND and SWO exceed the ~1 MB guideline.** They are built-ins at the maintainer's direction
+  and embedded gzip-compressed; importing them writes 3.8 MB and 4.3 MB into the bundle's
+  `.okf/ontologies/`. D3FEND also embeds ATT&CK, ATLAS, SPARTA and CWE content under their own
+  terms (notices in its header and NOTICE).
+- **SWO's EDAM classes:** SWO publishes 25 EDAM classes under CC-BY-4.0, but EDAM is CC-BY-SA-4.0;
+  reusing them beyond SWO may carry share-alike obligations. SWO's class IRIs are opaque
+  (`SWO_0000001`), so suggestions rely on labels and the curated synonyms, and SWO has had no
+  release since 2023.
 - **The curated `schema` built-in** reproduces schema.org labels and definitions; schema.org is
   licensed CC-BY-SA-3.0, which is not on the allowed list. This predates this change and should be
   reviewed separately.
@@ -1085,28 +1158,25 @@ built-ins instead of duplicating them:
 It would be a generated or curated built-in like `okf`/`aixf`, and its classes would be added to
 the suggestion synonyms (Incident, Problem, Postmortem, Runbook, SLO).
 
-Other follow-ups: decide on Community-Spec-1.0 (SPDX 3.0.1); consider a curated "d3fend-core"
-extract under 1 MB with MIT and ToU notices; revisit SOSA 2023 when it becomes a Recommendation.
+Other follow-ups: decide on Community-Spec-1.0 (SPDX 3.0.1); revisit SOSA 2023 when it becomes a
+Recommendation.
 
 ## Importing the URL-only ontologies
 
 `akb ontology import` takes a built-in name or a **file** (Turtle, N-Triples or RDF/XML); it
 does not fetch URLs. Download first, then import the file. Pass `--prefix`, and `--iri` where the
-detected namespace would be a sub-namespace. Each command below was run on 2027-01-02 against a
+detected namespace would be a sub-namespace. D3FEND and SWO, once on this list, are built-ins
+now (`akb ontology import <bundle> d3fend`). Each command below was run on 2027-01-02 against a
 fresh bundle (`akb init <bundle>`):
 
 ```sh
 B=./my-bundle
-curl -sSfLo d3fend.ttl https://d3fend.mitre.org/ontologies/d3fend.ttl
-akb ontology import $B d3fend.ttl --prefix d3f
 curl -sSfLo spdx-model.ttl https://spdx.org/rdf/3.0.1/spdx-model.ttl
 akb ontology import $B spdx-model.ttl --prefix spdx --iri https://spdx.org/rdf/3.0.1/terms/
 curl -sSfLo packagegraph-core.ttl https://raw.githubusercontent.com/packagegraph/ontology/v0.15.0/core/core.ttl
 akb ontology import $B packagegraph-core.ttl --prefix pkg
 curl -sSfLo gistCore.ttl https://raw.githubusercontent.com/semanticarts/gist/v14.1.0/ontologies/gistCore.ttl
 akb ontology import $B gistCore.ttl --prefix gist
-curl -sSfLo swo.owl http://purl.obolibrary.org/obo/swo.owl
-akb ontology import $B swo.owl --prefix swo
 curl -sSfLo ssn.ttl -H 'Accept: text/turtle' https://www.w3.org/ns/ssn/
 akb ontology import $B ssn.ttl --prefix ssn
 curl -sSfLo dcmitype.ttl https://www.dublincore.org/specifications/dublin-core/dcmi-terms/dublin_core_type.ttl
@@ -1137,11 +1207,9 @@ Results (2027-01-02, `target/release/akb`):
 
 | Prefix | Download | Import | Registered namespace | Classes | Properties |
 |---|---|---|---|---|---|
-| d3f | 3,774,399 bytes | ok | `http://d3fend.mitre.org/ontologies/d3fend.owl#` | 4,496 | 295 |
-| spdx | 182,034 | ok | `https://spdx.org/rdf/3.0.1/terms/` | 90 | 159 |
+| spdx | 182,034 bytes | ok | `https://spdx.org/rdf/3.0.1/terms/` | 90 | 159 |
 | pkg | 98,608 | ok | `https://purl.org/packagegraph/ontology/core#` | 41 | 166 |
 | gist | 141,140 | ok | `https://w3id.org/semanticarts/ns/ontology/gist/` | 96 | 127 |
-| swo | 3,132,540 | ok (RDF/XML) | `http://www.ebi.ac.uk/swo/` | 1,971 | 240 |
 | ssn | 22,714 | ok | `http://www.w3.org/ns/ssn/` | 11 | 26 |
 | dcmitype | 6,958 | ok | `http://purl.org/dc/dcmitype/` | 12 | 0 |
 | p-plan | 16,658 | ok (RDF/XML) | `http://purl.org/net/p-plan#` | 11 | 21 |
@@ -1162,10 +1230,12 @@ upstream file.
 - **Parsing.** Every vendored file parses with akb's own parser (`parse_ontology`, used by
   `OntologyManager::import`); no serialisation fix was needed beyond the CRLF normalisation of
   ITSMO's core file. For every file, the triple count in `akb ontology show` equals `rapper -c`.
-- **Offline import.** With the release binary, each of the 25 built-ins was imported into its own
+  For D3FEND (47,824) and SWO (34,428) it also equals `rapper -c` on the upstream download, and a
+  unit test (`compressed_builtins_keep_every_upstream_triple`) checks both counts.
+- **Offline import.** With the release binary, each of the 27 built-ins was imported into its own
   scratch bundle with an unreachable proxy (`https_proxy=http://127.0.0.1:9`, where `curl`
   exits 7), a type was mapped, and `akb ontology check` reported 100% coverage for every one.
-  All 25 were also imported inside a network namespace with no interfaces (`unshare -rn`).
+  All 27 were also imported inside a network namespace with no interfaces (`unshare -rn`).
 
   | Built-in | Classes | Properties | Mapped type → class | Coverage |
   |---|---|---|---|---|
@@ -1176,6 +1246,7 @@ upstream file.
   | attack | 13 | 30 | Technique → `attack:Technique` | 100% |
   | uco | 420 | 757 | Tool → `uco:tool/Tool` | 100% |
   | case | 11 | 10 | Investigation → `case:Investigation` | 100% |
+  | d3fend | 4,496 | 295 | Countermeasure → `d3fend:DefensiveTechnique` | 100% |
   | stix | 96 | 293 | Indicator → `stix:Indicator` | 100% |
   | oslc | 27 | 81 | Discussion → `oslc:Discussion` | 100% |
   | oslc_cm | 9 | 27 | ChangeRequest → `oslc_cm:ChangeRequest` | 100% |
@@ -1187,6 +1258,7 @@ upstream file.
   | itsmo | 105 | 54 | ConfigurationItem → `itsmo:ConfigurationItem` | 100% |
   | doap | 13 | 43 | Project → `doap:Project` | 100% |
   | adms | 4 | 14 | Asset → `adms:Asset` | 100% |
+  | swo | 1,971 | 240 | Software → `swo:SWO_0000001` | 100% |
   | time | 20 | 66 | Interval → `time:Interval` | 100% |
   | sosa | 16 | 37 | Observation → `sosa:Observation` | 100% |
   | org | 9 | 35 | Team → `org:OrganizationalUnit` | 100% |
@@ -1203,9 +1275,25 @@ upstream file.
   `itsmo:ITService`, Organization → `vcard:Organization` (with `foaf:`, `org:`, `prov:` at the
   same score), Person → `foaf:Person`/`prov:Person`, Policy → `dcterms:Policy`/`odrl:Policy`,
   Observation → `sosa:Observation`, Project → `foaf:Project` (then `doap:Project`), Release →
-  `doap:Version`. Incident gets no candidate from the vendored built-ins (with the curated
-  ones registered too, only `schema:Comment` at 0.06).
-- **Binary size.** Release `akb`: 29,283,128 bytes before, 30,690,032 bytes after: **+1,406,904
-  bytes** (+4.8%), about the size of the embedded Turtle. `akb-wasm` does not depend on
+  `doap:Version`, Countermeasure → `d3fend:DefensiveTechnique` (then `stix:CourseOfAction`),
+  Mitigation → `stix:CourseOfAction` (then `attack:Mitigation`), Offensive Technique →
+  `d3fend:OffensiveTechnique`, Artifact and Digital Artifact → `d3fend:DigitalArtifact`,
+  Software → `swo:SWO_0000001`, License → `swo:SWO_0000002`. D3FEND and SWO displace none of the
+  earlier first choices. Incident gets no candidate from the vendored built-ins (with the
+  curated ones registered too, only `schema:Comment` at 0.06).
+- **Speed with D3FEND and SWO** (release binary, 2027-01-02, wall clock): `akb ontology import`
+  of `d3fend` 0.10–0.16 s and of `swo` 0.14–0.17 s (decompression, parsing and writing the
+  3.8 MB and 4.3 MB copies); `akb ontology suggest` for 8 types 0.12–0.14 s with only
+  `d3fend` and `swo` registered and 0.16 s with all 34 built-ins (about 7,800 classes);
+  `akb ontology check` 0.13 s.
+- **Binary size.** Release `akb`: 29,283,128 bytes before the 25 vendored built-ins, 30,690,032
+  bytes after: **+1,406,904 bytes** (+4.8%), about the size of the embedded Turtle. Adding D3FEND
+  and SWO (gzip-compressed) took it from 31,224,120 bytes to 32,410,336: **+1,186,216 bytes**
+  (+3.8%), the 1,167,890 compressed bytes plus `flate2`'s decoder. `akb-wasm` does not depend on
   `akb-ontology` (only its tests use `akb-oci`, which does), so the WebAssembly build is
-  unchanged. `akb-server` also links `akb-ontology` (its size was not measured).
+  unchanged. `akb-server` links `akb-ontology` but never calls `builtin_turtle`, so the embedded
+  ontologies are not linked in: 27,394,632 bytes before D3FEND and SWO, 27,394,696 after (+64).
+- **Packaging.** `cargo package --list -p akb-ontology` includes `builtin/d3fend.ttl.gz` and
+  `builtin/swo.ttl.gz` (the crate's `include` lists `builtin/*.ttl.gz`); the crate packages as
+  48 files, 2.5 MiB (1.3 MiB compressed), and `cargo publish --workspace --dry-run` (CI's
+  `publish-dry-run` job) passes.
