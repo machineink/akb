@@ -28,6 +28,7 @@ akb-oci.workspace = true
 akb-linkml.workspace = true
 akb-rdf.workspace = true
 akb-ontology.workspace = true
+oxrdf.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 percent-encoding.workspace = true

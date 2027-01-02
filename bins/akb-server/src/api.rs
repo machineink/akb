@@ -3,9 +3,13 @@
 //! | Route | |
 //! |---|---|
 //! | `GET /akb/v1/federation` | federation manifest (§9.5), YAML or JSON |
-//! | `GET /akb/v1/bundles`, `/akb/v1/bundles/<namespace>` | held bundles, their referrers and validation report summary (one bundle: JSON-LD when `Accept` prefers it) |
+//! | `GET /akb/v1/bundles`, `/akb/v1/bundles/<namespace>` | held bundles, their referrers and validation report summary (one bundle: also `describe` counts and every concept, or JSON-LD when `Accept` prefers it) |
+//! | `GET /akb/v1/bundles/<namespace>/graph` | the typed link graph: nodes and declared, inverse and body edges |
+//! | `GET /akb/v1/bundles/<namespace>/ontology` | registered ontologies, type→class mappings, coverage, OWL class and SKOS concept trees |
+//! | `GET /akb/v1/bundles/<namespace>/versions` | every tag of the held bundle's repository naming a bundle of the namespace, with its report summary |
+//! | `GET /akb/v1/bundles/<namespace>/reports/<digest>` | the validation report stored as a referrer of that bundle manifest |
 //! | `GET /akb/v1/resolve?from=&ref=[&path=]` | §9.2 resolution over held bundles |
-//! | `GET /akb/v1/concepts/<namespace>/<id>` | one concept with bundle provenance (§9.8), or JSON-LD when `Accept` prefers it |
+//! | `GET /akb/v1/concepts/<namespace>/<id>` | one concept with bundle provenance (§9.8), backlinks and successor chain, or JSON-LD when `Accept` prefers it |
 //! | `GET /akb/v1/search?q=[&namespace=][&limit=]` | BM25 across held bundles (§9.7) |
 //! | `GET /akb/v1/schemas/{okf,aixf}[.jsonld\|.json\|.shacl.ttl]` | LinkML schemas and generated artifacts |
 //! | `GET /akb/v1/token`, `POST /akb/v1/token` | token exchange for registry clients (Docker token flow; OAuth2 form flow) |
@@ -14,13 +18,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use akb_aixf::identity;
+use akb_aixf::links::{EdgeEnd, EdgeOrigin, TypedEdge};
 use akb_okf::{Bundle, Concept, Instant, search};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
-use akb_oci::types::{ARTIFACT_TYPE_VALIDATION_REPORT, annotations as ann};
+use akb_oci::types::{
+    ARTIFACT_TYPE_VALIDATION_REPORT, Descriptor, ImageManifest, annotations as ann,
+};
 use akb_rdf::project::ProjectOptions;
 
 use crate::auth;
@@ -174,6 +181,13 @@ pub async fn bundle(
     v["unmet"] = json!(h.level.unmet);
     v["validation"] = json!(h.report);
     add_referrers(&state, h, &mut v).await?;
+    let d = akb_okf::authoring::describe(&h.bundle.okf);
+    v["describe"] = json!({
+        "by_type": d.types,
+        "by_tag": d.tags,
+        "by_status": d.status,
+        "by_trust": d.trust,
+    });
     v["concepts"] = json!(
         h.bundle
             .okf
@@ -185,40 +199,55 @@ pub async fn bundle(
     Ok(vary_accept(axum::Json(v).into_response()))
 }
 
+/// Every referrer of manifest `digest` in `repo`.
+async fn referrers_of(
+    state: &AppState,
+    repo: &str,
+    digest: &str,
+) -> Result<Vec<Descriptor>, ApiError> {
+    let subject = akb_oci::Digest::parse(digest).map_err(|e| ApiError::internal(e.to_string()))?;
+    crate::registry::referrer_list(state, repo, &subject, None)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))
+}
+
+/// The validation report referrer among `referrers`: this server's own when there are several.
+fn report_referrer(referrers: &[Descriptor]) -> Option<&Descriptor> {
+    let reports: Vec<&Descriptor> = referrers
+        .iter()
+        .filter(|d| d.artifact_type.as_deref() == Some(ARTIFACT_TYPE_VALIDATION_REPORT))
+        .collect();
+    reports
+        .iter()
+        .find(|d| d.annotation(ann::REPORT_PRODUCER) == Some(crate::reports::PRODUCER))
+        .or_else(|| reports.first())
+        .copied()
+}
+
+/// A summary of a validation report referrer, from its annotations.
+fn report_summary(d: &Descriptor) -> Value {
+    let count = |k: &str| d.annotation(k).and_then(|n| n.parse::<u64>().ok());
+    json!({
+        "digest": d.digest,
+        "producer": d.annotation(ann::REPORT_PRODUCER),
+        "created": d.annotation(ann::CREATED),
+        "errors": count(ann::REPORT_ERRORS),
+        "warnings": count(ann::REPORT_WARNINGS),
+        "aixf_level": d.annotation(ann::REPORT_AIXF_LEVEL),
+    })
+}
+
 /// `referrers`: every referrer of the held bundle manifest (`{digest, artifactType,
 /// annotations}`: reports, signatures, SBOMs, …); `report`: a summary of its validation
 /// report referrer (this server's own when there are several), else `null`.
 async fn add_referrers(state: &AppState, h: &Held, v: &mut Value) -> Result<(), ApiError> {
-    let subject = akb_oci::Digest::parse(&h.record.manifest_digest)
-        .map_err(|e| ApiError::internal(e.to_string()))?;
-    let list = crate::registry::referrer_list(state, &h.record.repository, &subject, None)
-        .await
-        .map_err(|e| ApiError::internal(e.to_string()))?;
-    let reports: Vec<&akb_oci::types::Descriptor> = list
-        .iter()
-        .filter(|d| d.artifact_type.as_deref() == Some(ARTIFACT_TYPE_VALIDATION_REPORT))
-        .collect();
-    let report = reports
-        .iter()
-        .find(|d| d.annotation(ann::REPORT_PRODUCER) == Some(crate::reports::PRODUCER))
-        .or_else(|| reports.first())
-        .map(|d| {
-            let count = |k: &str| d.annotation(k).and_then(|n| n.parse::<u64>().ok());
-            json!({
-                "digest": d.digest,
-                "producer": d.annotation(ann::REPORT_PRODUCER),
-                "created": d.annotation(ann::CREATED),
-                "errors": count(ann::REPORT_ERRORS),
-                "warnings": count(ann::REPORT_WARNINGS),
-                "aixf_level": d.annotation(ann::REPORT_AIXF_LEVEL),
-            })
-        });
+    let list = referrers_of(state, &h.record.repository, &h.record.manifest_digest).await?;
     v["referrers"] = json!(
         list.iter()
             .map(|d| json!({"digest": d.digest, "artifactType": d.artifact_type, "annotations": d.annotations}))
             .collect::<Vec<_>>()
     );
-    v["report"] = json!(report);
+    v["report"] = json!(report_referrer(&list).map(report_summary));
     Ok(())
 }
 
@@ -302,7 +331,313 @@ pub async fn concept(
         vec![]
     };
     v["warnings"] = json!(warnings);
+    let me = identity::identity(hit.concept);
+    v["backlinks"] = json!(backlinks(&view, &ns, &me));
+    v["successors"] = json!(successors(h, &me));
     Ok(vary_accept(axum::Json(v).into_response()))
+}
+
+/// Concepts of every held bundle that link to `<ns>/<id>` (declared and body edges, and
+/// `superseded_by` fields): `{from, ref, rel, title}`, sorted by `ref`, then `rel`.
+fn backlinks(view: &crate::federation::FedView, ns: &str, id: &str) -> Vec<Value> {
+    let mut found: std::collections::BTreeSet<(String, String, String)> = Default::default();
+    let Some(target) = view.held.get(ns) else {
+        return vec![];
+    };
+    for (from_ns, h) in &view.held {
+        for e in &h.graph.edges {
+            if e.origin == EdgeOrigin::Inverse {
+                continue;
+            }
+            let hits = match &e.to {
+                EdgeEnd::Local { id: to } => from_ns == ns && to == id,
+                EdgeEnd::Remote { namespace, id: to } => {
+                    namespace == ns
+                        && target
+                            .bundle
+                            .concept_by_ref(to)
+                            .is_some_and(|c| identity::identity(c.concept) == id)
+                }
+                EdgeEnd::Unresolved { .. } => false,
+            };
+            if hits {
+                found.insert((from_ns.clone(), e.from.clone(), e.rel.to_string()));
+            }
+        }
+    }
+    let b = &target.bundle;
+    for c in b
+        .okf
+        .concepts
+        .iter()
+        .filter(|c| c.frontmatter.superseded_by().is_some())
+    {
+        let info = akb_aixf::lifecycle::successor(b, c);
+        if info.field_target.as_ref().and_then(EdgeEnd::local_id) == Some(id) {
+            found.insert((ns.to_string(), info.id, "superseded-by".to_string()));
+        }
+    }
+    found
+        .into_iter()
+        .map(|(from_ns, from, rel)| {
+            let title = view
+                .held
+                .get(&from_ns)
+                .and_then(|h| h.bundle.concept_by_id(&from))
+                .map(Concept::display_title);
+            json!({"from": from, "ref": format!("{from_ns}/{from}"), "rel": rel, "title": title})
+        })
+        .collect()
+}
+
+/// The successor chain of a deprecated concept (§6.6), as refs, without the concept itself;
+/// cut at a cycle, and ending with a qualified successor in another bundle.
+fn successors(h: &Held, id: &str) -> Vec<String> {
+    let ns = &h.record.namespace;
+    let chain = akb_aixf::lifecycle::successor_chain(&h.bundle, id);
+    let mut out: Vec<String> = chain
+        .ids
+        .iter()
+        .skip(1)
+        .map(|i| format!("{ns}/{i}"))
+        .collect();
+    if let Some(EdgeEnd::Remote { namespace, id }) = &chain.exit {
+        out.push(format!("{namespace}/{id}"));
+    }
+    out
+}
+
+/// `GET /akb/v1/bundles/<namespace>/graph`: the typed link graph of a held bundle.
+pub async fn bundle_graph(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(ns): Path<String>,
+) -> ApiResult {
+    guard!(state, headers);
+    let view = state.federation.view();
+    let h = held(&view, &ns)?;
+    let nodes: Vec<Value> = h
+        .bundle
+        .okf
+        .concepts
+        .iter()
+        .map(|c| {
+            let id = identity::identity(c);
+            json!({
+                "id": id,
+                "ref": format!("{ns}/{id}"),
+                "type": c.type_name(),
+                "title": c.display_title(),
+                "status": c.frontmatter.effective_status(),
+                "trust_tier": c.frontmatter.trust_tier(),
+            })
+        })
+        .collect();
+    let edges: Vec<Value> = h.graph.edges.iter().map(edge_json).collect();
+    Ok(axum::Json(json!({"namespace": ns, "nodes": nodes, "edges": edges})).into_response())
+}
+
+/// One typed edge: `to` is `{id}` in the bundle, `{namespace, id}` in another bundle, or
+/// `{id, unresolved: true}` (the value as written) when it resolves nowhere.
+fn edge_json(e: &TypedEdge) -> Value {
+    let to = match &e.to {
+        EdgeEnd::Local { id } => json!({"id": id}),
+        EdgeEnd::Remote { namespace, id } => json!({"namespace": namespace, "id": id}),
+        EdgeEnd::Unresolved { to } => json!({"id": to, "unresolved": true}),
+    };
+    let origin = match e.origin {
+        EdgeOrigin::Declared => "declared",
+        EdgeOrigin::Inverse => "inverse",
+        EdgeOrigin::BodyLink => "body",
+    };
+    let mut v = json!({"from": e.from, "to": to, "rel": e.rel, "origin": origin});
+    if let Some(t) = e.tier {
+        v["tier"] = json!(t);
+    }
+    if let Some(s) = e.state {
+        v["state"] = json!(s);
+    }
+    v
+}
+
+/// `GET /akb/v1/bundles/<namespace>/ontology`: the ontology view computed when the bundle
+/// was loaded (see [`crate::ontology`]).
+pub async fn bundle_ontology(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(ns): Path<String>,
+) -> ApiResult {
+    guard!(state, headers);
+    let view = state.federation.view();
+    let h = held(&view, &ns)?;
+    let mut v = json!({"namespace": ns});
+    if let (Value::Object(out), Value::Object(o)) = (&mut v, h.ontology.as_ref()) {
+        out.extend(o.iter().map(|(k, x)| (k.clone(), x.clone())));
+    }
+    Ok(axum::Json(v).into_response())
+}
+
+/// The AI-XF bundle manifest `digest` in `repo`, when it declares namespace `ns` (or no
+/// namespace annotation).
+async fn bundle_manifest(
+    state: &AppState,
+    repo: &str,
+    ns: &str,
+    digest: &akb_oci::Digest,
+) -> Result<Option<ImageManifest>, ApiError> {
+    let Some((_, bytes)) = state
+        .storage
+        .manifest_get(repo, digest)
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?
+    else {
+        return Ok(None);
+    };
+    Ok(serde_json::from_slice::<ImageManifest>(&bytes)
+        .ok()
+        .filter(|m| {
+            m.is_aixf_bundle()
+                && m.annotation(ann::AIXF_NAMESPACE)
+                    .is_none_or(|declared| declared == ns)
+        }))
+}
+
+/// What `/versions` reports about one bundle manifest.
+struct VersionFacts {
+    /// `org.opencontainers.image.created`.
+    created: Option<String>,
+    /// Summary of its validation report referrer.
+    report: Option<Value>,
+    /// Conformance level: the held bundle's, else its report's.
+    level: Option<u64>,
+}
+
+/// `GET /akb/v1/bundles/<namespace>/versions`: every tag of the held bundle's repository
+/// that names a bundle of the namespace, newest `org.opencontainers.image.created` first.
+pub async fn bundle_versions(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(ns): Path<String>,
+) -> ApiResult {
+    guard!(state, headers);
+    let view = state.federation.view();
+    let h = held(&view, &ns)?;
+    let repo = &h.record.repository;
+    let storage = state.storage.as_ref();
+    let io = |e: std::io::Error| ApiError::internal(e.to_string());
+    let tags = storage.tags(repo).await.map_err(io)?.unwrap_or_default();
+    // Per digest; `None` when it is not a bundle of the namespace.
+    let mut by_digest: HashMap<String, Option<VersionFacts>> = HashMap::new();
+    let mut versions: Vec<(Option<String>, String, Value)> = vec![];
+    for tag in tags {
+        let Some(d) = storage.tag_get(repo, &tag).await.map_err(io)? else {
+            continue;
+        };
+        let digest = d.to_string();
+        if !by_digest.contains_key(&digest) {
+            let facts = match bundle_manifest(&state, repo, &ns, &d).await? {
+                None => None,
+                Some(m) => {
+                    let referrers = referrers_of(&state, repo, &digest).await?;
+                    let report = report_referrer(&referrers);
+                    let level = if digest == h.record.manifest_digest {
+                        h.level.level.map(u64::from)
+                    } else {
+                        report
+                            .and_then(|r| r.annotation(ann::REPORT_AIXF_LEVEL))
+                            .and_then(|l| l.parse().ok())
+                    };
+                    Some(VersionFacts {
+                        created: m.annotation(ann::CREATED).map(str::to_string),
+                        report: report.map(report_summary),
+                        level,
+                    })
+                }
+            };
+            by_digest.insert(digest.clone(), facts);
+        }
+        let Some(Some(VersionFacts {
+            created,
+            report,
+            level,
+        })) = by_digest.get(&digest)
+        else {
+            continue;
+        };
+        let is_held = digest == h.record.manifest_digest;
+        let v = json!({
+            "tag": tag,
+            "digest": digest,
+            "created": created,
+            "pushed_at": is_held.then(|| h.record.pushed_at.clone()),
+            "held": is_held,
+            "level": level,
+            "report": report,
+        });
+        versions.push((created.clone(), tag, v));
+    }
+    versions.sort_by(|(ac, at, _), (bc, bt, _)| bc.cmp(ac).then_with(|| bt.cmp(at)));
+    Ok(axum::Json(json!({
+        "namespace": ns,
+        "repository": repo,
+        "versions": versions.into_iter().map(|(_, _, v)| v).collect::<Vec<_>>(),
+    }))
+    .into_response())
+}
+
+/// `GET /akb/v1/bundles/<namespace>/reports/<digest>`: the validation report stored as a
+/// referrer of bundle manifest `digest` (this server's own when there are several).
+pub async fn bundle_report(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((ns, digest)): Path<(String, String)>,
+) -> ApiResult {
+    guard!(state, headers);
+    let view = state.federation.view();
+    let h = held(&view, &ns)?;
+    let repo = &h.record.repository;
+    let d = akb_oci::Digest::parse(&digest)
+        .map_err(|e| ApiError::bad_request(format!("`{digest}` is not a digest: {e}")))?;
+    if bundle_manifest(&state, repo, &ns, &d).await?.is_none() {
+        return Err(ApiError::not_found(format!(
+            "`{digest}` is not a bundle manifest of `{ns}` in `{repo}`"
+        ))
+        .hint(format!("list them with GET /akb/v1/bundles/{ns}/versions")));
+    }
+    let referrers = referrers_of(&state, repo, &digest).await?;
+    let no_report = || ApiError::not_found(format!("`{ns}@{digest}` has no validation report"));
+    let referrer = report_referrer(&referrers).ok_or_else(no_report)?;
+    let storage = state.storage.as_ref();
+    let io = |e: std::io::Error| ApiError::internal(e.to_string());
+    let (_, bytes) = storage
+        .manifest_get(repo, &referrer.digest)
+        .await
+        .map_err(io)?
+        .ok_or_else(no_report)?;
+    let layer = serde_json::from_slice::<ImageManifest>(&bytes)
+        .ok()
+        .and_then(|m| {
+            m.layers
+                .into_iter()
+                .find(|l| l.media_type == ARTIFACT_TYPE_VALIDATION_REPORT)
+        })
+        .ok_or_else(no_report)?;
+    let report = storage
+        .blob_bytes(&layer.digest)
+        .await
+        .map_err(io)?
+        .ok_or_else(no_report)?;
+    if serde_json::from_slice::<serde::de::IgnoredAny>(&report).is_err() {
+        return Err(ApiError::internal(format!(
+            "the validation report {} of `{ns}@{digest}` is not JSON",
+            referrer.digest
+        )));
+    }
+    Ok((
+        [(header::CONTENT_TYPE, ARTIFACT_TYPE_VALIDATION_REPORT)],
+        report,
+    )
+        .into_response())
 }
 
 /// `GET /akb/v1/resolve?from=<ns>&ref=<reference>[&path=<concept path>]`.

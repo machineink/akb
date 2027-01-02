@@ -9,7 +9,9 @@
 //! - [`federation`]: the index of held bundles and the push policy.
 //! - [`reports`]: `--attach-reports`, validation reports attached to pushed bundles.
 //! - [`accept`]: `Accept` negotiation with `q` values and range specificity.
-//! - [`api`]: `/akb/v1/` federation, bundles, resolve, concepts, search, schemas, token.
+//! - [`api`]: `/akb/v1/` federation, bundles (graph, ontology, versions, reports), resolve,
+//!   concepts, search, schemas, token.
+//! - [`ontology`]: the ontology view of a held bundle, computed when it is loaded.
 //! - [`storage`]: filesystem, S3-compatible (R2) and in-memory backends.
 //! - [`gc`]: garbage collection of unreferenced blobs.
 //! - [`auth`]: tokens with per-repository scopes and the Docker token flow.
@@ -25,6 +27,7 @@ pub mod config;
 pub mod errors;
 pub mod federation;
 pub mod gc;
+pub mod ontology;
 pub mod registry;
 pub mod reports;
 pub mod state;
@@ -131,6 +134,19 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/akb/v1/federation", get(api::federation))
         .route("/akb/v1/bundles", get(api::bundles))
         .route("/akb/v1/bundles/{namespace}", get(api::bundle))
+        .route("/akb/v1/bundles/{namespace}/graph", get(api::bundle_graph))
+        .route(
+            "/akb/v1/bundles/{namespace}/ontology",
+            get(api::bundle_ontology),
+        )
+        .route(
+            "/akb/v1/bundles/{namespace}/versions",
+            get(api::bundle_versions),
+        )
+        .route(
+            "/akb/v1/bundles/{namespace}/reports/{digest}",
+            get(api::bundle_report),
+        )
         .route("/akb/v1/resolve", get(api::resolve))
         .route("/akb/v1/concepts/{namespace}/{*id}", get(api::concept))
         .route("/akb/v1/search", get(api::search_all))
