@@ -2,6 +2,10 @@
 # Source: https://raw.githubusercontent.com/ewilderj/doap/d164b82d38f7636fe78ff1ef025ef7502fb8538e/schema/doap.rdf
 # Version: ewilderj/doap d164b82 (2022-03-13; last schema change 2020-04-03)
 # Licence: Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2004-2016 Edd Dumbill
+# SPDX-FileCopyrightText: 2016-2017 Edd Wilder-James
+# SPDX-FileCopyrightText: 2018- The DOAP Authors
 # Attribution: Copyright (c) 2004-2016 Edd Dumbill (Wilder-James), 2018- The DOAP Authors, https://github.com/ewilderj/doap
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header and format conversion (RDF/XML to Turtle with rapper 2.0.16).

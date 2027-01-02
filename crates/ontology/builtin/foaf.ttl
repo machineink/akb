@@ -2,6 +2,8 @@
 # Source: http://xmlns.com/foaf/spec/index.rdf
 # Version: 0.99 (Namespace Document 2014-01-14, Paddington Edition)
 # Licence: CC-BY-1.0 (http://creativecommons.org/licenses/by/1.0/), stated on http://xmlns.com/foaf/spec/ for the specification and its accompanying documentation in RDF
+# SPDX-License-Identifier: CC-BY-1.0
+# SPDX-FileCopyrightText: 2000-2014 Dan Brickley and Libby Miller
 # Attribution: Copyright (c) 2000-2014 Dan Brickley and Libby Miller, http://xmlns.com/foaf/spec/
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header and format conversion (RDF/XML to Turtle with rapper 2.0.16).

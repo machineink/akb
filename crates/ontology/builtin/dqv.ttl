@@ -2,6 +2,9 @@
 # Source: https://www.w3.org/ns/dqv.ttl
 # Version: W3C Working Group Note 2016-12-15
 # Licence: W3C Document License (https://www.w3.org/Consortium/Legal/copyright-documents)
+# SPDX-License-Identifier: LicenseRef-W3C-Document-License
+# SPDX-FileCopyrightText: 2016 W3C (MIT, ERCIM, Keio, Beihang)
+# LicenseRef-W3C-Document-License: the W3C Document License, https://www.w3.org/Consortium/Legal/copyright-documents (the 'document use rules' of the W3C Note)
 # Attribution: Copyright (c) 2016 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/vocab-dqv/
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header (line endings normalised to LF).

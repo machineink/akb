@@ -13,7 +13,8 @@
 //!   unmodified (except for a provenance header, and where needed RDF/XML to
 //!   Turtle conversion or a merge of modules into one document) by
 //!   `docs/ontologies/vendor.sh`. Licences and the reasons for the selection
-//!   are in `docs/ontologies/ANALYSIS.md`; attributions in `NOTICE`. The two
+//!   are in `docs/ontologies/ANALYSIS.md`; attributions in `NOTICE`. Each file's
+//!   header carries an `SPDX-License-Identifier` equal to [`Builtin::license`]. The two
 //!   large ones, `d3fend` and `swo`, are embedded gzip-compressed and
 //!   decompressed on use.
 
@@ -46,7 +47,8 @@ pub struct Builtin {
     pub title: &'static str,
     /// How it is produced.
     pub origin: BuiltinOrigin,
-    /// Licence of a vendored ontology (SPDX identifier where one exists).
+    /// Licence of a vendored ontology: the SPDX licence expression of its file header
+    /// (`LicenseRef-<name>` for a licence that is not on the SPDX License List).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub license: Option<&'static str>,
     /// Where the vendored copy, or the specification of a curated subset, comes from.
@@ -202,7 +204,7 @@ pub const BUILTINS: [Builtin; 35] = [
         "d3fend",
         "http://d3fend.mitre.org/ontologies/d3fend.owl#",
         "MITRE D3FEND 1.7.0: a knowledge graph of cybersecurity countermeasures",
-        "MIT + D3FEND Terms of Use",
+        "MIT AND LicenseRef-D3FEND-Terms-of-Use AND LicenseRef-MITRE-ATTACK-Terms-of-Use AND Apache-2.0 AND LicenseRef-Aerospace-SPARTA-Terms-of-Service AND LicenseRef-CWE-Terms-of-Use",
         "https://d3fend.mitre.org/ontologies/d3fend.ttl",
     ),
     // IT service management and the software lifecycle (OASIS OSLC).
@@ -306,7 +308,7 @@ pub const BUILTINS: [Builtin; 35] = [
         "sosa",
         "http://www.w3.org/ns/sosa/",
         "Sensor, Observation, Sample, and Actuator (SOSA) Ontology (2017)",
-        "W3C-20150513",
+        "W3C-20150513 AND OGC-1.0",
         "https://www.w3.org/ns/sosa/",
     ),
     vendored(
@@ -327,21 +329,21 @@ pub const BUILTINS: [Builtin; 35] = [
         "vcard",
         "http://www.w3.org/2006/vcard/ns#",
         "vCard Ontology (W3C)",
-        "W3C Document License",
+        "LicenseRef-W3C-Document-License",
         "https://www.w3.org/2006/vcard/ns.ttl",
     ),
     vendored(
         "odrl",
         "http://www.w3.org/ns/odrl/2/",
         "ODRL Vocabulary 2.2",
-        "W3C Document License",
+        "W3C-20150513",
         "https://www.w3.org/ns/odrl/2/ODRL22.ttl",
     ),
     vendored(
         "dqv",
         "http://www.w3.org/ns/dqv#",
         "Data Quality Vocabulary (DQV)",
-        "W3C Document License",
+        "LicenseRef-W3C-Document-License",
         "https://www.w3.org/ns/dqv.ttl",
     ),
 ];
@@ -510,6 +512,61 @@ mod tests {
         }
         let err = gunzip("broken", b"not gzip").expect_err("not gzip");
         assert!(err.to_string().contains("broken.ttl.gz"), "{err}");
+    }
+
+    /// The header (the comment lines before the first blank line) of each vendored file states its
+    /// licence once as `SPDX-License-Identifier`, defines every `LicenseRef-` it uses, and the
+    /// rest of the file states none.
+    #[test]
+    fn vendored_headers_carry_their_spdx_license_identifier() {
+        for b in BUILTINS
+            .iter()
+            .filter(|b| b.origin == BuiltinOrigin::Vendored)
+        {
+            let license = b.license.expect("vendored");
+            let text = builtin_turtle(b.name).expect("read").expect("known");
+            let header: Vec<&str> = text.lines().take_while(|l| !l.is_empty()).collect();
+            assert!(header.iter().all(|l| l.starts_with('#')), "{}", b.name);
+            let tag = format!("# SPDX-License-Identifier: {license}");
+            assert_eq!(
+                header.iter().filter(|l| **l == tag).count(),
+                1,
+                "{}: {tag}",
+                b.name
+            );
+            assert_eq!(
+                text.matches("SPDX-License-Identifier:").count(),
+                1,
+                "{}",
+                b.name
+            );
+            for id in license.split(' ').filter(|t| t.starts_with("LicenseRef-")) {
+                let definition = format!("# {id}: ");
+                assert!(
+                    header.iter().any(|l| l.starts_with(&definition)),
+                    "{}: {id} is not defined",
+                    b.name
+                );
+            }
+            // Identifiers from the SPDX License List (checked against its v3.29.0 JSON).
+            const LISTED: [&str; 8] = [
+                "Apache-2.0",
+                "CC-BY-1.0",
+                "CC-BY-4.0",
+                "Community-Spec-1.0",
+                "MIT",
+                "OGC-1.0",
+                "PDDL-1.0",
+                "W3C-20150513",
+            ];
+            for t in license.split(' ') {
+                assert!(
+                    t == "AND" || t.starts_with("LicenseRef-") || LISTED.contains(&t),
+                    "{}: {t}",
+                    b.name
+                );
+            }
+        }
     }
 
     /// Every upstream triple survives vendoring (`rapper -c` on d3fend.ttl and swo.owl). SWO is

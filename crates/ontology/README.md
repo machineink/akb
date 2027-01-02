@@ -14,45 +14,48 @@ unmodified except for a provenance header (and, where noted, RDF/XML→Turtle or
 conversion or a merge of modules into one file); the two large ones, D3FEND and SWO, are stored
 gzip-compressed (`*.ttl.gz`) and decompressed when imported; [`docs/ontologies/vendor.sh`](../../docs/ontologies/vendor.sh)
 rebuilds them and [`docs/ontologies/ANALYSIS.md`](../../docs/ontologies/ANALYSIS.md) explains the
-selection. Attributions are in the repository's `NOTICE`.
+selection. Attributions are in the repository's `NOTICE`. Each vendored file's header states its
+licence as an `SPDX-License-Identifier`, the same expression as the `license` of
+`akb ontology builtins`; `LicenseRef-*` names a licence that is not on the SPDX License List and
+is defined in the header and in `NOTICE`.
 
-| Name | Ontology | Namespace | Licence | Source |
-|---|---|---|---|---|
-| `skos` | SKOS (core), curated by akb | `http://www.w3.org/2004/02/skos/core#` | — | [W3C SKOS](https://www.w3.org/TR/skos-reference/) |
-| `dcterms` | DCMI Metadata Terms (core), curated by akb | `http://purl.org/dc/terms/` | — | [DCMI](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/) |
-| `dcat` | DCAT 3 (core), curated by akb | `http://www.w3.org/ns/dcat#` | — | [W3C DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) |
-| `prov` | PROV-O (core), curated by akb | `http://www.w3.org/ns/prov#` | — | [W3C PROV-O](https://www.w3.org/TR/prov-o/) |
-| `schema` | Schema.org subset, curated by akb | `https://schema.org/` | — | [schema.org](https://schema.org/) |
-| `okf` | OKF v0.3, generated from LinkML | `https://w3id.org/okf/ns#` | — | embedded LinkML schema |
-| `aixf` | AI-XF v0.6.2, generated from LinkML | `https://w3id.org/ai-xf/ns#` | — | embedded LinkML schema |
-| `cwe` | SEPSES CWE 2.0.0 | `http://w3id.org/sepses/vocab/ref/cwe#` | CC-BY-4.0 | [sepses/vocab](https://github.com/sepses/vocab) |
-| `capec` | SEPSES CAPEC 2.0.0 | `http://w3id.org/sepses/vocab/ref/capec#` | CC-BY-4.0 | [sepses/vocab](https://github.com/sepses/vocab) |
-| `cve` | SEPSES CVE 2.0.0 | `http://w3id.org/sepses/vocab/ref/cve#` | CC-BY-4.0 | [sepses/vocab](https://github.com/sepses/vocab) |
-| `cvss` | SEPSES CVSS 2.0.0 (v2/v3) | `http://w3id.org/sepses/vocab/ref/cvss#` | CC-BY-4.0 | [sepses/vocab](https://github.com/sepses/vocab) |
-| `attack` | SEPSES ATT&CK 2.0.0 | `http://w3id.org/sepses/vocab/ref/attack#` | CC-BY-4.0 | [sepses/vocab](https://github.com/sepses/vocab) |
-| `uco` | Unified Cyber Ontology 1.5.0, modules merged (with SHACL shapes) | `https://ontology.unifiedcyberontology.org/uco/` | Apache-2.0 | [ucoProject/UCO](https://github.com/ucoProject/UCO) |
-| `case` | CASE 1.5.0, modules merged (uses UCO) | `https://ontology.caseontology.org/case/investigation/` | Apache-2.0 | [casework/CASE](https://github.com/casework/CASE) |
-| `stix` | STONES 0.3.1 (STIX 2.1 in OWL) | `https://cyberterrain.org/ns/stones#` | MIT | [Cyber-Terrain-Ontology/stones](https://github.com/Cyber-Terrain-Ontology/stones) |
-| `d3fend` | MITRE D3FEND 1.7.0, gzip-compressed (embeds ATT&CK, ATLAS, SPARTA and CWE content) | `http://d3fend.mitre.org/ontologies/d3fend.owl#` | MIT + D3FEND Terms of Use | [d3fend.mitre.org](https://d3fend.mitre.org/resources/ontology/) |
-| `oslc` | OSLC Core 3.0 | `http://open-services.net/ns/core#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
-| `oslc_cm` | OSLC Change Management 3.0 | `http://open-services.net/ns/cm#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
-| `oslc_qm` | OSLC Quality Management 2.1 | `http://open-services.net/ns/qm#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
-| `oslc_rm` | OSLC Requirements Management 2.1 | `http://open-services.net/ns/rm#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
-| `oslc_config` | OSLC Configuration Management 1.0 | `http://open-services.net/ns/config#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
-| `oslc_am` | OSLC Architecture Management 3.0 | `http://open-services.net/ns/am#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
-| `oslc_auto` | OSLC Automation 2.1 (PSD01 draft) | `http://open-services.net/ns/auto#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
-| `itsmo` | ITSMO v2.0.0-RC.6, core and vocabularies merged | `https://w3id.org/itsmo#` | CC-BY-4.0 | [ITSMO](https://itsmo-efe4e5.gitlab.io/) |
-| `doap` | DOAP, converted from RDF/XML | `http://usefulinc.com/ns/doap#` | Apache-2.0 | [ewilderj/doap](https://github.com/ewilderj/doap) |
-| `adms` | ADMS 2.0 | `http://www.w3.org/ns/adms#` | CC-BY-4.0 | [w3.org/ns/adms](https://www.w3.org/ns/adms.ttl) |
-| `swo` | Software Ontology 2023-03-05, RDF/XML→N-Triples, gzip-compressed (includes 25 EDAM classes; EDAM is CC-BY-SA-4.0) | `http://www.ebi.ac.uk/swo/` | CC-BY-4.0 | [allysonlister/swo](https://github.com/allysonlister/swo) |
-| `spdx` | System Package Data Exchange (SPDX) 3.0.1 model, OWL with SHACL shapes, by the SPDX working group (Linux Foundation) | `https://spdx.org/rdf/3.0.1/terms/` | Community Specification License 1.0 (§1 quoted in the header; §2 patent terms not opted into) | [spdx.org/rdf/3.0.1](https://spdx.org/rdf/3.0.1/spdx-model.ttl) |
-| `time` | OWL-Time (2026) | `http://www.w3.org/2006/time#` | CC-BY-4.0 | [w3c/sdw-time](https://github.com/w3c/sdw-time) |
-| `sosa` | SOSA (2017 Recommendation) | `http://www.w3.org/ns/sosa/` | W3C Software and Document + OGC | [w3.org/ns/sosa](https://www.w3.org/ns/sosa/) |
-| `org` | W3C Organization Ontology | `http://www.w3.org/ns/org#` | PDDL-1.0 | [w3.org/ns/org](https://www.w3.org/ns/org.ttl) |
-| `foaf` | FOAF 0.99, converted from RDF/XML | `http://xmlns.com/foaf/0.1/` | CC-BY-1.0 | [xmlns.com/foaf](http://xmlns.com/foaf/spec/) |
-| `vcard` | W3C vCard Ontology | `http://www.w3.org/2006/vcard/ns#` | W3C Document License | [w3.org/2006/vcard](https://www.w3.org/2006/vcard/ns.ttl) |
-| `odrl` | ODRL 2.2 | `http://www.w3.org/ns/odrl/2/` | W3C Document License | [w3.org/ns/odrl/2](https://www.w3.org/ns/odrl/2/ODRL22.ttl) |
-| `dqv` | Data Quality Vocabulary | `http://www.w3.org/ns/dqv#` | W3C Document License | [w3.org/ns/dqv](https://www.w3.org/ns/dqv.ttl) |
+| Name | Ontology | Namespace | Licence | SPDX-License-Identifier | Source |
+|---|---|---|---|---|---|
+| `skos` | SKOS (core), curated by akb | `http://www.w3.org/2004/02/skos/core#` | — | — | [W3C SKOS](https://www.w3.org/TR/skos-reference/) |
+| `dcterms` | DCMI Metadata Terms (core), curated by akb | `http://purl.org/dc/terms/` | — | — | [DCMI](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/) |
+| `dcat` | DCAT 3 (core), curated by akb | `http://www.w3.org/ns/dcat#` | — | — | [W3C DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) |
+| `prov` | PROV-O (core), curated by akb | `http://www.w3.org/ns/prov#` | — | — | [W3C PROV-O](https://www.w3.org/TR/prov-o/) |
+| `schema` | Schema.org subset, curated by akb | `https://schema.org/` | — | — | [schema.org](https://schema.org/) |
+| `okf` | OKF v0.3, generated from LinkML | `https://w3id.org/okf/ns#` | — | — | embedded LinkML schema |
+| `aixf` | AI-XF v0.6.2, generated from LinkML | `https://w3id.org/ai-xf/ns#` | — | — | embedded LinkML schema |
+| `cwe` | SEPSES CWE 2.0.0 | `http://w3id.org/sepses/vocab/ref/cwe#` | CC-BY-4.0 | `CC-BY-4.0` | [sepses/vocab](https://github.com/sepses/vocab) |
+| `capec` | SEPSES CAPEC 2.0.0 | `http://w3id.org/sepses/vocab/ref/capec#` | CC-BY-4.0 | `CC-BY-4.0` | [sepses/vocab](https://github.com/sepses/vocab) |
+| `cve` | SEPSES CVE 2.0.0 | `http://w3id.org/sepses/vocab/ref/cve#` | CC-BY-4.0 | `CC-BY-4.0` | [sepses/vocab](https://github.com/sepses/vocab) |
+| `cvss` | SEPSES CVSS 2.0.0 (v2/v3) | `http://w3id.org/sepses/vocab/ref/cvss#` | CC-BY-4.0 | `CC-BY-4.0` | [sepses/vocab](https://github.com/sepses/vocab) |
+| `attack` | SEPSES ATT&CK 2.0.0 | `http://w3id.org/sepses/vocab/ref/attack#` | CC-BY-4.0 | `CC-BY-4.0` | [sepses/vocab](https://github.com/sepses/vocab) |
+| `uco` | Unified Cyber Ontology 1.5.0, modules merged (with SHACL shapes) | `https://ontology.unifiedcyberontology.org/uco/` | Apache-2.0 | `Apache-2.0` | [ucoProject/UCO](https://github.com/ucoProject/UCO) |
+| `case` | CASE 1.5.0, modules merged (uses UCO) | `https://ontology.caseontology.org/case/investigation/` | Apache-2.0 | `Apache-2.0` | [casework/CASE](https://github.com/casework/CASE) |
+| `stix` | STONES 0.3.1 (STIX 2.1 in OWL) | `https://cyberterrain.org/ns/stones#` | MIT | `MIT` | [Cyber-Terrain-Ontology/stones](https://github.com/Cyber-Terrain-Ontology/stones) |
+| `d3fend` | MITRE D3FEND 1.7.0, gzip-compressed (embeds ATT&CK, ATLAS, SPARTA and CWE content) | `http://d3fend.mitre.org/ontologies/d3fend.owl#` | MIT + D3FEND Terms of Use | `MIT AND LicenseRef-D3FEND-Terms-of-Use AND LicenseRef-MITRE-ATTACK-Terms-of-Use AND Apache-2.0 AND LicenseRef-Aerospace-SPARTA-Terms-of-Service AND LicenseRef-CWE-Terms-of-Use` | [d3fend.mitre.org](https://d3fend.mitre.org/resources/ontology/) |
+| `oslc` | OSLC Core 3.0 | `http://open-services.net/ns/core#` | Apache-2.0 | `Apache-2.0` | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_cm` | OSLC Change Management 3.0 | `http://open-services.net/ns/cm#` | Apache-2.0 | `Apache-2.0` | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_qm` | OSLC Quality Management 2.1 | `http://open-services.net/ns/qm#` | Apache-2.0 | `Apache-2.0` | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_rm` | OSLC Requirements Management 2.1 | `http://open-services.net/ns/rm#` | Apache-2.0 | `Apache-2.0` | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_config` | OSLC Configuration Management 1.0 | `http://open-services.net/ns/config#` | Apache-2.0 | `Apache-2.0` | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_am` | OSLC Architecture Management 3.0 | `http://open-services.net/ns/am#` | Apache-2.0 | `Apache-2.0` | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_auto` | OSLC Automation 2.1 (PSD01 draft) | `http://open-services.net/ns/auto#` | Apache-2.0 | `Apache-2.0` | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `itsmo` | ITSMO v2.0.0-RC.6, core and vocabularies merged | `https://w3id.org/itsmo#` | CC-BY-4.0 | `CC-BY-4.0` | [ITSMO](https://itsmo-efe4e5.gitlab.io/) |
+| `doap` | DOAP, converted from RDF/XML | `http://usefulinc.com/ns/doap#` | Apache-2.0 | `Apache-2.0` | [ewilderj/doap](https://github.com/ewilderj/doap) |
+| `adms` | ADMS 2.0 | `http://www.w3.org/ns/adms#` | CC-BY-4.0 | `CC-BY-4.0` | [w3.org/ns/adms](https://www.w3.org/ns/adms.ttl) |
+| `swo` | Software Ontology 2023-03-05, RDF/XML→N-Triples, gzip-compressed (includes 25 EDAM classes; EDAM is CC-BY-SA-4.0) | `http://www.ebi.ac.uk/swo/` | CC-BY-4.0 | `CC-BY-4.0` | [allysonlister/swo](https://github.com/allysonlister/swo) |
+| `spdx` | System Package Data Exchange (SPDX) 3.0.1 model, OWL with SHACL shapes, by the SPDX working group (Linux Foundation) | `https://spdx.org/rdf/3.0.1/terms/` | Community Specification License 1.0 (§1 quoted in the header; §2 patent terms not opted into) | `Community-Spec-1.0` | [spdx.org/rdf/3.0.1](https://spdx.org/rdf/3.0.1/spdx-model.ttl) |
+| `time` | OWL-Time (2026) | `http://www.w3.org/2006/time#` | CC-BY-4.0 | `CC-BY-4.0` | [w3c/sdw-time](https://github.com/w3c/sdw-time) |
+| `sosa` | SOSA (2017 Recommendation) | `http://www.w3.org/ns/sosa/` | W3C Software and Document + OGC | `W3C-20150513 AND OGC-1.0` | [w3.org/ns/sosa](https://www.w3.org/ns/sosa/) |
+| `org` | W3C Organization Ontology | `http://www.w3.org/ns/org#` | PDDL-1.0 | `PDDL-1.0` | [w3.org/ns/org](https://www.w3.org/ns/org.ttl) |
+| `foaf` | FOAF 0.99, converted from RDF/XML | `http://xmlns.com/foaf/0.1/` | CC-BY-1.0 | `CC-BY-1.0` | [xmlns.com/foaf](http://xmlns.com/foaf/spec/) |
+| `vcard` | W3C vCard Ontology | `http://www.w3.org/2006/vcard/ns#` | W3C Document License | `LicenseRef-W3C-Document-License` | [w3.org/2006/vcard](https://www.w3.org/2006/vcard/ns.ttl) |
+| `odrl` | ODRL 2.2 | `http://www.w3.org/ns/odrl/2/` | W3C Software and Document License | `W3C-20150513` | [w3.org/ns/odrl/2](https://www.w3.org/ns/odrl/2/ODRL22.ttl) |
+| `dqv` | Data Quality Vocabulary | `http://www.w3.org/ns/dqv#` | W3C Document License | `LicenseRef-W3C-Document-License` | [w3.org/ns/dqv](https://www.w3.org/ns/dqv.ttl) |
 
 UCO and CASE use one namespace per module and SPDX 3 one per profile, so UCO classes are written
 `uco:core/UcoObject`, `uco:tool/Tool` and SPDX classes `spdx:Software/Package`, or as full IRIs

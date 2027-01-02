@@ -2,6 +2,7 @@
 # Source: https://raw.githubusercontent.com/sepses/vocab/f5e18a785c0c4d8f5b9717dc1f69e4d274a9ba53/ref/cvss/ontology.ttl
 # Version: 2.0.0 (sepses/vocab f5e18a7, 2024-04-24)
 # Licence: CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+# SPDX-License-Identifier: CC-BY-4.0
 # Attribution: SEPSES project, TU Wien (A. Ekelhart, E. Kiesling, F. J. Ekaputra, K. Kurniawan), https://github.com/sepses/vocab
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header (line endings normalised to LF).

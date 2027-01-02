@@ -2,6 +2,8 @@
 # Source: https://spdx.org/rdf/3.0.1/spdx-model.ttl
 # Version: 3.0.1 (released 2024-12-17; owl:versionIRI https://spdx.org/rdf/3.0.1/terms/)
 # Licence: Community-Spec-1.0 (https://spdx.org/licenses/Community-Spec-1.0.html; dcterms:license in the file)
+# SPDX-License-Identifier: Community-Spec-1.0
+# SPDX-FileCopyrightText: 2024 SPDX Project
 # Attribution: the SPDX working group (the SPDX Project, a Linux Foundation project, https://spdx.dev/): Copyright (C) 2024 SPDX Project
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header (line endings normalised to LF).

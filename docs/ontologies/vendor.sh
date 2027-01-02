@@ -13,7 +13,11 @@
 # The two large ontologies (d3fend, swo) are stored gzip-compressed as <name>.ttl.gz, written
 # with `gzip -n -9` (no file name or time stamp) so that a rebuild is byte-for-byte identical.
 #
-# Usage: docs/ontologies/vendor.sh [output dir]   (needs curl, rapper and gzip)
+# Every header carries an SPDX-License-Identifier (identifiers from the SPDX License List; a
+# licence without one is a LicenseRef-<name> that the header defines) and an
+# SPDX-FileCopyrightText line for each copyright holder the source states.
+#
+# Usage: docs/ontologies/vendor.sh [output dir]   (needs bash 4, curl, rapper and gzip)
 # RETRIEVED=<yyyy-mm-dd> overrides the retrieval date written into the headers.
 set -euo pipefail
 
@@ -25,14 +29,34 @@ mkdir -p "$OUT"
 
 fetch() { curl -sSfL --retry 3 -o "$2" "$1"; }
 
+# The licences that are not on the SPDX License List, as LicenseRef-<name>, and what each stands for.
+declare -A LICENSE_REF=(
+    [LicenseRef-D3FEND-Terms-of-Use]="the D3FEND Terms of Use, https://d3fend.mitre.org/tou/ (quoted below)"
+    [LicenseRef-MITRE-ATTACK-Terms-of-Use]="the MITRE ATT&CK Terms of Use, https://attack.mitre.org/resources/legal-and-branding/terms-of-use/ (quoted below)"
+    [LicenseRef-Aerospace-SPARTA-Terms-of-Service]="the Aerospace SPARTA Terms of Service, https://sparta.aerospace.org/terms-of-service (quoted below)"
+    [LicenseRef-CWE-Terms-of-Use]="the CWE Terms of Use, https://cwe.mitre.org/about/termsofuse.html (quoted below)"
+    [LicenseRef-W3C-Document-License]="the W3C Document License, https://www.w3.org/Consortium/Legal/copyright-documents (the 'document use rules' of the W3C Note)"
+)
+
 # header <title> <version> <licence> <attribution> <processing> <source URL>...
+# The caller sets SPDX_LICENSE (an SPDX licence expression) and, when the source states copyright
+# holders, SPDX_COPYRIGHT (one "<years> <holder>" per line).
 header() {
-    local title=$1 version=$2 licence=$3 attribution=$4 processing=$5
+    local title=$1 version=$2 licence=$3 attribution=$4 processing=$5 id c
     shift 5
     echo "# $title"
     for u in "$@"; do echo "# Source: $u"; done
     echo "# Version: $version"
     echo "# Licence: $licence"
+    echo "# SPDX-License-Identifier: ${SPDX_LICENSE:?header: SPDX_LICENSE is not set}"
+    if [ -n "${SPDX_COPYRIGHT:-}" ]; then
+        while IFS= read -r c; do echo "# SPDX-FileCopyrightText: $c"; done <<<"$SPDX_COPYRIGHT"
+    fi
+    for id in $SPDX_LICENSE; do
+        case $id in
+        LicenseRef-*) echo "# $id: ${LICENSE_REF[$id]:?header: $id is not defined}" ;;
+        esac
+    done
     echo "# Attribution: $attribution"
     echo "# Retrieved: $RETRIEVED"
     echo "# Vendored for akb-ontology unmodified except $processing."
@@ -135,11 +159,11 @@ APACHE="Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0)"
 # Security: SEPSES vocabularies (TU Wien), schemas only; no MITRE catalogue content.
 SEPSES=https://raw.githubusercontent.com/sepses/vocab/f5e18a785c0c4d8f5b9717dc1f69e4d274a9ba53/ref
 SEPSES_BY="SEPSES project, TU Wien (A. Ekelhart, E. Kiesling, F. J. Ekaputra, K. Kurniawan), https://github.com/sepses/vocab"
-ttl cwe "$SEPSES/cwe/ontology.ttl" "SEPSES CWE vocabulary (Common Weakness Enumeration schema)" "2.0.0 (sepses/vocab f5e18a7, 2024-04-24)" "$CCBY4" "$SEPSES_BY"
-ttl capec "$SEPSES/capec/ontology.ttl" "SEPSES CAPEC vocabulary (Common Attack Pattern Enumeration and Classification schema)" "2.0.0 (sepses/vocab f5e18a7, 2024-04-24)" "$CCBY4" "$SEPSES_BY"
-ttl cve "$SEPSES/cve/ontology.ttl" "SEPSES CVE vocabulary (Common Vulnerabilities and Exposures schema)" "2.0.0 (sepses/vocab f5e18a7, 2024-04-24)" "$CCBY4" "$SEPSES_BY"
-ttl cvss "$SEPSES/cvss/ontology.ttl" "SEPSES CVSS vocabulary (CVSS v2 and v3 metrics schema)" "2.0.0 (sepses/vocab f5e18a7, 2024-04-24)" "$CCBY4" "$SEPSES_BY"
-ttl attack "$SEPSES/attack/ontology.ttl" "SEPSES ATT&CK vocabulary (MITRE ATT&CK schema)" "2.0.0 (sepses/vocab f5e18a7, 2024-04-24)" "$CCBY4" "$SEPSES_BY"
+SPDX_LICENSE=CC-BY-4.0 ttl cwe "$SEPSES/cwe/ontology.ttl" "SEPSES CWE vocabulary (Common Weakness Enumeration schema)" "2.0.0 (sepses/vocab f5e18a7, 2024-04-24)" "$CCBY4" "$SEPSES_BY"
+SPDX_LICENSE=CC-BY-4.0 ttl capec "$SEPSES/capec/ontology.ttl" "SEPSES CAPEC vocabulary (Common Attack Pattern Enumeration and Classification schema)" "2.0.0 (sepses/vocab f5e18a7, 2024-04-24)" "$CCBY4" "$SEPSES_BY"
+SPDX_LICENSE=CC-BY-4.0 ttl cve "$SEPSES/cve/ontology.ttl" "SEPSES CVE vocabulary (Common Vulnerabilities and Exposures schema)" "2.0.0 (sepses/vocab f5e18a7, 2024-04-24)" "$CCBY4" "$SEPSES_BY"
+SPDX_LICENSE=CC-BY-4.0 ttl cvss "$SEPSES/cvss/ontology.ttl" "SEPSES CVSS vocabulary (CVSS v2 and v3 metrics schema)" "2.0.0 (sepses/vocab f5e18a7, 2024-04-24)" "$CCBY4" "$SEPSES_BY"
+SPDX_LICENSE=CC-BY-4.0 ttl attack "$SEPSES/attack/ontology.ttl" "SEPSES ATT&CK vocabulary (MITRE ATT&CK schema)" "2.0.0 (sepses/vocab f5e18a7, 2024-04-24)" "$CCBY4" "$SEPSES_BY"
 
 UCO=https://raw.githubusercontent.com/ucoProject/UCO/1.5.0/ontology
 UCO_NS=https://ontology.unifiedcyberontology.org
@@ -149,21 +173,22 @@ for m in action analysis configuration core identity location marking observable
     uco_prefixes+=" uco-$m=$UCO_NS/uco/$m/"
     uco_urls+=("$UCO/uco/$m/$m.ttl")
 done
-merge uco "Unified Cyber Ontology (UCO), all modules with their SHACL shapes" "1.5.0 (2026-07-24)" \
+SPDX_LICENSE=Apache-2.0 merge uco "Unified Cyber Ontology (UCO), all modules with their SHACL shapes" "1.5.0 (2026-07-24)" \
     "$APACHE; LICENSE at https://raw.githubusercontent.com/ucoProject/UCO/1.5.0/LICENSE" \
     "Unified Cyber Ontology community (Cyber Domain Ontology project, Linux Foundation), https://github.com/ucoProject/UCO" \
     "$UCO_NS/uco/uco" "$uco_prefixes" "${uco_urls[@]}"
 
 CASE=https://raw.githubusercontent.com/casework/CASE/1.5.0/ontology
 CASE_NS=https://ontology.caseontology.org/case
-merge case "Cyber-investigation Analysis Standard Expression (CASE): investigation and vocabulary modules (imports UCO)" "1.5.0 (2026-07-24)" \
+SPDX_LICENSE=Apache-2.0 merge case "Cyber-investigation Analysis Standard Expression (CASE): investigation and vocabulary modules (imports UCO)" "1.5.0 (2026-07-24)" \
     "$APACHE; LICENSE at https://raw.githubusercontent.com/casework/CASE/1.5.0/LICENSE" \
     "CASE community (Cyber Domain Ontology project, Linux Foundation), https://github.com/casework/CASE" \
     "$CASE_NS/case" \
     "case-investigation=$CASE_NS/investigation/ case-vocabulary=$CASE_NS/vocabulary/ uco-action=$UCO_NS/uco/action/ uco-core=$UCO_NS/uco/core/ uco-role=$UCO_NS/uco/role/ uco-types=$UCO_NS/uco/types/ owl=http://www.w3.org/2002/07/owl# rdfs=http://www.w3.org/2000/01/rdf-schema# sh=http://www.w3.org/ns/shacl# xsd=http://www.w3.org/2001/XMLSchema# dct=http://purl.org/dc/terms/" \
     "$CASE/master/case.ttl" "$CASE/investigation/investigation.ttl" "$CASE/vocabulary/vocabulary.ttl"
 
-ttl stix https://raw.githubusercontent.com/Cyber-Terrain-Ontology/stones/v0.3.1/ontologies/stones-merged.ttl \
+SPDX_LICENSE=MIT SPDX_COPYRIGHT="2026 Ryan Hohimer" \
+    ttl stix https://raw.githubusercontent.com/Cyber-Terrain-Ontology/stones/v0.3.1/ontologies/stones-merged.ttl \
     "STONES: STIX ONtology Expression System (STIX 2.1 in OWL 2), merged file" "0.3.1" \
     "MIT (https://opensource.org/licenses/MIT); LICENSE at https://raw.githubusercontent.com/Cyber-Terrain-Ontology/stones/v0.3.1/LICENSE" \
     "Copyright (c) 2026 Ryan Hohimer (Hohimer Intelligence Strategies LLC), https://github.com/Cyber-Terrain-Ontology/stones" \
@@ -180,7 +205,10 @@ D3FEND_LICENSE=https://raw.githubusercontent.com/d3fend/d3fend-ontology/1.7.0/LI
 ATLAS_LICENSE=https://raw.githubusercontent.com/mitre-atlas/atlas-data/da9ebf9b66e6902ad97c267e2a20af0bd996a60f/LICENSE
 fetch "$D3FEND_URL" "$WORK/d3fend.src"
 {
-    header "MITRE D3FEND: A knowledge graph of cybersecurity countermeasures" \
+    # D3FEND itself (MIT, Terms of Use), then the embedded ATT&CK, ATLAS, SPARTA and CWE content.
+    SPDX_LICENSE="MIT AND LicenseRef-D3FEND-Terms-of-Use AND LicenseRef-MITRE-ATTACK-Terms-of-Use AND Apache-2.0 AND LicenseRef-Aerospace-SPARTA-Terms-of-Service AND LicenseRef-CWE-Terms-of-Use" \
+        SPDX_COPYRIGHT=$'2022 The MITRE Corporation (D3FEND)\n2026 The MITRE Corporation (MITRE ATT&CK)\n2021-2026 MITRE (MITRE ATLAS)\n2023 The Aerospace Corporation (SPARTA)\n2006-2027 The MITRE Corporation (CWE)' \
+        header "MITRE D3FEND: A knowledge graph of cybersecurity countermeasures" \
         "1.7.0 (versionIRI http://d3fend.mitre.org/ontologies/d3fend/1.7.0/d3fend.owl, release date 2026-12-21)" \
         "MIT (https://opensource.org/licenses/MIT; LICENSE.md at $D3FEND_LICENSE) and the D3FEND Terms of Use (https://d3fend.mitre.org/tou/); embedded MITRE ATT&CK, MITRE ATLAS, Aerospace SPARTA and CWE content is under its own terms (below)" \
         "Copyright (c) 2022 The MITRE Corporation, https://d3fend.mitre.org/" \
@@ -251,33 +279,43 @@ compress d3fend
 # ITSM and lifecycle: OASIS OSLC (Apache-2.0 header inside each file).
 OSLC=https://docs.oasis-open-projects.org/oslc-op
 OSLC_BY="Copyright OASIS Open (year in the file header below), https://open-services.net"
-ttl oslc "$OSLC/core/v3.0/os/core-vocab.ttl" "OSLC Core Vocabulary 3.0" "3.0 OASIS Standard (issued 2021-08-26)" "$APACHE" "$OSLC_BY"
-ttl oslc_cm "$OSLC/cm/v3.0/os/change-mgt-vocab.ttl" "OSLC Change Management Vocabulary 3.0" "3.0 OASIS Standard (issued 2021-05-27)" "$APACHE" "$OSLC_BY"
-ttl oslc_qm "$OSLC/qm/v2.1/os/quality-management-vocab.ttl" "OSLC Quality Management Vocabulary 2.1" "2.1 OASIS Standard (issued 2022-01-19)" "$APACHE" "$OSLC_BY"
-ttl oslc_rm "$OSLC/rm/v2.1/os/requirements-management-vocab.ttl" "OSLC Requirements Management Vocabulary 2.1" "2.1 OASIS Standard (issued 2021-06-21)" "$APACHE" "$OSLC_BY"
-ttl oslc_config "$OSLC/config/v1.0/os/config-vocab.ttl" "OSLC Configuration Management Vocabulary 1.0" "1.0 OASIS Standard (issued 2023-07-23; the file says hasVersion PS)" "$APACHE" "$OSLC_BY"
-ttl oslc_am "$OSLC/am/v3.0/os/architecture-management-vocab.ttl" "OSLC Architecture Management Vocabulary 3.0" "3.0 OASIS Standard (issued 2022-07-11)" "$APACHE" "$OSLC_BY"
-ttl oslc_auto "$OSLC/auto/v2.1/psd01/automation-vocab.ttl" "OSLC Automation Vocabulary 2.1" "2.1 Project Specification Draft 01 (issued 2021-01-21)" "$APACHE" "$OSLC_BY"
+SPDX_LICENSE=Apache-2.0 SPDX_COPYRIGHT="2021 OASIS Open" \
+    ttl oslc "$OSLC/core/v3.0/os/core-vocab.ttl" "OSLC Core Vocabulary 3.0" "3.0 OASIS Standard (issued 2021-08-26)" "$APACHE" "$OSLC_BY"
+SPDX_LICENSE=Apache-2.0 SPDX_COPYRIGHT="2021 OASIS Open" \
+    ttl oslc_cm "$OSLC/cm/v3.0/os/change-mgt-vocab.ttl" "OSLC Change Management Vocabulary 3.0" "3.0 OASIS Standard (issued 2021-05-27)" "$APACHE" "$OSLC_BY"
+SPDX_LICENSE=Apache-2.0 SPDX_COPYRIGHT="2022 OASIS Open" \
+    ttl oslc_qm "$OSLC/qm/v2.1/os/quality-management-vocab.ttl" "OSLC Quality Management Vocabulary 2.1" "2.1 OASIS Standard (issued 2022-01-19)" "$APACHE" "$OSLC_BY"
+SPDX_LICENSE=Apache-2.0 SPDX_COPYRIGHT="2021 OASIS Open" \
+    ttl oslc_rm "$OSLC/rm/v2.1/os/requirements-management-vocab.ttl" "OSLC Requirements Management Vocabulary 2.1" "2.1 OASIS Standard (issued 2021-06-21)" "$APACHE" "$OSLC_BY"
+SPDX_LICENSE=Apache-2.0 SPDX_COPYRIGHT="2023 OASIS Open" \
+    ttl oslc_config "$OSLC/config/v1.0/os/config-vocab.ttl" "OSLC Configuration Management Vocabulary 1.0" "1.0 OASIS Standard (issued 2023-07-23; the file says hasVersion PS)" "$APACHE" "$OSLC_BY"
+SPDX_LICENSE=Apache-2.0 SPDX_COPYRIGHT="2022 OASIS Open" \
+    ttl oslc_am "$OSLC/am/v3.0/os/architecture-management-vocab.ttl" "OSLC Architecture Management Vocabulary 3.0" "3.0 OASIS Standard (issued 2022-07-11)" "$APACHE" "$OSLC_BY"
+SPDX_LICENSE=Apache-2.0 SPDX_COPYRIGHT="2020 OASIS Open" \
+    ttl oslc_auto "$OSLC/auto/v2.1/psd01/automation-vocab.ttl" "OSLC Automation Vocabulary 2.1" "2.1 Project Specification Draft 01 (issued 2021-01-21)" "$APACHE" "$OSLC_BY"
 
-merge itsmo "IT Service Management Ontology (ITSMO) v2: core and controlled vocabularies" "v2.0.0-RC.6 (issued 2026-01-01, draft)" "$CCBY4" \
+SPDX_LICENSE=CC-BY-4.0 merge itsmo "IT Service Management Ontology (ITSMO) v2: core and controlled vocabularies" "v2.0.0-RC.6 (issued 2026-01-01, draft)" "$CCBY4" \
     "Enrico Fagnoni, LinkedData.Center, https://gitlab.com/linkeddatacenter/itsmo" \
     "https://itsmo-efe4e5.gitlab.io/core.ttl" \
     "itsmo=https://w3id.org/itsmo# owl=http://www.w3.org/2002/07/owl# rdfs=http://www.w3.org/2000/01/rdf-schema# skos=http://www.w3.org/2004/02/skos/core# schema=https://schema.org/ dcterms=http://purl.org/dc/terms/ dcat=http://www.w3.org/ns/dcat# prov=http://www.w3.org/ns/prov# foaf=http://xmlns.com/foaf/0.1/ xsd=http://www.w3.org/2001/XMLSchema#" \
     https://itsmo-efe4e5.gitlab.io/core.ttl https://itsmo-efe4e5.gitlab.io/vocabularies.ttl
 
 # Software projects and assets.
-rdfxml doap https://raw.githubusercontent.com/ewilderj/doap/d164b82d38f7636fe78ff1ef025ef7502fb8538e/schema/doap.rdf \
+SPDX_LICENSE=Apache-2.0 SPDX_COPYRIGHT=$'2004-2016 Edd Dumbill\n2016-2017 Edd Wilder-James\n2018- The DOAP Authors' \
+    rdfxml doap https://raw.githubusercontent.com/ewilderj/doap/d164b82d38f7636fe78ff1ef025ef7502fb8538e/schema/doap.rdf \
     "Description of a Project (DOAP) vocabulary" "ewilderj/doap d164b82 (2022-03-13; last schema change 2020-04-03)" "$APACHE" \
     "Copyright (c) 2004-2016 Edd Dumbill (Wilder-James), 2018- The DOAP Authors, https://github.com/ewilderj/doap"
-ttl adms https://www.w3.org/ns/adms.ttl "Asset Description Metadata Schema (ADMS) 2.0" "2.0 (issued 2023-04-05)" "$CCBY4" \
+SPDX_LICENSE=CC-BY-4.0 ttl adms https://www.w3.org/ns/adms.ttl "Asset Description Metadata Schema (ADMS) 2.0" "2.0 (issued 2023-04-05)" "$CCBY4" \
     "SEMIC (European Commission) and W3C, https://www.w3.org/ns/adms"
 # SWO publishes its imported OBO and EDAM terms inside swo.owl under CC-BY-4.0; EDAM itself is
-# CC-BY-SA-4.0 (docs/ontologies/ANALYSIS.md). Its SWRL rules type their list nodes
+# CC-BY-SA-4.0 (docs/ontologies/ANALYSIS.md). The SPDX expression is the licence SWO declares
+# (terms:license), CC-BY-4.0, not CC-BY-4.0 AND CC-BY-SA-4.0: akb does not relicense the file, and
+# the header's attribution notes the EDAM share-alike terms. Its SWRL rules type their list nodes
 # swrl:AtomList, hence N-Triples; stored gzip-compressed (4.3 MB of N-Triples).
-rdfxml_nt swo http://purl.obolibrary.org/obo/swo.owl "The Software Ontology (SWO)" \
+SPDX_LICENSE=CC-BY-4.0 rdfxml_nt swo http://purl.obolibrary.org/obo/swo.owl "The Software Ontology (SWO)" \
     "2023-03-05 (versionIRI http://www.ebi.ac.uk/swo/swo/releases/2023-03-05/swo.owl)" \
     "$CCBY4 (terms:license in the file)" \
-    "Allyson Lister, Andy Brown, Duncan Hull, Helen Parkinson, James Malone, Jon Ison, Nandini Badarinarayan, Robert Stevens (the file's creators), https://github.com/allysonlister/swo. The file includes terms from OBI, IAO, RO, BFO, UO, GO and NCBITaxon (and a few APOLLO, OMO and PATO terms) and 25 EDAM classes, as published by SWO under CC-BY-4.0; EDAM itself is licensed CC-BY-SA-4.0 (https://edamontology.org)"
+    "Allyson Lister, Andy Brown, Duncan Hull, Helen Parkinson, James Malone, Jon Ison, Nandini Badarinarayan, Robert Stevens (the file's creators), https://github.com/allysonlister/swo. The file includes terms from OBI, IAO, RO, BFO, UO, GO and NCBITaxon (and a few APOLLO, OMO and PATO terms) and 25 EDAM classes, as published by SWO under CC-BY-4.0; EDAM itself is licensed CC-BY-SA-4.0 (https://edamontology.org), so reusing those classes beyond SWO may be subject to its share-alike terms. The SPDX licence expression above is the licence SWO declares for the whole file"
 compress swo
 
 # SPDX 3.0.1 (OWL and SHACL in one file). Community-Spec-1.0 §1.2 requires attribution to the
@@ -290,7 +328,8 @@ COMMUNITY_SPEC=https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50
 fetch "$SPDX_MODEL" "$WORK/spdx.src"
 fetch "$COMMUNITY_SPEC" "$WORK/community-spec.txt"
 {
-    header "System Package Data Exchange (SPDX) 3.0.1 model" \
+    SPDX_LICENSE=Community-Spec-1.0 SPDX_COPYRIGHT="2024 SPDX Project" \
+        header "System Package Data Exchange (SPDX) 3.0.1 model" \
         "3.0.1 (released 2024-12-17; owl:versionIRI https://spdx.org/rdf/3.0.1/terms/)" \
         "Community-Spec-1.0 (https://spdx.org/licenses/Community-Spec-1.0.html; dcterms:license in the file)" \
         "the SPDX working group (the SPDX Project, a Linux Foundation project, https://spdx.dev/): Copyright (C) 2024 SPDX Project" \
@@ -306,21 +345,27 @@ fetch "$COMMUNITY_SPEC" "$WORK/community-spec.txt"
 
 # Cross-cutting W3C vocabularies.
 W3CDOC="W3C Document License (https://www.w3.org/Consortium/Legal/copyright-documents)"
-ttl time https://raw.githubusercontent.com/w3c/sdw-time/8b5b456f1b8c739418d3e7c8dab5057ae3dc20ae/rdf/time.ttl "Time Ontology in OWL (OWL-Time)" "2026 (versionIRI time#2026, modified 2026-10-06)" "$CCBY4" \
+SPDX_LICENSE=CC-BY-4.0 SPDX_COPYRIGHT="2006-2026 W3C, OGC" \
+    ttl time https://raw.githubusercontent.com/w3c/sdw-time/8b5b456f1b8c739418d3e7c8dab5057ae3dc20ae/rdf/time.ttl "Time Ontology in OWL (OWL-Time)" "2026 (versionIRI time#2026, modified 2026-10-06)" "$CCBY4" \
     "Copyright (c) 2006-2026 W3C, OGC, https://www.w3.org/TR/owl-time/"
-ttl sosa https://www.w3.org/ns/sosa/ "Sensor, Observation, Sample, and Actuator (SOSA) Ontology" "W3C Recommendation 2017-10-19 (the file served at the namespace)" \
+SPDX_LICENSE="W3C-20150513 AND OGC-1.0" SPDX_COPYRIGHT="2017 W3C/OGC" \
+    ttl sosa https://www.w3.org/ns/sosa/ "Sensor, Observation, Sample, and Actuator (SOSA) Ontology" "W3C Recommendation 2017-10-19 (the file served at the namespace)" \
     "W3C Software and Document License (http://www.w3.org/Consortium/Legal/2015/copyright-software-and-document) and OGC Software License (http://www.opengeospatial.org/ogc/Software)" \
     "Copyright 2017 W3C/OGC, https://www.w3.org/TR/vocab-ssn/"
-ttl org https://www.w3.org/ns/org.ttl "The Organization Ontology (W3C ORG)" "0.8 (W3C Recommendation 2014-01-16)" \
+SPDX_LICENSE=PDDL-1.0 ttl org https://www.w3.org/ns/org.ttl "The Organization Ontology (W3C ORG)" "0.8 (W3C Recommendation 2014-01-16)" \
     "PDDL-1.0 (http://www.opendatacommons.org/licenses/pddl/1.0/); the Recommendation is under the $W3CDOC" \
     "W3C Government Linked Data Working Group, https://www.w3.org/TR/vocab-org/"
-rdfxml foaf http://xmlns.com/foaf/spec/index.rdf "Friend of a Friend (FOAF) vocabulary" "0.99 (Namespace Document 2014-01-14, Paddington Edition)" \
+SPDX_LICENSE=CC-BY-1.0 SPDX_COPYRIGHT="2000-2014 Dan Brickley and Libby Miller" \
+    rdfxml foaf http://xmlns.com/foaf/spec/index.rdf "Friend of a Friend (FOAF) vocabulary" "0.99 (Namespace Document 2014-01-14, Paddington Edition)" \
     "CC-BY-1.0 (http://creativecommons.org/licenses/by/1.0/), stated on http://xmlns.com/foaf/spec/ for the specification and its accompanying documentation in RDF" \
     "Copyright (c) 2000-2014 Dan Brickley and Libby Miller, http://xmlns.com/foaf/spec/"
-ttl vcard https://www.w3.org/2006/vcard/ns.ttl "vCard Ontology (W3C)" "Final (W3C Interest Group Note 2014-05-22)" "$W3CDOC" \
+SPDX_LICENSE=LicenseRef-W3C-Document-License SPDX_COPYRIGHT="2014 W3C (MIT, ERCIM, Keio, Beihang)" \
+    ttl vcard https://www.w3.org/2006/vcard/ns.ttl "vCard Ontology (W3C)" "Final (W3C Interest Group Note 2014-05-22)" "$W3CDOC" \
     "Copyright (c) 2014 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/vcard-rdf/"
-ttl odrl https://www.w3.org/ns/odrl/2/ODRL22.ttl "ODRL Vocabulary and Expression 2.2" "2.2 (W3C Recommendation 2018-02-15)" \
-    "W3C IPR notice / $W3CDOC (dct:license https://www.w3.org/Consortium/Legal/2002/ipr-notice-20021231#Copyright/ in the file)" \
+SPDX_LICENSE=W3C-20150513 SPDX_COPYRIGHT="2018 W3C (MIT, ERCIM, Keio, Beihang)" \
+    ttl odrl https://www.w3.org/ns/odrl/2/ODRL22.ttl "ODRL Vocabulary and Expression 2.2" "2.2 (W3C Recommendation 2018-02-15)" \
+    "W3C Software and Document License (https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document), the 'permissive document license' of the Recommendation; dct:license https://www.w3.org/Consortium/Legal/2002/ipr-notice-20021231#Copyright/ (the W3C IPR notice) in the file" \
     "Copyright (c) 2018 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/odrl-vocab/"
-ttl dqv https://www.w3.org/ns/dqv.ttl "Data Quality Vocabulary (DQV)" "W3C Working Group Note 2016-12-15" "$W3CDOC" \
+SPDX_LICENSE=LicenseRef-W3C-Document-License SPDX_COPYRIGHT="2016 W3C (MIT, ERCIM, Keio, Beihang)" \
+    ttl dqv https://www.w3.org/ns/dqv.ttl "Data Quality Vocabulary (DQV)" "W3C Working Group Note 2016-12-15" "$W3CDOC" \
     "Copyright (c) 2016 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/vocab-dqv/"

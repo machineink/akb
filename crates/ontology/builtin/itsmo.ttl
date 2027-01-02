@@ -3,6 +3,7 @@
 # Source: https://itsmo-efe4e5.gitlab.io/vocabularies.ttl
 # Version: v2.0.0-RC.6 (issued 2026-01-01, draft)
 # Licence: CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+# SPDX-License-Identifier: CC-BY-4.0
 # Attribution: Enrico Fagnoni, LinkedData.Center, https://gitlab.com/linkeddatacenter/itsmo
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header and the merge of its modules into one Turtle document (rapper 2.0.16; module blank nodes kept apart; the master owl:Ontology block moved first).

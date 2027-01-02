@@ -15,7 +15,21 @@ bundle's .okf/ontologies/ by `akb ontology import`). Each file starts with a hea
 source, version, licence and retrieval date; docs/ontologies/vendor.sh rebuilds them and
 docs/ontologies/ANALYSIS.md explains the selection. Apart from that header, the files are
 unmodified except where stated (RDF/XML converted to Turtle, modules merged into one file, or the
-file stored gzip-compressed as <name>.ttl.gz).
+file stored gzip-compressed as <name>.ttl.gz). The header also states the file's licence as an
+SPDX-License-Identifier (identifiers from the SPDX License List, https://spdx.org/licenses/) and
+each copyright holder the source names as an SPDX-FileCopyrightText. Licences that are not on the
+SPDX License List are written as these LicenseRefs, each defined in the headers that use it:
+
+- LicenseRef-D3FEND-Terms-of-Use: the D3FEND Terms of Use, https://d3fend.mitre.org/tou/
+- LicenseRef-MITRE-ATTACK-Terms-of-Use: the MITRE ATT&CK Terms of Use,
+  https://attack.mitre.org/resources/legal-and-branding/terms-of-use/
+- LicenseRef-Aerospace-SPARTA-Terms-of-Service: the Aerospace SPARTA Terms of Service,
+  https://sparta.aerospace.org/terms-of-service
+- LicenseRef-CWE-Terms-of-Use: the CWE Terms of Use, https://cwe.mitre.org/about/termsofuse.html
+- LicenseRef-W3C-Document-License: the W3C Document License,
+  https://www.w3.org/Consortium/Legal/copyright-documents
+
+The files:
 
 - cwe.ttl, capec.ttl, cve.ttl, cvss.ttl, attack.ttl: the SEPSES CWE, CAPEC, CVE, CVSS and ATT&CK
   vocabularies 2.0.0 by the SEPSES project, TU Wien (Andreas Ekelhart, Elmar Kiesling,
@@ -95,8 +109,11 @@ file stored gzip-compressed as <name>.ttl.gz).
 - vcard.ttl: vCard Ontology, https://www.w3.org/TR/vcard-rdf/ (W3C Interest Group Note
   22 May 2014), Copyright 2014 W3C (MIT, ERCIM, Keio, Beihang).
 - odrl.ttl: ODRL Vocabulary & Expression 2.2, https://www.w3.org/TR/odrl-vocab/ (W3C
-  Recommendation 15 February 2018), Copyright 2018 W3C (MIT, ERCIM, Keio, Beihang).
+  Recommendation 15 February 2018), Copyright 2018 W3C (MIT, ERCIM, Keio, Beihang), W3C Software
+  and Document License (W3C-20150513),
+  https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document (the Recommendation's
+  "permissive document license").
 - dqv.ttl: Data Quality Vocabulary, https://www.w3.org/TR/vocab-dqv/ (W3C Working Group Note
   15 December 2016), Copyright 2016 W3C (MIT, ERCIM, Keio, Beihang).
-  vcard.ttl, odrl.ttl and dqv.ttl are used under the W3C Document License,
-  https://www.w3.org/Consortium/Legal/copyright-documents.
+  vcard.ttl and dqv.ttl are used under the W3C Document License
+  (LicenseRef-W3C-Document-License), https://www.w3.org/Consortium/Legal/copyright-documents.

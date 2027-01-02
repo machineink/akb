@@ -2,6 +2,8 @@
 # Source: https://raw.githubusercontent.com/w3c/sdw-time/8b5b456f1b8c739418d3e7c8dab5057ae3dc20ae/rdf/time.ttl
 # Version: 2026 (versionIRI time#2026, modified 2026-10-06)
 # Licence: CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+# SPDX-License-Identifier: CC-BY-4.0
+# SPDX-FileCopyrightText: 2006-2026 W3C, OGC
 # Attribution: Copyright (c) 2006-2026 W3C, OGC, https://www.w3.org/TR/owl-time/
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header (line endings normalised to LF).
