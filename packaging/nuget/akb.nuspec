@@ -13,7 +13,10 @@
     <owners>Machine Ink</owners>
     <description>The akb command line as a .NET tool (native binary): validate, inspect and author Open Knowledge Format bundles, AI-XF, LinkML, SPARQL/SHACL, ontologies, agent memory, an MCP server, and OCI push/pull of knowledge bundles. Requires the .NET 10 SDK or later (RID-specific tool packages).</description>
     <summary>The akb CLI (native) as a .NET global tool.</summary>
-    <license type="expression">Apache-2.0</license>
+    <!-- A licence file, not an expression: the akb binary embeds ontologies under licences that
+         nuget.org does not accept in expressions (only OSI- or FSF-approved identifiers), and terms
+         with no SPDX identifier. LICENSE is akb's LICENSE followed by NOTICE (pack.sh). -->
+    <license type="file">LICENSE</license>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <projectUrl>https://github.com/machineink/akb</projectUrl>
     <repository type="git" url="https://github.com/machineink/akb.git" commit="$commit$" />

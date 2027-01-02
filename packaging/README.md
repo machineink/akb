@@ -58,7 +58,12 @@ brew install machineink/tap/akb
 The tap is [machineink/homebrew-tap](https://github.com/machineink/homebrew-tap).
 [`homebrew/akb.rb.template`](homebrew/akb.rb.template) is the formula (`on_macos`/`on_linux` ×
 `on_arm`/`on_intel`, pointing at the release archives); its test runs `akb version`, `akb init`
-plus `akb validate` in the test directory, and `akb-server --help`.
+plus `akb validate` in the test directory, and `akb-server --help`. Its `license` is
+`all_of: ["Apache-2.0", "CC-BY-4.0", "CC-BY-1.0", "CC-BY-SA-3.0", "MIT", "PDDL-1.0",
+"W3C-20150513", "OGC-1.0", "Community-Spec-1.0"]`, the akb crate's licence expression: Homebrew
+takes identifiers from the SPDX License List and `all_of` for licences that all apply
+([Licence Guidelines](https://docs.brew.sh/License-Guidelines)); all nine are in Homebrew's SPDX
+data (3.29.0). The terms with no SPDX identifier are in NOTICE, which the archives carry.
 [`homebrew/render.sh`](homebrew/render.sh) fills in the version and SHA-256 sums:
 
 ```bash
@@ -96,6 +101,16 @@ The tool carries the native Rust binary; it uses the .NET 10
 
 .NET 9 and older SDKs do not understand RID-specific tool packages and cannot install the tool;
 use a release archive or Homebrew there.
+
+The three nuspecs declare `<license type="file">LICENSE</license>`, and `pack.sh` writes that
+LICENSE as akb's LICENSE followed by NOTICE (the packages also carry NOTICE and README.md). A
+licence expression is not possible: nuget.org "only accepts license expressions that are approved
+by the Open Source Initiative or the Free Software Foundation"
+([nuspec reference](https://learn.microsoft.com/nuget/reference/nuspec#license)), and the akb
+binary embeds ontologies under CC-BY-1.0, CC-BY-SA-3.0, PDDL-1.0, OGC-1.0 and Community-Spec-1.0
+(neither OSI- nor FSF-approved in the SPDX License List 3.29.0) and under terms with no SPDX
+identifier. `Akb.Native` ships the akb executable too, so it uses the same licence file. NuGet
+accepts a licence file with no extension (as well as `.txt` and `.md`).
 
 [`nuget/pack.sh`](nuget/pack.sh) builds all eight packages from a directory of release archives
 (`dotnet pack` of [`nuget/Pack.csproj`](nuget/Pack.csproj) with the `.nuspec` files there, so it

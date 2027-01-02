@@ -32,5 +32,8 @@ Older SDKs (.NET 9 and earlier) do not understand RID-specific tool packages; in
 SDK, or download a release archive from
 [GitHub Releases](https://github.com/machineink/akb/releases).
 
-Licensed under Apache-2.0. Source, documentation and other install channels (Homebrew, release
-archives, `cargo install`): https://github.com/machineink/akb
+akb's code is licensed under Apache-2.0. The akb binary embeds ontologies under their own
+licences (CC-BY-4.0, CC-BY-1.0, CC-BY-SA-3.0, MIT, PDDL-1.0, W3C-20150513, OGC-1.0,
+Community-Spec-1.0 and terms with no SPDX identifier); the package's LICENSE file is akb's licence
+followed by NOTICE, which lists them. Source, documentation and other install channels (Homebrew,
+release archives, `cargo install`): https://github.com/machineink/akb

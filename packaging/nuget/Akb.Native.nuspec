@@ -11,7 +11,10 @@
     <authors>Machine Ink</authors>
     <owners>Machine Ink</owners>
     <description>Native akb (CLI) and akb-server (OCI registry for OKF/AI-XF knowledge bundles) executables for linux-x64, linux-arm64, osx-x64, osx-arm64, win-x64 and win-arm64, as runtimes/&lt;rid&gt;/native assets for .NET applications that launch them as processes.</description>
-    <license type="expression">Apache-2.0</license>
+    <!-- A licence file, not an expression: the akb binary embeds ontologies under licences that
+         nuget.org does not accept in expressions (only OSI- or FSF-approved identifiers), and terms
+         with no SPDX identifier. LICENSE is akb's LICENSE followed by NOTICE (pack.sh). -->
+    <license type="file">LICENSE</license>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <projectUrl>https://github.com/machineink/akb</projectUrl>
     <repository type="git" url="https://github.com/machineink/akb.git" commit="$commit$" />

@@ -57,4 +57,8 @@ be executable: set it once before the first launch, for example with `File.SetUn
 
 For the `akb` command on your PATH, install the .NET tool instead: `dotnet tool install -g akb`.
 
-Licensed under Apache-2.0. https://github.com/machineink/akb
+akb's code is licensed under Apache-2.0. The akb executable embeds ontologies under their own
+licences (CC-BY-4.0, CC-BY-1.0, CC-BY-SA-3.0, MIT, PDDL-1.0, W3C-20150513, OGC-1.0,
+Community-Spec-1.0 and terms with no SPDX identifier); the package's LICENSE file is akb's licence
+followed by NOTICE, which lists them. akb-server contains none of them.
+https://github.com/machineink/akb

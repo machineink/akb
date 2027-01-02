@@ -12,7 +12,10 @@
     <authors>Machine Ink</authors>
     <owners>Machine Ink</owners>
     <description>The native akb executable for $rid$. Install the `akb` package instead: `dotnet tool install -g akb` selects this package on $rid$.</description>
-    <license type="expression">Apache-2.0</license>
+    <!-- A licence file, not an expression: the akb binary embeds ontologies under licences that
+         nuget.org does not accept in expressions (only OSI- or FSF-approved identifiers), and terms
+         with no SPDX identifier. LICENSE is akb's LICENSE followed by NOTICE (pack.sh). -->
+    <license type="file">LICENSE</license>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <projectUrl>https://github.com/machineink/akb</projectUrl>
     <repository type="git" url="https://github.com/machineink/akb.git" commit="$commit$" />

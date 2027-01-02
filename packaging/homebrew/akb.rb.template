@@ -7,7 +7,19 @@
 class Akb < Formula
   desc "Agentic knowledge base: OKF/AI-XF toolkit, MCP server and OCI bundle registry"
   homepage "https://github.com/machineink/akb"
-  license "Apache-2.0"
+  # akb embeds ontologies under their own licences: the SPDX License List identifiers below (the
+  # crate's licence expression); the terms without an SPDX identifier are listed in NOTICE.
+  license all_of: [
+    "Apache-2.0",
+    "CC-BY-4.0",
+    "CC-BY-1.0",
+    "CC-BY-SA-3.0",
+    "MIT",
+    "PDDL-1.0",
+    "W3C-20150513",
+    "OGC-1.0",
+    "Community-Spec-1.0",
+  ]
 
   on_macos do
     on_arm do
