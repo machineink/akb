@@ -32,6 +32,7 @@ links:
 | `/akb/v1/federation` | federation.ai-xf.yaml of held bundles: `source: oci`, `ref`, `digest` |
 | `/akb/v1/resolve?from=&ref=` | resolution in the exact AI-XF §9.2 order, with warnings |
 | `/akb/v1/concepts/<namespace>/<id>` | the `ai-xf://namespace/id` concept with its OCI provenance |
+| `/akb/v1/bundles/<namespace>/{graph,ontology,versions}` | a held bundle's typed link graph, ontology view and tagged versions |
 | `/akb/v1/search?q=` | BM25 across bundles; hits carry namespace, id and ref |
 | `/metrics`, `/healthz`, `/readyz` | operations |
 

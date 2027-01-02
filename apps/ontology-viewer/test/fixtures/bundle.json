@@ -1,0 +1,57 @@
+{
+  "namespace": "akb",
+  "name": "akb knowledge base",
+  "description": "What akb is and how it is built.",
+  "repository": "kb/akb",
+  "tag": "0.1.0",
+  "tags": ["0.1.0", "latest"],
+  "latest": true,
+  "ref": "registry.example/kb/akb:0.1.0",
+  "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "layer_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "size": 48213,
+  "pushed_at": "2026-12-30T00:00:00Z",
+  "level": 3,
+  "counts": { "concepts": 3 },
+  "findings": { "errors": 0, "warnings": 1 },
+  "unmet": [[4, "no attested computation"]],
+  "validation": { "findings": [], "errors": 0, "warnings": 1, "infos": 0 },
+  "referrers": [
+    {
+      "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+      "artifactType": "application/vnd.akb.validation-report.v1+json",
+      "annotations": { "vnd.akb.report.producer": "akb-server" }
+    }
+  ],
+  "report": {
+    "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+    "producer": "akb-server",
+    "created": "2026-12-30T00:00:01Z",
+    "errors": 0,
+    "warnings": 1,
+    "aixf_level": "3"
+  },
+  "concepts": [
+    {
+      "namespace": "akb", "id": "akb-wasm", "ref": "akb/akb-wasm", "concept_id": "components/akb-wasm",
+      "path": "components/akb-wasm.md", "type": "Software Component", "title": "akb-wasm",
+      "description": "WebAssembly bindings.", "status": "active", "trust_tier": "unverified"
+    },
+    {
+      "namespace": "akb", "id": "akb-okf", "ref": "akb/akb-okf", "concept_id": "components/akb-okf",
+      "path": "components/akb-okf.md", "type": "Software Component", "title": "akb-okf",
+      "description": "The OKF core.", "status": "active", "trust_tier": "human-reviewed"
+    },
+    {
+      "namespace": "akb", "id": "okf-v0-3", "ref": "akb/okf-v0-3", "concept_id": "specs/okf-v0-3",
+      "path": "specs/okf-v0-3.md", "type": "Specification", "title": "Open Knowledge Format v0.3",
+      "description": null, "status": "active", "trust_tier": "unverified"
+    }
+  ],
+  "describe": {
+    "by_type": { "Software Component": 2, "Specification": 1 },
+    "by_tag": { "crate": 2, "wasm": 1 },
+    "by_status": { "active": 3 },
+    "by_trust": { "unverified": 2, "human-reviewed": 1 }
+  }
+}

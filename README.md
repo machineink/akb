@@ -218,9 +218,13 @@ curl -H 'Accept: application/ld+json' localhost:5000/akb/v1/concepts/akb/trust-t
 |---|---|
 | `/v2/…` | OCI Distribution v1.1: blobs, monolithic/chunked/mount uploads, manifests by tag or digest, tags with pagination, referrers, catalog |
 | `/akb/v1/federation` | `federation.ai-xf.yaml` (§9.5) of held bundles: `source: oci`, `ref`, `digest`, `precedence` |
-| `/akb/v1/bundles[/<ns>]` | held bundles with conformance level, counts and digests |
+| `/akb/v1/bundles[/<ns>]` | held bundles with conformance level, counts and digests; one bundle adds `describe` counts by type, tag, status and trust |
+| `/akb/v1/bundles/<ns>/graph` | the typed link graph: concept nodes and declared, inverse and body edges with tier and contradiction state |
+| `/akb/v1/bundles/<ns>/ontology` | registered ontologies, type→class mappings with concept counts, coverage, the `rdfs:subClassOf` tree of the classes in use and the SKOS concept tree of the bundle's RDF files |
+| `/akb/v1/bundles/<ns>/versions` | every tag of the held bundle's repository naming a bundle of `<ns>`: digest, held flag, level and report summary |
+| `/akb/v1/bundles/<ns>/reports/<digest>` | the validation report stored as a referrer of that bundle manifest |
 | `/akb/v1/resolve?from=&ref=` | resolution in the exact §9.2 order, with the explain trace |
-| `/akb/v1/concepts/<ns>/<id>` | the `ai-xf://ns/id` concept (frontmatter verbatim) with OCI provenance (§9.8) |
+| `/akb/v1/concepts/<ns>/<id>` | the `ai-xf://ns/id` concept (frontmatter verbatim) with OCI provenance (§9.8), `backlinks` from every held bundle and its `successors` chain |
 | `/akb/v1/search?q=&namespace=&limit=` | BM25 across bundles; hits carry `namespace`, `id`, `ref` (§9.7); `limit=0` returns none |
 | `/akb/v1/schemas/{okf,aixf}[.jsonld\|.json\|.shacl.ttl]` | LinkML schema, JSON-LD context, JSON Schema, SHACL shapes |
 | `/akb/v1/token` | Docker/oras token exchange (`GET`), and the OAuth2 form flow (`POST`, `grant_type=password`), scoped per repository |
@@ -254,6 +258,18 @@ curl -H 'Accept: application/ld+json' localhost:5000/akb/v1/concepts/akb/trust-t
 - `scripts/oci-conformance.sh` runs the official distribution-spec conformance suite: pull, push, content discovery and content management all pass, including sha512 digests. It runs against filesystem storage, and against S3 with `AKB_CONFORMANCE_STORAGE=s3` using `scripts/s3-emulator.sh` (moto).
 - `scripts/oras-interop.sh` checks push, pull, copy, attach and discover in both directions with `oras`, including referrers-tag mode.
 - Both run in CI.
+
+## Ontology viewer
+
+[`apps/ontology-viewer`](apps/ontology-viewer/README.md) is a read-only web frontend to an akb-server registry: the federation, bundles and their versions, concepts with backlinks and successor chains, the typed link graph, ontology mappings and OWL/SKOS trees, search, and validation reports. A Bun server serves the React app and proxies `/akb/v1` and bundle layers, adding `AKB_REGISTRY_TOKEN` server-side so the token never reaches the browser; akb-wasm computes neighbourhoods and the type hierarchy in the browser.
+
+```bash
+cd apps/ontology-viewer && bun install && bun run wasm
+AKB_REGISTRY_URL=http://localhost:5000 bun run dev   # or: bun run build && bun run start
+bun run e2e                                           # real akb-server + Chromium, every view
+```
+
+It ships as a container image (`apps/ontology-viewer/Dockerfile`) and deploys to Cloudflare next to the registry ([`deploy/cloudflare-viewer`](deploy/cloudflare-viewer/README.md), [docs/DEPLOY-CLOUDFLARE.md](docs/DEPLOY-CLOUDFLARE.md#the-ontology-viewer)); `scripts/viewer-smoke.sh <url>` checks a running one.
 
 ## MCP server
 

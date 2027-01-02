@@ -380,6 +380,14 @@ pub fn spawn_daemon(exe: &Path, dir: &Path, wait: Duration) -> std::io::Result<(
     if is_running(dir) {
         return Ok(());
     }
+    // No daemon runs, so a token file left by a stopped or replaced one is stale. Remove it
+    // before spawning, or the wait below could see the new socket with the old token and the
+    // caller's hello would be refused ("bad token").
+    match std::fs::remove_file(dir.join("token")) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
     let mut cmd = std::process::Command::new(exe);
     cmd.args(["memory", "serve"])
         .env("AKB_DAEMON_DIR", dir)

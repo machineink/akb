@@ -4,7 +4,7 @@
     {
       "name": "Application",
       "definition": "A software application.",
-      "count": 3,
+      "count": 4,
       "class": "schema:SoftwareApplication"
     },
     {

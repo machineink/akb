@@ -1,0 +1,17 @@
+{
+  "namespace": "akb",
+  "nodes": [
+    { "id": "a", "ref": "akb/a", "type": "Software Component", "title": "A", "status": "active", "trust_tier": "unverified" },
+    { "id": "b", "ref": "akb/b", "type": "Software Component", "title": "B", "status": "active", "trust_tier": "human-reviewed" },
+    { "id": "c", "ref": "akb/c", "type": "Specification", "title": "C", "status": "active", "trust_tier": "unverified" },
+    { "id": "d", "ref": "akb/d", "type": "Term", "title": "D", "status": "deprecated", "trust_tier": "unverified" },
+    { "id": "e", "ref": "akb/e", "type": "Term", "title": "E", "status": "active", "trust_tier": "unverified" }
+  ],
+  "edges": [
+    { "from": "a", "to": { "id": "b" }, "rel": "depends-on", "origin": "declared", "tier": "unverified" },
+    { "from": "b", "to": { "id": "a" }, "rel": "depended-on-by", "origin": "inverse" },
+    { "from": "b", "to": { "namespace": "akb", "id": "c" }, "rel": "implements", "origin": "declared" },
+    { "from": "c", "to": { "id": "d" }, "rel": "relates-to", "origin": "body" },
+    { "from": "a", "to": { "namespace": "ext", "id": "x" }, "rel": "relates-to", "origin": "declared", "state": "contested" }
+  ]
+}

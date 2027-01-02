@@ -6,6 +6,8 @@ target
 pkg
 **/node_modules
 deploy
+# apps/ontology-viewer builds with its own Dockerfile.dockerignore.
+apps
 docs
 scripts
 testdata

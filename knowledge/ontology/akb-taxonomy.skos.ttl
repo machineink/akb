@@ -15,7 +15,7 @@ bundle:type\/Application a skos:Concept ;
 	skos:prefLabel "Application" ;
 	skos:inScheme bundle:scheme ;
 	skos:topConceptOf bundle:scheme ;
-	skos:note "concept count: 3" ;
+	skos:note "concept count: 4" ;
 	skos:exactMatch schema:SoftwareApplication .
 bundle:type\/Attested\%20Computation a skos:Concept ;
 	skos:prefLabel "Attested Computation" ;
@@ -150,7 +150,7 @@ bundle:tag\/okf a skos:Concept ;
 bundle:tag\/ontology a skos:Concept ;
 	skos:prefLabel "ontology" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 2" .
+	skos:note "concept count: 3" .
 bundle:tag\/org a skos:Concept ;
 	skos:prefLabel "org" ;
 	skos:inScheme bundle:scheme ;
@@ -182,4 +182,4 @@ bundle:tag\/validation a skos:Concept ;
 bundle:tag\/wasm a skos:Concept ;
 	skos:prefLabel "wasm" ;
 	skos:inScheme bundle:scheme ;
-	skos:note "concept count: 5" .
+	skos:note "concept count: 6" .

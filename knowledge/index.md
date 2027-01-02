@@ -10,7 +10,7 @@ What akb is and how it is built: the specifications it implements, its crates an
 
 # Directories
 
-* [applications/](applications/) - 3 concepts
+* [applications/](applications/) - 4 concepts
 * [components/](components/) - 11 concepts
 * [computations/](computations/) - 1 concept
 * [concepts/](concepts/) - 11 concepts

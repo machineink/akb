@@ -24,6 +24,7 @@ use std::sync::{Arc, RwLock};
 use akb_aixf::conformance::{LevelReport, conformance_level};
 use akb_aixf::federation::Federation;
 use akb_aixf::identity::AixfBundle;
+use akb_aixf::links::{TypedGraph, typed_graph};
 use akb_aixf::manifest::Vocabularies;
 use akb_oci::digest::Digest;
 use akb_oci::pack::{UnpackLimits, UnpackOptions, unpack_bundle_reader};
@@ -37,6 +38,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use crate::config::{Config, NamespacePolicy};
+use crate::ontology::{BundleOntology, bundle_ontology};
 use crate::storage::Storage;
 
 /// Storage key of the persisted index.
@@ -79,6 +81,10 @@ pub struct Held {
     /// Ontology class IRI per concept ID: the `x-okf-class` override or the type mapping of
     /// the bundle's `.okf/ontology.yaml`, when the layer has one.
     pub ontology_classes: BTreeMap<String, String>,
+    /// The ontology view (`GET /akb/v1/bundles/<namespace>/ontology`, without `namespace`).
+    pub ontology: Arc<Value>,
+    /// The typed link graph (§6).
+    pub graph: Arc<TypedGraph>,
 }
 
 impl Held {
@@ -178,25 +184,20 @@ struct LoadedBundle {
     bundle: AixfBundle,
     level: LevelReport,
     report: Report,
-    ontology_classes: BTreeMap<String, String>,
+    ontology: BundleOntology,
+    graph: TypedGraph,
 }
 
-/// The ontology class IRI of every concept of the bundle unpacked at `dir` whose
-/// `x-okf-class` override or type is mapped by its `.okf/ontology.yaml` (empty without one).
-fn ontology_classes(dir: &Path, bundle: &AixfBundle) -> BTreeMap<String, String> {
-    if !dir.join(".okf/ontology.yaml").is_file() {
-        return BTreeMap::new();
-    }
-    match akb_ontology::OntologyManager::open(dir) {
-        Ok(mgr) => bundle
-            .okf
-            .concepts
-            .iter()
-            .filter_map(|c| Some((c.id.clone(), mgr.class_iri_for_concept(c)?)))
-            .collect(),
-        Err(e) => {
-            tracing::warn!(error = %e, "unreadable ontology registry; serving JSON-LD without ontology types");
-            BTreeMap::new()
+impl LoadedBundle {
+    fn held(self, record: HeldRecord) -> Held {
+        Held {
+            record,
+            bundle: self.bundle,
+            level: self.level,
+            report: self.report,
+            ontology_classes: self.ontology.classes,
+            ontology: Arc::new(self.ontology.view),
+            graph: Arc::new(self.graph),
         }
     }
 }
@@ -301,7 +302,8 @@ async fn ensure_unpacked(
     Ok(true)
 }
 
-/// Load the bundle unpacked at `dir`; compute its level, findings and ontology classes.
+/// Load the bundle unpacked at `dir`; compute its level, findings, ontology view and typed
+/// graph.
 fn load_dir(dir: &Path) -> Result<LoadedBundle, String> {
     let bundle = AixfBundle::load(dir).map_err(|e| format!("load bundle: {e}"))?;
     let level = conformance_level(&bundle);
@@ -309,12 +311,14 @@ fn load_dir(dir: &Path) -> Result<LoadedBundle, String> {
     let mut report = validate::validate(&bundle.okf, opts);
     report.extend(akb_aixf::validate::validate(&bundle, opts));
     report.sort();
-    let ontology_classes = ontology_classes(dir, &bundle);
+    let ontology = bundle_ontology(dir, &bundle);
+    let graph = typed_graph(&bundle);
     Ok(LoadedBundle {
         bundle,
         level,
         report,
-        ontology_classes,
+        ontology,
+        graph,
     })
 }
 
@@ -471,12 +475,7 @@ impl FederationIndex {
             .await
             .map_err(|e| format!("index task: {e}"))
             .and_then(|r| r);
-        let LoadedBundle {
-            bundle,
-            level,
-            report,
-            ontology_classes,
-        } = match loaded {
+        let loaded = match loaded {
             Ok(l) => l,
             Err(e) => {
                 if fresh {
@@ -486,7 +485,12 @@ impl FederationIndex {
             }
         };
 
-        let declared = bundle.manifest.as_ref().and_then(|m| m.namespace.clone());
+        let declared = loaded
+            .bundle
+            .manifest
+            .as_ref()
+            .and_then(|m| m.namespace.clone());
+        let (level, report) = (&loaded.level, &loaded.report);
         let mut reasons: Vec<String> = vec![];
         match (self.policy.namespace, &declared) {
             (NamespacePolicy::Match, Some(ns)) => {
@@ -550,8 +554,8 @@ impl FederationIndex {
                 }),
             ));
         }
-        let held = declared.map(|ns| Held {
-            record: HeldRecord {
+        let held = declared.map(|ns| {
+            loaded.held(HeldRecord {
                 namespace: ns,
                 repository: repo.to_string(),
                 tag: tags.first().map(|t| t.to_string()),
@@ -561,11 +565,7 @@ impl FederationIndex {
                 layer_digest: layer_desc.digest.to_string(),
                 size: layer_desc.size,
                 pushed_at: Instant::now().to_rfc3339(),
-            },
-            bundle,
-            level,
-            report,
-            ontology_classes,
+            })
         });
         Ok(Candidate { held })
     }
@@ -817,16 +817,7 @@ impl FederationIndex {
             let loaded = tokio::task::spawn_blocking(move || load_dir(&dir)).await;
             match loaded {
                 Ok(Ok(loaded)) => {
-                    map.insert(
-                        r.namespace.clone(),
-                        Held {
-                            record: r,
-                            bundle: loaded.bundle,
-                            level: loaded.level,
-                            report: loaded.report,
-                            ontology_classes: loaded.ontology_classes,
-                        },
-                    );
+                    map.insert(r.namespace.clone(), loaded.held(r));
                 }
                 Ok(Err(e)) => {
                     tracing::warn!(namespace = %r.namespace, error = %e, "cannot reload bundle")

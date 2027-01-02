@@ -30,6 +30,7 @@
 * **Creation**: [akb command line](applications/akb-cli.md) by pi-agent/claude-opus-5-5
 * **Creation**: [akb MCP server](applications/akb-mcp-server.md) by pi-agent/claude-opus-5-5
 * **Creation**: [akb registry](applications/akb-registry.md) by pi-agent/claude-opus-5-5
+* **Creation**: [akb ontology viewer](applications/akb-ontology-viewer.md) by pi-agent/claude-opus-5-5
 * **Creation**: [Upstream OKF reference bundles](datasets/upstream-reference-bundles.md) by pi-agent/claude-opus-5-5
 * **Creation**: [okfcli test data](datasets/okfcli-testdata.md) by pi-agent/claude-opus-5-5
 * **Creation**: [AI-XF examples and fixtures](datasets/aixf-fixtures.md) by pi-agent/claude-opus-5-5

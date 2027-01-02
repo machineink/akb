@@ -54,6 +54,7 @@ akb push ──► akb-oci ── pack (deterministic tar+gzip) ── manifest 
                      on PUT of an AI-XF bundle: verify · unpack · AixfBundle · policy ◄───┘
                                                                                           │
 consumers ◄── /akb/v1/federation (source: oci, ref, digest) · /resolve (§9.2) · /concepts · /search
+              /bundles/<ns>[/graph|/ontology|/versions|/reports/<digest>]
    │
 akb federation pull ──► .akb/oci/sha512/<hex>/ ──► Federation::load treats the entry as held (offline)
 ```
@@ -64,6 +65,7 @@ akb federation pull ──► .akb/oci/sha512/<hex>/ ──► Federation::load 
 - **The federation index holds the newest push per namespace.** A pushed bundle layer is streamed into a hashed spool file (capped by `--max-bundle-size`), unpacked under `akb-index/<alg>/<hex>/`, loaded and checked against the push policy; refused pushes leave neither the unpacked directory nor an empty repository behind. A namespace held from one repository cannot be taken over from another unless the pusher may push to the holder or to `<prefix>/<namespace>`. Deleting the held manifest falls back to the best remaining tagged bundle of the namespace, and GC removes index entries whose manifest no repository holds.
 - **Referrers carry evidence about a bundle.** Validation reports (`application/vnd.akb.validation-report.v1+json`), signatures and SBOMs are OCI artifacts whose `subject` is the bundle manifest. Discovery uses the v1.1 referrers API, or the referrers tag schema on registries without it. `akb federation pull --require-report` turns that evidence into a gate.
 - **Storage is a trait.** It has filesystem, in-memory and S3-compatible (`object_store`; Cloudflare R2 via `r2://`) backends. All three pass the same storage test suite and the full conformance suite. GC is mark-and-sweep over every manifest, including referrers and index children, with a grace period for blobs not yet referenced.
+- **Held bundles are precomputed once.** Loading a bundle into the index computes its level, findings, typed link graph (`akb_aixf::links::typed_graph`) and ontology view (registered ontologies, mappings, coverage, OWL and SKOS trees; `bins/akb-server/src/ontology.rs`), so `/akb/v1/bundles/<ns>/graph` and `/ontology` only serialise. `/versions` and `/reports/<digest>` read tags and referrers from storage per request.
 - **Resolution is the same code everywhere.** The server's `/akb/v1/resolve`, the offline `akb aixf resolve` and the library all call `akb_aixf::federation::Federation::resolve`.
 
 ## RDF, JSON-LD and schemas

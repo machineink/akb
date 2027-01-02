@@ -1,0 +1,62 @@
+// The akb ontology viewer on Cloudflare: a Worker routes every request to one Container running
+// the viewer (apps/ontology-viewer), which reads an akb-server registry over HTTPS. The viewer
+// keeps no state. See docs/DEPLOY-CLOUDFLARE.md, "The ontology viewer".
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "akb-ontology-viewer",
+  "main": "src/index.ts",
+  "upload_source_maps": true,
+  "compatibility_date": "2026-12-20",
+  "observability": {
+    // Worker logs plus the container's stdout/stderr.
+    "enabled": true
+  },
+
+  "containers": [
+    {
+      "class_name": "AkbViewer",
+      // Durable Object scheduling policy (public beta), as for akb-registry: the Durable Object
+      // picks the image and instance type in ctx.container.start().
+      "scheduling_policy": "durable_object",
+      "images": {
+        // Built from the repository root (linux/amd64) with apps/ontology-viewer/Dockerfile and its
+        // Dockerfile.dockerignore; available to the Durable Object as ctx.container.images.viewer.
+        "viewer": {
+          "dockerfile": "../../apps/ontology-viewer/Dockerfile",
+          "build_context": "../.."
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "AKB_VIEWER", "class_name": "AkbViewer" }]
+  },
+  "exports": {
+    "AkbViewer": { "type": "durable-object", "storage": "sqlite" }
+  },
+
+  // Non-secret configuration. AKB_REGISTRY_URL and AKB_VIEWER_* are passed to the container.
+  "vars": {
+    // The akb-server registry the viewer reads: the akb-registry Worker's URL or its custom
+    // domain. Pass it at deploy time with --var AKB_REGISTRY_URL:https://…; the Worker refuses
+    // to start the container while this placeholder is not a URL.
+    "AKB_REGISTRY_URL": "https://akb-registry.<your-subdomain>.workers.dev",
+    // Seconds the viewer reuses a registry API response.
+    "AKB_VIEWER_CACHE_SECONDS": "30",
+
+    // Worker-side settings (not passed to the container).
+    // Named instance type: lite, basic, standard-1, standard-2, standard-3 or standard-4.
+    "AKB_CONTAINER_INSTANCE_TYPE": "basic",
+    // Minutes the container keeps running after the last request (1..360).
+    "AKB_CONTAINER_SLEEP_AFTER_MINUTES": "15"
+  },
+
+  // Optional secret: AKB_REGISTRY_TOKEN, the credential the viewer presents to a registry that
+  // runs with AKB_SERVER_PRIVATE=true (a pull-only scoped token is enough). It stays inside the
+  // container and never reaches browsers. Set it with `wrangler secret put AKB_REGISTRY_TOKEN`.
+
+  // Custom domain (TLS terminated by Cloudflare).
+  // Machine Ink's deployment. Forks: change the hostname, or remove routes to use *.workers.dev.
+  "routes": [{ "pattern": "akb.machineink.dev", "custom_domain": true }],
+  "workers_dev": false
+}

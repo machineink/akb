@@ -1,0 +1,13 @@
+# Build context of apps/ontology-viewer/Dockerfile (BuildKit reads <Dockerfile>.dockerignore
+# instead of the root .dockerignore): the Cargo workspace for akb-wasm and this app's sources.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+!bins/
+!apps/ontology-viewer/
+**/target
+**/node_modules
+**/*.rs.bk
+apps/ontology-viewer/dist
+apps/ontology-viewer/Dockerfile*
