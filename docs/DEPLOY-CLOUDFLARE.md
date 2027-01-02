@@ -17,6 +17,7 @@ The files:
 | [`deploy/cloudflare/src/index.ts`](../deploy/cloudflare/src/index.ts) | The Worker and the `AkbRegistry` Durable Object that starts, readies, routes to and upgrades the container. |
 | [`.github/workflows/deploy-cloudflare.yml`](../.github/workflows/deploy-cloudflare.yml) | CI deploy, run by hand (`workflow_dispatch`); release tags never deploy. It skips cleanly when no Cloudflare secrets are set. |
 | [`scripts/smoke-test.sh`](../scripts/smoke-test.sh) | End-to-end check of any akb-server URL, local or deployed. |
+| [`deploy/cloudflare-viewer/`](../deploy/cloudflare-viewer/), [`apps/ontology-viewer/Dockerfile`](../apps/ontology-viewer/Dockerfile), [`scripts/viewer-smoke.sh`](../scripts/viewer-smoke.sh) | The optional [ontology viewer](#the-ontology-viewer) in front of the registry. |
 
 ## Architecture
 
@@ -374,6 +375,71 @@ The script uses the `akb` CLI. It picks `$AKB` if set, else `akb` on `PATH`, els
 It exits non-zero if any check fails. Plain-`http://` URLs automatically get `--insecure`.
 
 The test writes `kb/akb:smoke` into the target registry. Re-pushing identical content produces the same digest, so repeated runs add no data.
+
+## The ontology viewer
+
+The [ontology viewer](../apps/ontology-viewer/README.md) is a read-only web frontend to the registry: federation, bundles and versions, concepts, the link graph, ontology mappings and class trees, search and validation reports. It deploys as a second, independent Worker with its own Container, in the same pattern as the registry:
+
+```
+ browser ──HTTPS──▶ Worker akb-ontology-viewer ──▶ Durable Object AkbViewer "viewer"
+                                                     │ ctx.container.getTcpPort(8080)
+                                                     ▼
+                                   Container: bun dist/server.js (apps/ontology-viewer/Dockerfile)
+                                                     │ HTTPS, AKB_REGISTRY_TOKEN added here
+                                                     ▼
+                                   akb-registry (AKB_REGISTRY_URL): /akb/v1/*, /v2/*/blobs/*
+```
+
+| Path | What it is |
+|---|---|
+| [`apps/ontology-viewer/Dockerfile`](../apps/ontology-viewer/Dockerfile) | Multi-stage build from the repository root: the akb-wasm web module (Rust, `wasm-bindgen --target web`), the Bun production build, and an `oven/bun` slim runtime running `dist/server.js` as the non-root `bun` user on port 8080. `Dockerfile.dockerignore` next to it limits the context to the Cargo workspace and the app. |
+| [`deploy/cloudflare-viewer/wrangler.jsonc`](../deploy/cloudflare-viewer/wrangler.jsonc) | Worker `akb-ontology-viewer`, Container (`durable_object` scheduling policy, `linux/amd64`), Durable Object, vars. |
+| [`deploy/cloudflare-viewer/src/index.ts`](../deploy/cloudflare-viewer/src/index.ts) | The Worker and the `AkbViewer` Durable Object: starts the container with the registry settings, waits for `/healthz`, drains and replaces it on an image change, refuses writes before waking it. |
+| [`scripts/viewer-smoke.sh`](../scripts/viewer-smoke.sh) | Read-only check of a running viewer, local or deployed. |
+
+**Registry access: public URL, not a Service Binding.** The viewer process inside the container calls the registry, not the Worker, and it follows the registry's Bearer challenge, whose token realm is the registry's public URL. A [Service Binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/) to the `akb-registry` Worker would only help if the container's egress were routed through an outbound handler and the realm rewritten. The container therefore starts with `enableInternet: true` and reaches the registry over HTTPS, like any other client.
+
+**Stateless.** The viewer keeps only caches (registry responses for `AKB_VIEWER_CACHE_SECONDS`, blobs by digest), so the container can sleep and restart freely, and the Worker gates traffic on `/healthz` rather than `/readyz`: a registry that is still cold-starting does not keep the viewer's pages from loading (they report the registry's errors themselves).
+
+### Configuration
+
+| Name | Kind | Default here | Meaning |
+|---|---|---|---|
+| `AKB_REGISTRY_URL` | var | placeholder (`https://akb-registry.<your-subdomain>.workers.dev`) | The registry's base URL: the `akb-registry` Worker URL or its custom domain. Pass it with `--var AKB_REGISTRY_URL:https://…`. The Worker refuses to start the container (`503`) while it is not an `http(s)://` URL. |
+| `AKB_REGISTRY_TOKEN` | **secret** (optional) | none | Credential for a registry with `AKB_SERVER_PRIVATE=true`: a bearer token, or `user:secret` for Basic. A pull-only scoped token (`AKB_SERVER_TOKENS_JSON` entry with `"pull": ["kb/*"]` and no push) is enough. It is used inside the container only; browsers never receive it. |
+| `AKB_VIEWER_CACHE_SECONDS` | var | `30` | How long the viewer reuses a registry API response. Every `AKB_VIEWER_*` var is passed to the container. |
+| `AKB_CONTAINER_INSTANCE_TYPE` | var (Worker only) | `basic` | Named instance type. `basic` (1 GiB) covers the viewer's blob cache (at most 256 MiB). |
+| `AKB_CONTAINER_SLEEP_AFTER_MINUTES` | var (Worker only) | `15` | Inactivity timeout, 1 to 360 minutes. |
+
+As for the registry, a running container keeps the environment it started with; new values apply on its next start.
+
+### Deploy
+
+Prerequisites are those of the registry (Workers Paid plan, Node.js 22.19+, Docker, a logged-in Wrangler), plus a deployed registry that holds at least one bundle.
+
+```bash
+cd deploy/cloudflare-viewer
+npm ci
+npm run check            # wrangler types + tsc --noEmit
+npm run build            # offline: wrangler deploy --dry-run --outdir dist --containers-rollout=none
+
+# Only for a private registry: a pull-only token, kept as a Worker secret.
+npx wrangler secret put AKB_REGISTRY_TOKEN
+
+npx wrangler deploy --var AKB_REGISTRY_URL:https://akb-registry.<subdomain>.workers.dev
+```
+
+Wrangler builds `apps/ontology-viewer/Dockerfile` from the repository root for `linux/amd64` (the wasm stage compiles `crates/wasm`, so the first build takes several minutes), pushes the image and uploads the Worker. For a custom domain, uncomment `routes` in `wrangler.jsonc`. To protect the viewer of a private registry, put [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/applications/) in front of it: anyone who can reach the viewer can read what its token can read.
+
+### Smoke check
+
+```bash
+scripts/viewer-smoke.sh https://akb-ontology-viewer.<subdomain>.workers.dev
+```
+
+Through the viewer it checks `/healthz`, waits for `/readyz` (the viewer reaches its registry; `SMOKE_READY_TIMEOUT`, default 180 s), the index HTML and its `Content-Security-Policy`, `/api/bundles`, the first bundle and its first concept, that bundle's graph and ontology, its layer through `/oci` (digest verified), `/akb-wasm/akb_wasm.js`, that no response carries a registry challenge, and that writes get `405`. It pushes nothing. Locally, run the viewer (`bun run build && bun run start` in `apps/ontology-viewer`) against an akb-server that holds a bundle and point the script at it.
+
+CI checks the configuration (`cloudflare-viewer-config`: type check and `wrangler deploy --dry-run`), builds and runs the image (`ontology-viewer-image`), and runs the viewer's end-to-end test against a real akb-server (`ontology-viewer`). No workflow deploys the viewer.
 
 ## Cloudflare documentation used
 
