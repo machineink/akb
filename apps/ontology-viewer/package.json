@@ -11,6 +11,7 @@
     "build": "bun scripts/build.ts",
     "wasm": "bash scripts/wasm-web.sh",
     "test": "bun test",
+    "e2e": "bun scripts/e2e.ts",
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
@@ -24,6 +25,7 @@
     "@types/d3-force": "^3.0.10",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "playwright": "1.66.1",
     "typescript": "^7.1.2"
   }
 }
