@@ -449,7 +449,7 @@ The `deploy-viewer` job:
 ### Smoke check
 
 ```bash
-scripts/viewer-smoke.sh https://akb-ontology-viewer.<subdomain>.workers.dev
+scripts/viewer-smoke.sh https://akb.machineink.dev
 ```
 
 Through the viewer it checks `/healthz`, waits for `/readyz` (the viewer reaches its registry; `SMOKE_READY_TIMEOUT`, default 180 s), the index HTML and its `Content-Security-Policy`, `/api/bundles`, the first bundle and its first concept, that bundle's graph and ontology, its layer through `/oci` (digest verified), `/akb-wasm/akb_wasm.js`, that no response carries a registry challenge, and that writes get `405`. It pushes nothing. Locally, run the viewer (`bun run build && bun run start` in `apps/ontology-viewer`) against an akb-server that holds a bundle and point the script at it.

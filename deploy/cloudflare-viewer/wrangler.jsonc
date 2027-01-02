@@ -49,13 +49,14 @@
     "AKB_CONTAINER_INSTANCE_TYPE": "basic",
     // Minutes the container keeps running after the last request (1..360).
     "AKB_CONTAINER_SLEEP_AFTER_MINUTES": "15"
-  }
+  },
 
   // Optional secret: AKB_REGISTRY_TOKEN, the credential the viewer presents to a registry that
   // runs with AKB_SERVER_PRIVATE=true (a pull-only scoped token is enough). It stays inside the
   // container and never reaches browsers. Set it with `wrangler secret put AKB_REGISTRY_TOKEN`.
 
   // Custom domain (TLS terminated by Cloudflare).
-  // "routes": [{ "pattern": "kb.example.com", "custom_domain": true }],
-  // "workers_dev": false
+  // Machine Ink's deployment. Forks: change the hostname, or remove routes to use *.workers.dev.
+  "routes": [{ "pattern": "akb.machineink.dev", "custom_domain": true }],
+  "workers_dev": false
 }
