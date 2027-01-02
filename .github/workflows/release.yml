@@ -648,7 +648,8 @@ jobs:
         run: |
           tag=latest
           case "$VERSION" in *-*) tag=next ;; esac
-          for t in "assets/akb-wasm-$VERSION.tgz" "assets/pi-akb-memory-$VERSION.tgz"; do
+          # "./": a bare assets/<name>.tgz is read as a GitHub owner/repo shorthand by npm.
+          for t in "./assets/akb-wasm-$VERSION.tgz" "./assets/pi-akb-memory-$VERSION.tgz"; do
             name=$(tar -xzOf "$t" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).name')
             if npm view "$name@$VERSION" version > /dev/null 2>&1; then echo "::notice::$name@$VERSION is already published"; continue; fi
             npm publish "$t" --access public --provenance --tag "$tag"
@@ -681,7 +682,8 @@ jobs:
         run: |
           tag=latest
           case "$VERSION" in *-*) tag=next ;; esac
-          for t in "assets/akb-wasm-$VERSION.tgz" "assets/pi-akb-memory-$VERSION.tgz"; do
+          # "./": a bare assets/<name>.tgz is read as a GitHub owner/repo shorthand by npm.
+          for t in "./assets/akb-wasm-$VERSION.tgz" "./assets/pi-akb-memory-$VERSION.tgz"; do
             npm publish "$t" --registry https://npm.pkg.github.com --tag "$tag" || {
               name=$(tar -xzOf "$t" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0)).name')
               npm view "$name@$VERSION" version --registry https://npm.pkg.github.com > /dev/null 2>&1 \
