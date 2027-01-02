@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `Bundle.fromLayer`: a bundle read from an akb OCI bundle layer (tar+gzip, as packed by
 //! `akb push` / `akb_oci::pack_bundle`), entirely in memory.
 //!

@@ -393,4 +393,13 @@ The specs are vendored in `docs/`.
 
 ## License
 
-Apache-2.0
+Apache-2.0. Every source file carries an [SPDX](https://spdx.dev/) header:
+
+```
+SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+SPDX-License-Identifier: Apache-2.0
+```
+
+`scripts/spdx-headers.py` adds missing headers and CI checks them with `--check`. Third-party
+material (testdata/, the vendored ontologies in crates/ontology/builtin/) keeps its own licence;
+see [NOTICE](NOTICE).

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Namespaces and the IRIs the projection introduces beyond the LinkML schemas.
 //!
 //! Frontmatter keys keep the IRIs of the LinkML schemas (`okf:conceptType`,

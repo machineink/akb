@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # oras <-> akb interoperability against akb-server.
 #
 #   1. AI-XF bundles are sha512 artifacts on akb-server by default (--bundle-digest sha512):

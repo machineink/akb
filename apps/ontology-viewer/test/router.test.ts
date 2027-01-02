@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 import { describe, expect, test } from "bun:test";
 import { href, parseHash, parseRef, refHref } from "../src/app/router.ts";
 

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Ontology tooling for OKF bundles.
 //!
 //! A bundle's ontology state lives in the repository next to the bundle, in

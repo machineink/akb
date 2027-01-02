@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /**
  * The viewer's Bun server: serves the single-page app, proxies the registry's read-only
  * `/akb/v1` API under `/api/*` and bundle layers under `/oci/:repo/blobs/:digest`, and adds

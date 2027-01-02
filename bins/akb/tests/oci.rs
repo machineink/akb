@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `akb push`, `akb pull`, `akb attach`, `akb discover`, `akb federation pull`, `akb get` and
 //! `akb aixf resolve <server>` against an akb-server started in-process.
 

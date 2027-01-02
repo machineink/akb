@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 """Package release binaries into akb-<version>-<target>.tar.gz (Unix) or .zip (Windows).
 
     scripts/package-release.py <version> <target> <bin-dir> <out-dir>

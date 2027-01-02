@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1.7
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 #
 # akb-server: OCI Distribution v1.1 registry for OKF/AI-XF knowledge bundles.
 #

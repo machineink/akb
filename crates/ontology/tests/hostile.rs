@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! A hostile `.okf/ontology.yaml` must not make the manager read or delete files outside the bundle.
 
 use akb_ontology::OntologyManager;

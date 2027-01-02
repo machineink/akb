@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Server-side client of the akb-server registry. It follows the registry's Bearer challenge
  * (Docker token flow): a request is sent with the token last issued for its kind of path; on

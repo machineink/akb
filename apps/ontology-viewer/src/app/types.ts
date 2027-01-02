@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /** Response shapes of akb-server's `/akb/v1` API (see README: Design). */
 
 export type TrustTier = "unverified" | "machine-confirmed" | "human-reviewed" | (string & {});

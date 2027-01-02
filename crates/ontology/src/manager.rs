@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The ontology registry of a bundle: `.okf/ontology.yaml` and `.okf/ontologies/`.
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Instance validation against a [`SchemaView`].
 //!
 //! The rules follow LinkML semantics with the OKF consumer rules of OKF v0.3

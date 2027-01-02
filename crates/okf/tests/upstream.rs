@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The four upstream reference bundles and the okfcli testdata load and validate with zero errors.
 
 use std::path::PathBuf;

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Transport-agnostic tool registry. Every tool takes a JSON object and returns
 //! JSON; errors are [`OkfError`] envelopes. The rmcp server in [`crate::server`]
 //! is one adapter; tests and other transports call [`Toolbox::call`] directly.

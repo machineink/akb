@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! rmcp (official MCP Rust SDK) adapter: serves the [`Toolbox`] over stdio.
 
 use std::sync::Arc;

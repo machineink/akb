@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // Settings layering and knowledge-bundle discovery (no akb binary needed).
 
 import { test } from "node:test";

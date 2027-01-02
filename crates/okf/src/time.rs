@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! RFC 3339 timestamps as OKF v0.3 §5 defines them.
 //!
 //! Two forms are valid: a `date-time` with an explicit offset

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Appendix D canonical serialisation and content hash (§5.7).
 //!
 //! [`canonicalize`] writes one exact byte sequence for a concept's data (frontmatter mapping

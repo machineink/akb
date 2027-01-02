@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 """Generate the README diagrams in docs/diagrams/*.svg.
 
     python3 scripts/gen-diagrams.py            # write the SVGs

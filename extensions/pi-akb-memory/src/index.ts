@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // pi-akb-memory: akb memory for pi (ADR 0001).
 //
 // - Tools for the akb memory functions (recall, get, context, remember, update, verify, link,

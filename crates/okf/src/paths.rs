@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Link and path-field resolution (OKF v0.3 §6).
 //!
 //! 1. A value with a URI scheme is an absolute URL.

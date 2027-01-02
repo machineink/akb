@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Run the OCI Distribution Spec conformance suite against akb-server.
 #
 # Builds akb-server, starts it on a free loopback port with a temporary storage, builds the

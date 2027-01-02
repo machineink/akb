@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Merge, split, retirement and redirects (§6.6).
 //!
 //! A deprecated concept names its successor with OKF's `superseded_by` (a path) and/or a

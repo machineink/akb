@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { type Route, href, parseHash } from "./router.ts";
 import { BundleView } from "./views/Bundle.tsx";

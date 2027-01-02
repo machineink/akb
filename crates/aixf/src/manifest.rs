@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Bundle and federation manifests (§9.3, §9.5, §10.3).
 //!
 //! Both are plain YAML read with the OKF YAML 1.2 core-schema reader, so a short git SHA

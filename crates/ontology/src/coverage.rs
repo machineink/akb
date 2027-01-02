@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Coverage of a bundle's types by ontology classes.
 
 use std::collections::BTreeMap;

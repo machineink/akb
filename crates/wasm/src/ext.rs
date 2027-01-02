@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Extension bindings: LinkML (and AI-XF when available).
 
 use akb_okf::SpecVersion;

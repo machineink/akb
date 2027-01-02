@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 use std::path::PathBuf;
 
 use akb_okf::bundle::{Bundle, InputFile};

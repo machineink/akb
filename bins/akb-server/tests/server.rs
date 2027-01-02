@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! akb-server end to end: OCI push/pull of AI-XF bundles with the akb-oci client, the
 //! federation API (§9.5 manifest, §9.2 resolution, §9.7 search, §9.8 concepts), push policy,
 //! auth (scoped tokens and the token flow), referrers (`attach`/`discover` with the referrers

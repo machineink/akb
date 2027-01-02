@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /** A response body with the headers the viewer forwards to the browser. */
 export interface CachedResponse {
   status: number;

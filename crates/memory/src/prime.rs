@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `akb prime`: a short briefing that re-orients an agent that lost its session.
 //!
 //! It covers:

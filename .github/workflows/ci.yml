@@ -21,6 +21,8 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
+      - name: Every source file has an SPDX header
+        run: python3 scripts/spdx-headers.py --check
       - name: README diagrams are up to date
         run: |
           python3 scripts/gen-diagrams.py --check

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! # akb-oci
 //!
 //! OKF/AI-XF knowledge bundles as OCI artifacts (AI-XF Appendix C, OCI Distribution Spec

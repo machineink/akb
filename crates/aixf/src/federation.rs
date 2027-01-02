@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Federation (§9): several bundles held together, and the one resolution order of §9.2.
 //!
 //! A qualified reference resolves in the named bundle only (id, then alias with a warning);

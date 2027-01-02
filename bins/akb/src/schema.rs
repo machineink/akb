@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `akb schema`: machine-readable CLI metadata. Commands, flags, types and defaults come from
 //! the clap definition; output formats, exit codes and file effects come from the tables
 //! below, which `tests/cli_consistency.rs` checks against the commands' behaviour.

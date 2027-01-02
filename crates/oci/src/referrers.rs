@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Referrers (OCI Distribution Spec v1.1 "Listing Referrers", Image Spec `subject`): attach an
 //! artifact to a manifest and discover the artifacts attached to one.
 //!

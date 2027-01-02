@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! SHACL Core shapes (Turtle) from a [`SchemaView`].
 //!
 //! The shapes validate the triples produced by [`crate::rdf::project_instance`]:

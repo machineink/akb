@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Errors of the registry client and the bundle push/pull flows.
 
 use serde::Deserialize;

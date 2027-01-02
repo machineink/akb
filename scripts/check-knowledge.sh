@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Check that knowledge/ is exactly what scripts/build-knowledge.sh produces.
 #
 # Rebuilds the bundle into a temporary directory and compares it with the

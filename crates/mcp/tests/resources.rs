@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `Toolbox::resources` and `Toolbox::read_resource`: the `akb-memory://<namespace>` resources that
 //! change notifications name can be listed and read.
 

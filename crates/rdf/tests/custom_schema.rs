@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Projection, SHACL, SPARQL and JSON-LD with a schema that extends AI-XF.
 
 use akb_okf::bundle::{Bundle, InputFile};

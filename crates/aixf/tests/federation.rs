@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Federation resolution (§9.2): the E15 vectors (`tests/fixtures/e15`, copied from
 //! `experiments/e15-precedence` with `cases.json` and `cases-followup.json`) and the
 //! `testdata/aixf-federation` fixture.

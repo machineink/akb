@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Appendix D canonical form, cross-checked byte for byte with `tools/ai-xf-canon.py`.
 //!
 //! `tests/fixtures/canonical-hashes.json` holds the reference content hash of every concept

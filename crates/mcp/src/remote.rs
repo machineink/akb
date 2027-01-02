@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Client of the per-user memory daemon (ADR 0001 §7) and the pieces both ends share: the
 //! runtime directory, the endpoint name, the access token and the wire protocol.
 //!

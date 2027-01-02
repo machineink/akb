@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Build the akb NuGet packages from release archives.
 #
 #   packaging/nuget/pack.sh <archives-dir> <version> [out-dir]     # default out-dir: ./nupkg

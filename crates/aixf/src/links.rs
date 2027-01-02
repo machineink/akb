@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Typed relationships (§6): the rel vocabulary, link objects, `to` classification, edge
 //! trust tiers and the typed graph with synthesized inverses.
 

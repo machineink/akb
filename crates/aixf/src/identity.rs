@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Stable identity (§5.2), aliases (§6.6) and the [`AixfBundle`].
 
 use std::collections::{BTreeSet, HashMap};

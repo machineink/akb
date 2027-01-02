@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! SHACL validation of a projection with Grafeo.
 //!
 //! [`validate`] loads the projection into the default graph of an in-memory

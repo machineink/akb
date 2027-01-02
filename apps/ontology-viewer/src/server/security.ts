@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /**
  * The Content-Security-Policy of every viewer response: scripts and styles only from the
  * viewer itself (no inline script), `wasm-unsafe-eval` only so akb-wasm can compile, and

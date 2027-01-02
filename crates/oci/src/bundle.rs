@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Push and pull whole bundles, and the local pull cache that lets a federation manifest's
 //! `source: oci` entries resolve offline (AI-XF §9.5, Appendix C).
 

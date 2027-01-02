@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The vendored built-in ontologies: each parses, imports without a network, maps a type that
 //! survives a reopen, and gives full coverage; suggestions use their classes.
 

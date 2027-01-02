@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // Tests against the real `akb` binary (PI_AKB_TEST_BIN, default ../../target/debug/akb).
 
 import { after, before, describe, test } from "node:test";

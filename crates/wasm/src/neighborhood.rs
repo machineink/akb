@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `bundle.neighborhood(id, depth)`: the part of the typed graph within `depth` edges of one
 //! concept.
 

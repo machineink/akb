@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 import { api } from "../api.ts";
 import { Await, Badge, BundleNav, ErrorView, useAsync } from "../components.tsx";
 import { href } from "../router.ts";

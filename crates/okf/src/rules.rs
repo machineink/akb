@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Stable rule IDs (`okf/<family>/<check>`) with per-spec-version severities.
 //!
 //! Rule IDs are a public contract: CI and agents suppress or promote findings

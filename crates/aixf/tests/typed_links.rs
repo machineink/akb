@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Typed graph with inverse edges (§6.3, §6.4), contradictions (§6.5), lifecycle (§6.6) and
 //! curation stats on `testdata/aixf-examples`.
 #![cfg(feature = "fs")]

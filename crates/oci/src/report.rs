@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Validation reports as referrers: a JSON document with the OKF, AI-XF, LinkML and SHACL
 //! findings of a bundle (the checks of `akb validate --aixf --linkml <schema> --shacl`), its
 //! AI-XF conformance level, and the digest of the bundle manifest it describes. It is attached

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! JSON-LD 1.1 `@context` from a [`SchemaView`].
 //!
 //! The context reproduces the triples of

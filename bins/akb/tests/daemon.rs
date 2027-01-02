@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The per-user memory daemon and the `akb mcp` proxy (ADR 0001 §7).
 
 use std::path::{Path, PathBuf};

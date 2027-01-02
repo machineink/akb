@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Build the akb knowledge bundle (knowledge/) with the akb CLI only.
 #
 # The bundle describes this project: the specifications it implements, its

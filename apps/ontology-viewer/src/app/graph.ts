@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 /**
  * The link graph of one bundle for display: edge filters, the neighbourhood of a focus
  * concept (the TypeScript fallback for akb-wasm's `neighborhood`) and a force layout.

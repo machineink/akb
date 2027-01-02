@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Serde model of the LinkML metamodel subset used by the OKF and AI-XF schemas.
 //!
 //! The structs tolerate unknown metamodel keys (no `deny_unknown_fields`), so

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! YAML 1.2 (core schema) reader producing ordered JSON values.
 //!
 //! OKF v0.3 §4 requires frontmatter to parse as a YAML 1.2 mapping with the

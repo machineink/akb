@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # One-time setup of npm trusted publishing (OIDC) for the akb npm packages.
 #
 #   npm login                                   # an owner of the @machineink org, with 2FA

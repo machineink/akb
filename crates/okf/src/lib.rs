@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! # akb-okf
 //!
 //! A WASM-safe implementation of the [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format)

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `Toolbox::call` checks arguments against each tool's input schema: unknown names, wrong types,
 //! missing required arguments and blank `if_match` are usage errors, never silently ignored.
 

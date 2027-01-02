@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Start akb-server locally with temporary storage and run scripts/smoke-test.sh against it.
 #
 # Needs no network, Go or Docker, so it runs on any machine that builds akb.

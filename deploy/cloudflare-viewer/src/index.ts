@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // Cloudflare Worker in front of the akb ontology viewer running in a Cloudflare Container.
 //
 // Every request goes to one named Durable Object (`AkbViewer`, instance "viewer"), which owns one

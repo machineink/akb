@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! SKOS / OWL exports of a bundle's types and tags, and RDF projection enrichment.
 
 use std::collections::BTreeMap;

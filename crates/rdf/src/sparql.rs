@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! SPARQL over a projection with Oxigraph or Grafeo.
 //!
 //! [`query`] loads the projection (and any extra Turtle documents, e.g. ontologies)

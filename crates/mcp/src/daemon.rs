@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The per-user memory daemon (ADR 0001 §7): `akb memory serve`.
 //!
 //! It serves `memory_*` tool calls to `akb mcp` proxies over a same-user local socket (named pipe

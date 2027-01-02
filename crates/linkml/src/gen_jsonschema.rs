@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! JSON Schema (draft 2020-12) from a [`SchemaView`].
 //!
 //! The JSON Schema approximates [`crate::validate`]: one `$defs` entry per

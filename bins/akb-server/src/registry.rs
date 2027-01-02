@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The OCI Distribution Spec v1.1 API under `/v2/` (end-1 … end-13, `_catalog`).
 //!
 //! Repository names may be nested (`kb/payments`), so routing is done here: the path is split

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Conformance ladder (§11) and AI-XF findings, mirrored against `tools/ai-xf-validate.py`.
 #![cfg(feature = "fs")]
 

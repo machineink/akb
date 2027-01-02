@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! In-memory storage, for tests and throwaway registries.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};

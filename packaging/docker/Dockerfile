@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1.7
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 #
 # Release images for GitHub Packages (ghcr.io/machineink/akb, ghcr.io/machineink/akb-server).
 # They are built from the statically linked musl release binaries, so nothing is compiled here

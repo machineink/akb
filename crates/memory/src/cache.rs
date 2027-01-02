@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! An in-process cache of loaded memory bundles (ADR 0001 §7), used by the daemon.
 //!
 //! An entry is valid while the bundle's [`fingerprint`] is unchanged. The fingerprint covers

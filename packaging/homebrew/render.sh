@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Render the Homebrew formula (packaging/homebrew/akb.rb.template) with real SHA-256 sums.
 #
 #   packaging/homebrew/render.sh [--url-base URL] <version> <SHA256SUMS | archives-dir> [out]

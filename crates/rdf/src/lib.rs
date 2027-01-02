@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! RDF projection of OKF v0.3 / AI-XF bundles, with SPARQL and SHACL backends.
 //!
 //! - [`project`]: turn a [`akb_okf::Bundle`] into RDF triples. Frontmatter goes

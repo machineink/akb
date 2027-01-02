@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // Transports to akb memory: the daemon's socket (JSON-RPC, ADR 0001 §7) or the `akb` CLI.
 // Both run the same Toolbox code in akb, so results are the same; the socket adds the daemon's
 // cache, change notifications and session registry.

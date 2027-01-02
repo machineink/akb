@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! The OCI manifest of a bundle artifact and its Appendix C annotations.
 
 use std::collections::BTreeMap;

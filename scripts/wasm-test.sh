@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# SPDX-License-Identifier: Apache-2.0
 # Build the WASM bindings and smoke-test them under Node.
 set -euo pipefail
 cd "$(dirname "$0")/.."

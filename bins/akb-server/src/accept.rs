@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! `Accept` negotiation (RFC 9110 §12.5.1), shared by `/v2/` manifests and `/akb/v1/`.
 //!
 //! Every `Accept` header value is split into media ranges with their `q` (the parameter name

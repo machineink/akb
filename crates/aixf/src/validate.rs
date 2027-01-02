@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! AI-XF findings as a [`akb_okf::validate::Report`], with stable rule IDs
 //! `aixf/<family>/<check>`.
 //!

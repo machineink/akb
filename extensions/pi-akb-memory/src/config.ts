@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // Settings, later wins:
 //   defaults
 //   < <agent dir>/settings.json "akbMemory"  < <agent dir>/akb-memory.json

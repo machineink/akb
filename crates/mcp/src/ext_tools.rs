@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 //! Extension tools (AI-XF, LinkML, SPARQL/SHACL, ontology, memory).
 
 use akb_okf::envelope::OkfError;

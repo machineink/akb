@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+// SPDX-License-Identifier: Apache-2.0
 // Briefing, injection rendering and the knowledge tools against a fake `akb` (no binary needed).
 // Test names carry the finding they cover (pi-ext F<n>).
 
