@@ -291,7 +291,9 @@ new components/akb-server.md --type "Software Component" --title "akb-server" \
 - The held version of a namespace is its newest push, not its highest version. Deleting it
   falls back to the best remaining tagged bundle of the namespace in that repository.
 - Federation API under \`/akb/v1/\`: the federation manifest, §9.2 resolution,
-  \`ai-xf://namespace/id\` concepts with provenance, and federated search.
+  \`ai-xf://namespace/id\` concepts with provenance, backlinks and successor chains, and
+  federated search; per bundle, the typed link graph, the ontology view (mappings, coverage,
+  OWL and SKOS trees), its tagged versions and their validation reports.
 - Storage on the filesystem, in memory, or S3-compatible object storage including Cloudflare R2;
   mark-and-sweep GC with a grace period, which also removes unpacked bundles no repository
   holds; upload-session expiry.
@@ -362,6 +364,7 @@ new applications/akb-registry.md --type Application --title "akb registry" \
 | \`/akb/v1/federation\` | federation.ai-xf.yaml of held bundles: \`source: oci\`, \`ref\`, \`digest\` |
 | \`/akb/v1/resolve?from=&ref=\` | resolution in the exact AI-XF §9.2 order, with warnings |
 | \`/akb/v1/concepts/<namespace>/<id>\` | the \`ai-xf://namespace/id\` concept with its OCI provenance |
+| \`/akb/v1/bundles/<namespace>/{graph,ontology,versions}\` | a held bundle's typed link graph, ontology view and tagged versions |
 | \`/akb/v1/search?q=\` | BM25 across bundles; hits carry namespace, id and ref |
 | \`/metrics\`, \`/healthz\`, \`/readyz\` | operations |
 

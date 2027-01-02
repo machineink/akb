@@ -46,7 +46,9 @@ links:
 - The held version of a namespace is its newest push, not its highest version. Deleting it
   falls back to the best remaining tagged bundle of the namespace in that repository.
 - Federation API under `/akb/v1/`: the federation manifest, §9.2 resolution,
-  `ai-xf://namespace/id` concepts with provenance, and federated search.
+  `ai-xf://namespace/id` concepts with provenance, backlinks and successor chains, and
+  federated search; per bundle, the typed link graph, the ontology view (mappings, coverage,
+  OWL and SKOS trees), its tagged versions and their validation reports.
 - Storage on the filesystem, in memory, or S3-compatible object storage including Cloudflare R2;
   mark-and-sweep GC with a grace period, which also removes unpacked bundles no repository
   holds; upload-session expiry.
