@@ -4,9 +4,11 @@ description = "Ontology tooling for OKF bundles: registry, import, type mapping,
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-# Apache-2.0 for akb's code, AND the licences of the vendored ontologies in builtin/ (each file's
-# SPDX-License-Identifier; the LicenseRefs are defined in README.md and the repository's NOTICE).
-license = "Apache-2.0 AND CC-BY-4.0 AND CC-BY-1.0 AND MIT AND PDDL-1.0 AND W3C-20150513 AND OGC-1.0 AND Community-Spec-1.0 AND LicenseRef-D3FEND-Terms-of-Use AND LicenseRef-MITRE-ATTACK-Terms-of-Use AND LicenseRef-Aerospace-SPARTA-Terms-of-Service AND LicenseRef-CWE-Terms-of-Use AND LicenseRef-W3C-Document-License"
+# Apache-2.0 for akb's code, AND the licences of the curated and vendored ontologies in builtin/
+# (each file's SPDX-License-Identifier). Cargo accepts only SPDX License List identifiers, so the
+# terms without one (LicenseRef-* in the file headers) are listed in README.md and the repository's
+# NOTICE instead.
+license = "Apache-2.0 AND CC-BY-4.0 AND CC-BY-1.0 AND CC-BY-SA-3.0 AND MIT AND PDDL-1.0 AND W3C-20150513 AND OGC-1.0 AND Community-Spec-1.0"
 repository.workspace = true
 authors.workspace = true
 keywords.workspace = true

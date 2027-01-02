@@ -4,6 +4,9 @@ description = "OCI Distribution registry for OKF/AI-XF knowledge bundles, with A
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+# Apache-2.0 only: akb-server links akb-ontology but never calls `builtin_turtle`, so the linker
+# drops the embedded ontologies (a release build contains none of their text, checked with
+# `strings target/release/akb-server | grep -c 'Vendored for akb-ontology'`, which prints 0).
 license.workspace = true
 repository.workspace = true
 authors.workspace = true

@@ -350,8 +350,9 @@ fn ontology_builtins_lists_each_and_import_works_for_each() {
     assert_eq!(akb(&["init", &b]).0, 0);
     for builtin in builtins {
         let name = builtin["name"].as_str().unwrap();
-        let vendored = builtin["origin"] == "vendored";
-        assert_eq!(builtin["license"].is_string(), vendored, "{builtin}");
+        // Curated and vendored built-ins report their file's SPDX licence; generated ones none.
+        let generated = builtin["origin"] == "generated";
+        assert_eq!(builtin["license"].is_string(), !generated, "{builtin}");
         assert!(builtin["source"].is_string(), "{builtin}");
         let (code, v, out) = akb(&["ontology", "import", &b, name]);
         assert_eq!(code, 0, "{name}: {out}");

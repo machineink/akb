@@ -4,7 +4,10 @@ description = "akb: agentic-first command-line toolkit for the Open Knowledge Fo
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# The akb binary embeds akb-ontology's curated and vendored ontologies, so it carries the same
+# licence expression (see crates/ontology/Cargo.toml); the terms without an SPDX identifier are in
+# NOTICE.
+license = "Apache-2.0 AND CC-BY-4.0 AND CC-BY-1.0 AND CC-BY-SA-3.0 AND MIT AND PDDL-1.0 AND W3C-20150513 AND OGC-1.0 AND Community-Spec-1.0"
 repository.workspace = true
 authors.workspace = true
 keywords.workspace = true

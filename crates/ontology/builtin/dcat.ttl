@@ -1,4 +1,15 @@
-# Curated core of DCAT Version 3 (W3C Recommendation, 2024-08-22) for akb-ontology.
+# Data Catalog Vocabulary (DCAT) - Version 3: core classes and properties, curated for akb-ontology
+# Source: https://www.w3.org/ns/dcat.ttl
+# Source: https://www.w3.org/TR/2024/REC-vocab-dcat-3-20240822/
+# Version: 3 (W3C Recommendation 2024-08-22)
+# Licence: CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/), the dcterms:license of the DCAT 3 RDF (https://www.w3.org/ns/dcat.ttl); the Recommendation text is under the W3C Software and Document License (https://www.w3.org/copyright/software-license-2023/)
+# SPDX-License-Identifier: CC-BY-4.0
+# SPDX-FileCopyrightText: 2024 World Wide Web Consortium
+# SPDX-FileCopyrightText: 2026 Machine Ink and akb contributors
+# Attribution: Data Catalog Vocabulary (DCAT) - Version 3, W3C Dataset Exchange Working Group, Copyright (c) 2024 World Wide Web Consortium, https://www.w3.org/ns/dcat, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
+# Licence verified: 2027-01-02
+# Curated for akb-ontology (modified): a subset of DCAT 3 written by akb with the official IRIs, labels and definitions, not a copy of the upstream file.
+
 @prefix dcat: <http://www.w3.org/ns/dcat#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .
 @prefix owl: <http://www.w3.org/2002/07/owl#> .
