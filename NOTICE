@@ -29,6 +29,10 @@ SPDX License List are written as these LicenseRefs, each defined in the headers 
 - LicenseRef-W3C-Document-License: the W3C Document License,
   https://www.w3.org/Consortium/Legal/copyright-documents
 
+The akb-ontology crate, which embeds these files, declares the SPDX expression Apache-2.0 (akb's
+code) AND the licences of the files: CC-BY-4.0, CC-BY-1.0, MIT, PDDL-1.0, W3C-20150513, OGC-1.0,
+Community-Spec-1.0 and the LicenseRefs above.
+
 The files:
 
 - cwe.ttl, capec.ttl, cve.ttl, cvss.ttl, attack.ttl: the SEPSES CWE, CAPEC, CVE, CVSS and ATT&CK

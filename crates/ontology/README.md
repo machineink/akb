@@ -73,5 +73,25 @@ AttackPattern → `capec:CAPEC`, Countermeasure → `d3fend:DefensiveTechnique`,
 `itsmo:ITService`, Release → `doap:Version`, …). No open
 ontology defines an ITIL Incident or Problem; those types stay unmatched.
 
-Part of [akb](https://github.com/machineink/akb), the agentic knowledge base. Licensed under
-Apache-2.0; the vendored ontologies keep their own licences (see above).
+Part of [akb](https://github.com/machineink/akb), the agentic knowledge base. akb's code is
+licensed under Apache-2.0; the vendored ontologies keep their own licences (see above). The
+crate's `license` is therefore the SPDX expression `Apache-2.0 AND CC-BY-4.0 AND CC-BY-1.0 AND MIT
+AND PDDL-1.0 AND W3C-20150513 AND OGC-1.0 AND Community-Spec-1.0 AND
+LicenseRef-D3FEND-Terms-of-Use AND LicenseRef-MITRE-ATTACK-Terms-of-Use AND
+LicenseRef-Aerospace-SPARTA-Terms-of-Service AND LicenseRef-CWE-Terms-of-Use AND
+LicenseRef-W3C-Document-License`. The `LicenseRef`s name terms that have no SPDX identifier:
+
+- `LicenseRef-D3FEND-Terms-of-Use`: the D3FEND Terms of Use, <https://d3fend.mitre.org/tou/>
+  (`d3fend`);
+- `LicenseRef-MITRE-ATTACK-Terms-of-Use`: the MITRE ATT&CK Terms of Use,
+  <https://attack.mitre.org/resources/legal-and-branding/terms-of-use/> (ATT&CK content embedded
+  in `d3fend`);
+- `LicenseRef-Aerospace-SPARTA-Terms-of-Service`: the Aerospace SPARTA Terms of Service,
+  <https://sparta.aerospace.org/terms-of-service> (SPARTA content embedded in `d3fend`);
+- `LicenseRef-CWE-Terms-of-Use`: the CWE Terms of Use,
+  <https://cwe.mitre.org/about/termsofuse.html> (CWE names embedded in `d3fend`);
+- `LicenseRef-W3C-Document-License`: the W3C Document License,
+  <https://www.w3.org/Consortium/Legal/copyright-documents> (`vcard`, `dqv`).
+
+`spdx` is used under Community-Spec-1.0's copyright licence (section 1) only; akb does not opt
+into its section 2 patent terms.

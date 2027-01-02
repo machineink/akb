@@ -569,6 +569,21 @@ mod tests {
         }
     }
 
+    /// The crate's `license` (Cargo.toml) names every licence of the vendored files.
+    #[test]
+    fn crate_license_covers_every_vendored_licence() {
+        let crate_license: Vec<&str> = env!("CARGO_PKG_LICENSE").split(" AND ").collect();
+        assert_eq!(crate_license[0], "Apache-2.0", "akb's own code");
+        for b in BUILTINS
+            .iter()
+            .filter(|b| b.origin == BuiltinOrigin::Vendored)
+        {
+            for id in b.license.expect("vendored").split(" AND ") {
+                assert!(crate_license.contains(&id), "{}: {id}", b.name);
+            }
+        }
+    }
+
     /// Every upstream triple survives vendoring (`rapper -c` on d3fend.ttl and swo.owl). SWO is
     /// stored as N-Triples because rapper's Turtle writer drops the 79 `rdf:type swrl:AtomList`
     /// triples of its SWRL rule lists.

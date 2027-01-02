@@ -1398,6 +1398,14 @@ upstream file.
   Adding SPDX 3.0.1 took the release `akb` from 31,872,488 bytes to 32,061,416: **+188,928 bytes**
   (+0.6%), about its 184,060 bytes of Turtle.
 - **Packaging.** `cargo package --list -p akb-ontology` includes `builtin/d3fend.ttl.gz` and
-  `builtin/swo.ttl.gz` (the crate's `include` lists `builtin/*.ttl.gz`); the crate packages as
-  48 files, 2.6 MiB (1.4 MiB compressed), and `cargo publish --workspace --dry-run` (CI's
-  `publish-dry-run` job) passes.
+  `builtin/swo.ttl.gz` (the crate's `include` lists `builtin/*.ttl.gz`); with `spdx.ttl` the
+  crate packages as 49 files, 2.8 MiB (1.4 MiB compressed), and `cargo publish --workspace
+  --dry-run` (CI's `publish-dry-run` job) passes.
+- **Crate licence.** `akb-ontology`'s `license` is `Apache-2.0` (akb's code) `AND` every
+  licence of the vendored files: `CC-BY-4.0 AND CC-BY-1.0 AND MIT AND PDDL-1.0 AND W3C-20150513
+  AND OGC-1.0 AND Community-Spec-1.0` and the five `LicenseRef`s
+  ([SPDX licence identifiers](#spdx-licence-identifiers)). crates.io validates `license` with the
+  `spdx` crate (0.13.8, `allow_unknown: false`), which rejects identifiers that are not on the SPDX
+  License List but accepts `LicenseRef-<name>`; this expression parses in that mode. A unit test
+  (`crate_license_covers_every_vendored_licence`) checks that it names every vendored licence.
+  The repository has no licence checker (no `cargo-deny` configuration) to update.
