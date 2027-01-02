@@ -94,6 +94,18 @@ const CASES: &[Case] = &[
         map: ("Indicator", "stix:Indicator"),
     },
     Case {
+        name: "d3fend",
+        namespace: "http://d3fend.mitre.org/ontologies/d3fend.owl#",
+        classes: &[
+            "d3fend:DefensiveTechnique",
+            "d3fend:OffensiveTechnique",
+            "d3fend:DigitalArtifact",
+            "d3fend:DefensiveTactic",
+        ],
+        property: Some("d3fend:counters"),
+        map: ("Countermeasure", "d3fend:DefensiveTechnique"),
+    },
+    Case {
         name: "oslc",
         namespace: "http://open-services.net/ns/core#",
         classes: &["oslc:ServiceProvider", "oslc:Discussion", "oslc:Comment"],
@@ -179,6 +191,18 @@ const CASES: &[Case] = &[
         classes: &["adms:Asset", "adms:AssetDistribution", "adms:Identifier"],
         property: Some("adms:identifier"),
         map: ("Asset", "adms:Asset"),
+    },
+    // SWO classes have opaque identifiers: SWO_0000001 is "software", SWO_0000002 "licence".
+    Case {
+        name: "swo",
+        namespace: "http://www.ebi.ac.uk/swo/",
+        classes: &[
+            "swo:SWO_0000001",
+            "swo:SWO_0000002",
+            "swo:license/SWO_1000005",
+        ],
+        property: Some("swo:SWO_9001002"),
+        map: ("Software", "swo:SWO_0000001"),
     },
     Case {
         name: "time",
@@ -356,6 +380,14 @@ fn suggestions_use_the_new_builtins() {
         ("Service", "itsmo:ITService"),
         ("Observation", "sosa:Observation"),
         ("Release", "doap:Version"),
+        ("Countermeasure", "d3fend:DefensiveTechnique"),
+        ("Defensive Technique", "d3fend:DefensiveTechnique"),
+        ("Offensive Technique", "d3fend:OffensiveTechnique"),
+        ("Digital Artifact", "d3fend:DigitalArtifact"),
+        ("Artifact", "d3fend:DigitalArtifact"),
+        ("Mitigation", "stix:CourseOfAction"),
+        ("Software", "swo:SWO_0000001"),
+        ("License", "swo:SWO_0000002"),
     ];
     // Any of these is a good first choice.
     let expected_any = [

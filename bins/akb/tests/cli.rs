@@ -339,6 +339,10 @@ fn ontology_builtins_lists_each_and_import_works_for_each() {
     assert_eq!(v["command"], "ontology builtins");
     let builtins = v["builtins"].as_array().unwrap();
     assert_eq!(v["count"].as_u64(), Some(builtins.len() as u64));
+    // The gzip-compressed built-ins are listed and imported like the others.
+    for name in ["d3fend", "swo"] {
+        assert!(builtins.iter().any(|b| b["name"] == name), "{name}");
+    }
     let d = tempfile::tempdir().unwrap();
     let b = d.path().join("b").display().to_string();
     assert_eq!(akb(&["init", &b]).0, 0);

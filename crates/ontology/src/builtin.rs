@@ -11,11 +11,15 @@
 //!   unmodified (except for a provenance header, and where needed RDF/XML to
 //!   Turtle conversion or a merge of modules into one document) by
 //!   `docs/ontologies/vendor.sh`. Licences and the reasons for the selection
-//!   are in `docs/ontologies/ANALYSIS.md`; attributions in `NOTICE`.
+//!   are in `docs/ontologies/ANALYSIS.md`; attributions in `NOTICE`. The two
+//!   large ones, `d3fend` and `swo`, are embedded gzip-compressed and
+//!   decompressed on use.
+
+use std::io::Read;
 
 use serde::Serialize;
 
-use crate::Result;
+use crate::{OntologyError, Result};
 
 /// How a built-in ontology is produced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -85,7 +89,7 @@ const SEPSES: &str =
 const OSLC: &str = "https://docs.oasis-open-projects.org/oslc-op";
 
 /// Every built-in ontology.
-pub const BUILTINS: [Builtin; 32] = [
+pub const BUILTINS: [Builtin; 34] = [
     curated(
         "skos",
         "http://www.w3.org/2004/02/skos/core#",
@@ -192,6 +196,13 @@ pub const BUILTINS: [Builtin; 32] = [
         "MIT",
         "https://github.com/Cyber-Terrain-Ontology/stones/blob/v0.3.1/ontologies/stones-merged.ttl",
     ),
+    vendored(
+        "d3fend",
+        "http://d3fend.mitre.org/ontologies/d3fend.owl#",
+        "MITRE D3FEND 1.7.0: a knowledge graph of cybersecurity countermeasures",
+        "MIT + D3FEND Terms of Use",
+        "https://d3fend.mitre.org/ontologies/d3fend.ttl",
+    ),
     // IT service management and the software lifecycle (OASIS OSLC).
     vendored(
         "oslc",
@@ -264,6 +275,14 @@ pub const BUILTINS: [Builtin; 32] = [
         "CC-BY-4.0",
         "https://www.w3.org/ns/adms.ttl",
     ),
+    // SWO classes are `swo:SWO_0000001` (software); licences `swo:license/SWO_1000005` (Apache-2.0).
+    vendored(
+        "swo",
+        "http://www.ebi.ac.uk/swo/",
+        "The Software Ontology (SWO) 2023-03-05",
+        "CC-BY-4.0",
+        "http://purl.obolibrary.org/obo/swo.owl",
+    ),
     // Cross-cutting W3C vocabularies.
     vendored(
         "time",
@@ -329,11 +348,33 @@ pub fn builtin_names() -> String {
     BUILTINS.map(|b| b.name).join(", ")
 }
 
+/// The built-ins embedded gzip-compressed (by `vendor.sh`, `gzip -n -9`): each is several MB of
+/// Turtle, above the ~1 MB guideline for built-ins.
+const COMPRESSED: [(&str, &[u8]); 2] = [
+    ("d3fend", include_bytes!("../builtin/d3fend.ttl.gz")),
+    ("swo", include_bytes!("../builtin/swo.ttl.gz")),
+];
+
+/// Decompress an embedded built-in; an error names its file.
+fn gunzip(name: &str, gz: &[u8]) -> Result<String> {
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(gz)
+        .read_to_string(&mut text)
+        .map_err(|source| OntologyError::Io {
+            path: format!("embedded crates/ontology/builtin/{name}.ttl.gz"),
+            source,
+        })?;
+    Ok(text)
+}
+
 /// The Turtle text of a built-in ontology; `None` for an unknown name.
 pub fn builtin_turtle(name: &str) -> Result<Option<String>> {
     let Some(b) = builtin(name) else {
         return Ok(None);
     };
+    if let Some((_, gz)) = COMPRESSED.iter().find(|(n, _)| *n == b.name) {
+        return gunzip(b.name, gz).map(Some);
+    }
     let text = match b.name {
         "okf" => return Ok(Some(akb_linkml::to_owl_turtle(&akb_linkml::okf_view()?))),
         "aixf" => return Ok(Some(akb_linkml::to_owl_turtle(&akb_linkml::aixf_view()?))),
@@ -428,10 +469,45 @@ mod tests {
             }
             if b.origin == BuiltinOrigin::Vendored {
                 assert!(text.starts_with("# "), "{}: provenance header", b.name);
-                assert!(text.len() <= 1_048_576, "{}: {} bytes", b.name, text.len());
+                // Larger ontologies are embedded compressed; either way, at most 1 MiB each.
+                let embedded = COMPRESSED
+                    .iter()
+                    .find(|(n, _)| *n == b.name)
+                    .map_or(text.len(), |(_, gz)| gz.len());
+                assert!(embedded <= 1_048_576, "{}: {embedded} bytes", b.name);
             }
         }
         assert!(builtin("nope").is_none());
         assert!(builtin_names().starts_with("skos, dcterms, "));
+    }
+
+    #[test]
+    fn compressed_builtins_decompress_to_their_vendored_turtle() {
+        for (name, gz) in COMPRESSED {
+            assert_eq!(gz[..3], [0x1f, 0x8b, 8], "{name}: gzip, deflate");
+            // `gzip -n`: no file name, no time stamp, so vendor.sh rebuilds it byte for byte.
+            assert_eq!(gz[3] & 0x08, 0, "{name}: stored file name");
+            assert_eq!(gz[4..8], [0, 0, 0, 0], "{name}: time stamp");
+            let b = builtin(name).expect("registered");
+            assert_eq!(b.origin, BuiltinOrigin::Vendored);
+            let text = builtin_turtle(name).expect("decompress").expect("known");
+            assert!(text.len() > 4 * gz.len(), "{name}: {} bytes", text.len());
+            assert!(text.starts_with("# "), "{name}");
+            assert!(text.contains(b.namespace), "{name}");
+        }
+        let err = gunzip("broken", b"not gzip").expect_err("not gzip");
+        assert!(err.to_string().contains("broken.ttl.gz"), "{err}");
+    }
+
+    /// Every upstream triple survives vendoring (`rapper -c` on d3fend.ttl and swo.owl). SWO is
+    /// stored as N-Triples because rapper's Turtle writer drops the 79 `rdf:type swrl:AtomList`
+    /// triples of its SWRL rule lists.
+    #[test]
+    fn compressed_builtins_keep_every_upstream_triple() {
+        for (name, upstream) in [("d3fend", 47_824), ("swo", 34_428)] {
+            let text = builtin_turtle(name).expect("decompress").expect("known");
+            let info = parse_ontology(&text, OntologyFormat::Turtle).expect("parse");
+            assert_eq!(info.triples.len(), upstream, "{name}");
+        }
     }
 }

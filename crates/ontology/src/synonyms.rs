@@ -47,11 +47,36 @@ pub const TYPE_SYNONYMS: &[(&[&str], &[&str])] = &[
         ],
     ),
     (
-        &["mitigation", "countermeasure", "courseofaction"],
+        &["mitigation", "courseofaction"],
         &[
             "https://cyberterrain.org/ns/stones#CourseOfAction",
             "http://w3id.org/sepses/vocab/ref/attack#Mitigation",
+            "http://d3fend.mitre.org/ontologies/d3fend.owl#DefensiveTechnique",
         ],
+    ),
+    (
+        &["countermeasure", "defensivetechnique"],
+        &[
+            "http://d3fend.mitre.org/ontologies/d3fend.owl#DefensiveTechnique",
+            "https://cyberterrain.org/ns/stones#CourseOfAction",
+            "http://w3id.org/sepses/vocab/ref/attack#Mitigation",
+        ],
+    ),
+    (
+        &["offensivetechnique"],
+        &[
+            "http://d3fend.mitre.org/ontologies/d3fend.owl#OffensiveTechnique",
+            "http://w3id.org/sepses/vocab/ref/attack#Technique",
+        ],
+    ),
+    (
+        &["digitalartifact", "artifact", "artefact"],
+        &["http://d3fend.mitre.org/ontologies/d3fend.owl#DigitalArtifact"],
+    ),
+    (&["software"], &["http://www.ebi.ac.uk/swo/SWO_0000001"]),
+    (
+        &["license", "licence", "softwarelicense", "softwarelicence"],
+        &["http://www.ebi.ac.uk/swo/SWO_0000002"],
     ),
     (
         &["release", "version", "softwarerelease"],
@@ -109,6 +134,19 @@ mod tests {
         assert_eq!(
             synonym_classes("weakness")[0],
             "http://w3id.org/sepses/vocab/ref/cwe#CWE"
+        );
+        assert_eq!(
+            synonym_classes("Software License"),
+            ["http://www.ebi.ac.uk/swo/SWO_0000002"]
+        );
+        // A countermeasure is a D3FEND defensive technique first; a mitigation stays STIX/ATT&CK.
+        assert_eq!(
+            synonym_classes("Countermeasure")[0],
+            "http://d3fend.mitre.org/ontologies/d3fend.owl#DefensiveTechnique"
+        );
+        assert_eq!(
+            synonym_classes("mitigation")[0],
+            "https://cyberterrain.org/ns/stones#CourseOfAction"
         );
         assert!(synonym_classes("Incident").is_empty());
     }

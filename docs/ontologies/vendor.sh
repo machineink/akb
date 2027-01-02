@@ -3,12 +3,15 @@
 # upstream sources (see docs/ontologies/ANALYSIS.md for the selection and licences).
 #
 # Every file is vendored unmodified except for a provenance header and, where noted,
-# CRLF -> LF, RDF/XML -> Turtle (rapper) or a merge of several modules into one Turtle
+# CRLF -> LF, RDF/XML -> Turtle (rapper), RDF/XML -> N-Triples (rapper; SWO) or a merge of several modules into one Turtle
 # document (rapper: each module to N-Triples with module-scoped blank nodes, then one
 # Turtle serialisation; the owl:Ontology block of the master module is moved first so
 # that akb reads its title and version).
 #
-# Usage: docs/ontologies/vendor.sh [output dir]   (needs curl and rapper)
+# The two large ontologies (d3fend, swo) are stored gzip-compressed as <name>.ttl.gz, written
+# with `gzip -n -9` (no file name or time stamp) so that a rebuild is byte-for-byte identical.
+#
+# Usage: docs/ontologies/vendor.sh [output dir]   (needs curl, rapper and gzip)
 # RETRIEVED=<yyyy-mm-dd> overrides the retrieval date written into the headers.
 set -euo pipefail
 
@@ -65,6 +68,19 @@ rdfxml() {
     } >"$OUT/$name.ttl"
 }
 
+# rdfxml_nt <name> <url> <title> <version> <licence> <attribution>
+# RDF/XML to N-Triples, which is valid Turtle, for sources with triples on rdf:List nodes:
+# rapper's Turtle writer abbreviates lists as ( … ) and drops those triples, N-Triples keeps all.
+# The header says the file is stored gzip-compressed: follow with `compress <name>`.
+rdfxml_nt() {
+    local name=$1 url=$2
+    fetch "$url" "$WORK/$name.rdf"
+    {
+        header "$3" "$4" "$5" "$6" "this header and format conversion (RDF/XML to N-Triples, a subset of Turtle, with rapper $(rapper --version); lossless, unlike rapper's Turtle writer, which drops triples on rdf:List nodes); stored gzip-compressed" "$url"
+        rapper -q -i rdfxml -o ntriples "$WORK/$name.rdf" "$url"
+    } >"$OUT/$name.ttl"
+}
+
 # merge <name> <title> <version> <licence> <attribution> <master ontology IRI> <prefixes> <url>...
 # <prefixes>: space-separated `prefix=IRI` pairs for the Turtle output.
 merge() {
@@ -98,6 +114,17 @@ merge() {
             }
         ' "$WORK/$name.merged.ttl"
     } >"$OUT/$name.ttl"
+}
+
+# compress <name>: replace <name>.ttl by <name>.ttl.gz (deterministic: no name, no time stamp).
+compress() {
+    gzip -n -9 -f "$OUT/$1.ttl"
+}
+
+# comment_text <url>: a plain-text notice fetched from <url>, as Turtle comments.
+comment_text() {
+    fetch "$1" "$WORK/notice"
+    tr -d '\r' <"$WORK/notice" | sed -e 's/^/# /' -e 's/[ \t]*$//'
 }
 
 CCBY4="CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)"
@@ -140,6 +167,85 @@ ttl stix https://raw.githubusercontent.com/Cyber-Terrain-Ontology/stones/v0.3.1/
     "Copyright (c) 2026 Ryan Hohimer (Hohimer Intelligence Strategies LLC), https://github.com/Cyber-Terrain-Ontology/stones" \
     https://raw.githubusercontent.com/Cyber-Terrain-Ontology/stones/v0.3.1/LICENSE
 
+# MITRE D3FEND. Its Terms of Use authorise copies that reproduce MITRE's copyright designation
+# and the licence, and the file embeds ATT&CK, ATLAS, SPARTA and CWE content whose terms ask the
+# same; all of these notices are reproduced in the header. Plain-text licences are fetched; the
+# notices that exist only as web pages are quoted verbatim from the pages as retrieved (the SPARTA
+# paragraph from the D3FEND Terms of Use page, because sparta.aerospace.org serves an incomplete
+# TLS certificate chain). Stored gzip-compressed (3.7 MB of Turtle).
+D3FEND_URL=https://d3fend.mitre.org/ontologies/d3fend.ttl
+D3FEND_LICENSE=https://raw.githubusercontent.com/d3fend/d3fend-ontology/1.7.0/LICENSE.md
+ATLAS_LICENSE=https://raw.githubusercontent.com/mitre-atlas/atlas-data/da9ebf9b66e6902ad97c267e2a20af0bd996a60f/LICENSE
+fetch "$D3FEND_URL" "$WORK/d3fend.src"
+{
+    header "MITRE D3FEND: A knowledge graph of cybersecurity countermeasures" \
+        "1.7.0 (versionIRI http://d3fend.mitre.org/ontologies/d3fend/1.7.0/d3fend.owl, release date 2026-12-21)" \
+        "MIT (https://opensource.org/licenses/MIT; LICENSE.md at $D3FEND_LICENSE) and the D3FEND Terms of Use (https://d3fend.mitre.org/tou/); embedded MITRE ATT&CK, MITRE ATLAS, Aerospace SPARTA and CWE content is under its own terms (below)" \
+        "Copyright (c) 2022 The MITRE Corporation, https://d3fend.mitre.org/" \
+        "this header (line endings normalised to LF); stored gzip-compressed" "$D3FEND_URL"
+    echo "# Licence text ($D3FEND_LICENSE):"
+    comment_text "$D3FEND_LICENSE"
+    echo "#"
+    cat <<'EOF'
+# D3FEND Terms of Use (https://d3fend.mitre.org/tou/), quoted verbatim:
+#
+# LICENSE
+# The MITRE Corporation (MITRE) hereby grants you a non-exclusive,
+# royalty-free license to use D3FEND for research, development, and commercial
+# purposes. Any copy you make for such purposes is authorized provided that
+# you reproduce MITRE's copyright designation and this license in any such
+# copy.
+#
+# THIRD-PARTY LICENSES
+# This project makes use of MITRE ATT&CK®.
+# MITRE ATT&CK® and ATT&CK® are registered trademarks of
+# The MITRE Corporation. MITRE ATT&CK content is subject to the MITRE ATT&CK terms of use
+# (https://attack.mitre.org/resources/terms-of-use/).
+#
+# This project makes use of MITRE ATLAS™.
+# MITRE ATLAS™ and MITRE ATT&CK® are a trademark and registered trademark of The MITRE Corporation.
+# MITRE ATLAS content is subject to the ATLAS terms of use (https://atlas.mitre.org/terms).
+#
+# This project makes use of the Aerospace SPARTA ®.
+# ©2023 The Aerospace Corporation. This work is reproduced and distributed with the permission of The Aerospace Corporation.
+# SPARTA® Terms of Service - https://sparta.aerospace.org/terms-of-service
+# License
+# The Aerospace Corporation hereby grants you a non-exclusive, royalty-free license to use
+# SPARTA for research, development, and commercial purposes. Any copy you make for such purposes
+# is authorized provided that you reproduce Aerospace's copyright designation and this license
+# in any such copy.
+#
+# MITRE ATT&CK Terms of Use (https://attack.mitre.org/resources/legal-and-branding/terms-of-use/),
+# quoted verbatim:
+#
+# LICENSE
+# The MITRE Corporation (MITRE) hereby grants you a non-exclusive, royalty-free license to use
+# ATT&CK® for research, development, and commercial purposes. Any copy you make for such purposes
+# is authorized provided that you reproduce MITRE's copyright designation and this license in
+# any such copy.
+# "© 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of
+# The MITRE Corporation."
+#
+# CWE Terms of Use (https://cwe.mitre.org/about/termsofuse.html), quoted verbatim (the file
+# embeds CWE weakness names as d3f:CWE-<n> classes):
+#
+# CWE™ is free to use by any organization or individual for any research, development, and/or
+# commercial purposes, per these CWE Terms of Use. Accordingly, The MITRE Corporation hereby
+# grants you a non-exclusive, royalty-free license to use CWE for research, development, and
+# commercial purposes. Any copy you make for such purposes is authorized on the condition that
+# you reproduce MITRE’s copyright designation and this license in any such copy. CWE is a
+# trademark of The MITRE Corporation.
+# Copyright © 2006–2027, The MITRE Corporation. CWE, CWSS, CWRAF, and the CWE logo are
+# trademarks of The MITRE Corporation.
+#
+EOF
+    echo "# MITRE ATLAS licence ($ATLAS_LICENSE):"
+    comment_text "$ATLAS_LICENSE"
+    echo
+    tr -d '\r' <"$WORK/d3fend.src"
+} >"$OUT/d3fend.ttl"
+compress d3fend
+
 # ITSM and lifecycle: OASIS OSLC (Apache-2.0 header inside each file).
 OSLC=https://docs.oasis-open-projects.org/oslc-op
 OSLC_BY="Copyright OASIS Open (year in the file header below), https://open-services.net"
@@ -163,6 +269,14 @@ rdfxml doap https://raw.githubusercontent.com/ewilderj/doap/d164b82d38f7636fe78f
     "Copyright (c) 2004-2016 Edd Dumbill (Wilder-James), 2018- The DOAP Authors, https://github.com/ewilderj/doap"
 ttl adms https://www.w3.org/ns/adms.ttl "Asset Description Metadata Schema (ADMS) 2.0" "2.0 (issued 2023-04-05)" "$CCBY4" \
     "SEMIC (European Commission) and W3C, https://www.w3.org/ns/adms"
+# SWO publishes its imported OBO and EDAM terms inside swo.owl under CC-BY-4.0; EDAM itself is
+# CC-BY-SA-4.0 (docs/ontologies/ANALYSIS.md). Its SWRL rules type their list nodes
+# swrl:AtomList, hence N-Triples; stored gzip-compressed (4.3 MB of N-Triples).
+rdfxml_nt swo http://purl.obolibrary.org/obo/swo.owl "The Software Ontology (SWO)" \
+    "2023-03-05 (versionIRI http://www.ebi.ac.uk/swo/swo/releases/2023-03-05/swo.owl)" \
+    "$CCBY4 (terms:license in the file)" \
+    "Allyson Lister, Andy Brown, Duncan Hull, Helen Parkinson, James Malone, Jon Ison, Nandini Badarinarayan, Robert Stevens (the file's creators), https://github.com/allysonlister/swo. The file includes terms from OBI, IAO, RO, BFO, UO, GO and NCBITaxon (and a few APOLLO, OMO and PATO terms) and 25 EDAM classes, as published by SWO under CC-BY-4.0; EDAM itself is licensed CC-BY-SA-4.0 (https://edamontology.org)"
+compress swo
 
 # Cross-cutting W3C vocabularies.
 W3CDOC="W3C Document License (https://www.w3.org/Consortium/Legal/copyright-documents)"

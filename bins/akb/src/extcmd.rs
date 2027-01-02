@@ -530,7 +530,7 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
             &json!({"command": "ontology list", "bundle": bundle, "ontologies": open(&bundle)?.list(), "type_map": open(&bundle)?.config().type_map}),
         ),
         OntologyCmd::Builtins => out(
-            &json!({"command": "ontology builtins", "builtins": akb_ontology::BUILTINS, "count": akb_ontology::BUILTINS.len()}),
+            &json!({"command": "ontology builtins", "builtins": &akb_ontology::BUILTINS[..], "count": akb_ontology::BUILTINS.len()}),
         ),
         OntologyCmd::Import {
             bundle,
