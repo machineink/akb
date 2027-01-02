@@ -73,6 +73,14 @@ file stored gzip-compressed as <name>.ttl.gz).
   few APOLLO, OMO and PATO terms) and 25 classes of EDAM, as published by SWO under CC BY 4.0.
   EDAM itself (https://edamontology.org) is licensed CC BY-SA 4.0; reusing those EDAM classes
   beyond SWO may be subject to its share-alike terms.
+- spdx.ttl: System Package Data Exchange (SPDX) 3.0.1 model, version 3.0.1, retrieved from
+  https://spdx.org/rdf/3.0.1/spdx-model.ttl; developed by the SPDX working group (the SPDX
+  Project, a Linux Foundation project, https://spdx.dev/), Copyright (C) 2024 SPDX Project.
+  Licensed under the Community Specification License 1.0
+  (https://spdx.org/licenses/Community-Spec-1.0.html). This attribution and the one in the
+  file's header are those section 1.2 of the licence requires; the header quotes section 1
+  (copyright) verbatim. akb uses the file under section 1 only and does not opt into the patent
+  terms of section 2, so the licence text is not included in the repository root.
 - time.ttl: Time Ontology in OWL, Copyright 2006-2026 W3C and OGC,
   https://www.w3.org/TR/owl-time/, CC BY 4.0.
 - sosa.ttl: Sensor, Observation, Sample, and Actuator (SOSA) Ontology, Copyright 2017 W3C/OGC,

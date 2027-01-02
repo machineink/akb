@@ -206,6 +206,21 @@ const CASES: &[Case] = &[
         property: Some("swo:SWO_9001002"),
         map: ("Software", "swo:SWO_0000001"),
     },
+    // SPDX 3 classes sit under one namespace per profile: `spdx:Software/Package`.
+    Case {
+        name: "spdx",
+        namespace: "https://spdx.org/rdf/3.0.1/terms/",
+        classes: &[
+            "spdx:Software/Package",
+            "spdx:Software/Sbom",
+            "spdx:Core/Element",
+            "spdx:Build/Build",
+            "spdx:Security/Vulnerability",
+            "spdx:ExpandedLicensing/License",
+        ],
+        property: Some("spdx:Software/packageVersion"),
+        map: ("Package", "spdx:Software/Package"),
+    },
     Case {
         name: "time",
         namespace: "http://www.w3.org/2006/time#",
@@ -390,6 +405,13 @@ fn suggestions_use_the_new_builtins() {
         ("Mitigation", "stix:CourseOfAction"),
         ("Software", "swo:SWO_0000001"),
         ("License", "swo:SWO_0000002"),
+        // SPDX classes are shown as full IRIs: a CURIE local name cannot contain `/`.
+        (
+            "Package",
+            "https://spdx.org/rdf/3.0.1/terms/Software/Package",
+        ),
+        ("SBOM", "https://spdx.org/rdf/3.0.1/terms/Software/Sbom"),
+        ("Build", "https://spdx.org/rdf/3.0.1/terms/Build/Build"),
     ];
     // Any of these is a good first choice.
     let expected_any = [

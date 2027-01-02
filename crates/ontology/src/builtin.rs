@@ -91,7 +91,7 @@ const SEPSES: &str =
 const OSLC: &str = "https://docs.oasis-open-projects.org/oslc-op";
 
 /// Every built-in ontology.
-pub const BUILTINS: [Builtin; 34] = [
+pub const BUILTINS: [Builtin; 35] = [
     curated(
         "skos",
         "http://www.w3.org/2004/02/skos/core#",
@@ -285,6 +285,15 @@ pub const BUILTINS: [Builtin; 34] = [
         "CC-BY-4.0",
         "http://purl.obolibrary.org/obo/swo.owl",
     ),
+    // SPDX 3 has one namespace per profile (`…/terms/Core/`, `…/terms/Software/`, …), so its
+    // namespace is the common base and classes are named `spdx:Software/Package` or by full IRI.
+    vendored(
+        "spdx",
+        "https://spdx.org/rdf/3.0.1/terms/",
+        "System Package Data Exchange (SPDX) 3.0.1 model",
+        "Community-Spec-1.0",
+        "https://spdx.org/rdf/3.0.1/spdx-model.ttl",
+    ),
     // Cross-cutting W3C vocabularies.
     vendored(
         "time",
@@ -403,6 +412,7 @@ pub fn builtin_turtle(name: &str) -> Result<Option<String>> {
         "itsmo" => include_str!("../builtin/itsmo.ttl"),
         "doap" => include_str!("../builtin/doap.ttl"),
         "adms" => include_str!("../builtin/adms.ttl"),
+        "spdx" => include_str!("../builtin/spdx.ttl"),
         "time" => include_str!("../builtin/time.ttl"),
         "sosa" => include_str!("../builtin/sosa.ttl"),
         "org" => include_str!("../builtin/org.ttl"),
@@ -446,11 +456,12 @@ mod tests {
             );
             match b.origin {
                 BuiltinOrigin::Generated => {}
-                // UCO spans one namespace per module under its base.
-                _ if b.name == "uco" => assert!(
+                // UCO and SPDX span one namespace per module or profile under their base.
+                _ if b.name == "uco" || b.name == "spdx" => assert!(
                     info.detected_namespace()
                         .is_some_and(|n| n.starts_with(b.namespace)),
-                    "uco"
+                    "{}",
+                    b.name
                 ),
                 BuiltinOrigin::Curated | BuiltinOrigin::Vendored => {
                     assert_eq!(

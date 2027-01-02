@@ -232,7 +232,7 @@ State lives in \`.okf/ontology.yaml\` and \`.okf/ontologies/\`.
 
 # Built-in ontologies
 
-\`akb ontology builtins\` lists 34, importable by name without a network:
+\`akb ontology builtins\` lists 35, importable by name without a network:
 
 - curated by akb: SKOS, DCTERMS, DCAT, PROV and a schema.org subset; OKF and AI-XF are generated
   from LinkML;
@@ -242,13 +242,13 @@ State lives in \`.okf/ontology.yaml\` and \`.okf/ontologies/\`.
 - IT service management: OSLC Core, Change, Quality, Requirements, Configuration, Architecture and
   Automation (\`oslc\`, \`oslc_cm\`, \`oslc_qm\`, \`oslc_rm\`, \`oslc_config\`, \`oslc_am\`,
   \`oslc_auto\`) and ITSMO (\`itsmo\`);
-- software and cross-cutting: DOAP, ADMS, the Software Ontology (\`swo\`), OWL-Time, SOSA, ORG,
-  FOAF, vCard, ODRL and DQV.
+- software and cross-cutting: DOAP, ADMS, the Software Ontology (\`swo\`), SPDX 3.0.1 (\`spdx\`),
+  OWL-Time, SOSA, ORG, FOAF, vCard, ODRL and DQV.
 
 The third-party ones are vendored unmodified apart from a provenance header (and RDF/XML to
 Turtle or module merges) by \`docs/ontologies/vendor.sh\`; \`docs/ontologies/ANALYSIS.md\` records
-the selection, the ontologies left to import from a downloaded file (SPDX 3, gist, …) and the
-gaps. D3FEND and SWO, above the ~1 MB guideline, are embedded gzip-compressed. No open ontology
+the selection, the ontologies left to import from a downloaded file (SPDX 3.1-RC1, gist, …) and
+the gaps. D3FEND and SWO, above the ~1 MB guideline, are embedded gzip-compressed. No open ontology
 defines an ITIL Incident or Problem.
 
 # Suggestions

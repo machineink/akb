@@ -2,7 +2,7 @@
 
 Ontology management for OKF bundles.
 
-- Registry in `.okf/ontology.yaml`; 34 built-in ontologies (below)
+- Registry in `.okf/ontology.yaml`; 35 built-in ontologies (below)
 - Import Turtle, N-Triples and RDF/XML files or a built-in by name; search terms; map concept types to classes
 - Coverage checks, suggestions, SKOS/OWL export of a bundle's taxonomy, ontology diffs
 
@@ -45,6 +45,7 @@ selection. Attributions are in the repository's `NOTICE`.
 | `doap` | DOAP, converted from RDF/XML | `http://usefulinc.com/ns/doap#` | Apache-2.0 | [ewilderj/doap](https://github.com/ewilderj/doap) |
 | `adms` | ADMS 2.0 | `http://www.w3.org/ns/adms#` | CC-BY-4.0 | [w3.org/ns/adms](https://www.w3.org/ns/adms.ttl) |
 | `swo` | Software Ontology 2023-03-05, RDF/XML→N-Triples, gzip-compressed (includes 25 EDAM classes; EDAM is CC-BY-SA-4.0) | `http://www.ebi.ac.uk/swo/` | CC-BY-4.0 | [allysonlister/swo](https://github.com/allysonlister/swo) |
+| `spdx` | System Package Data Exchange (SPDX) 3.0.1 model, OWL with SHACL shapes, by the SPDX working group (Linux Foundation) | `https://spdx.org/rdf/3.0.1/terms/` | Community Specification License 1.0 (§1 quoted in the header; §2 patent terms not opted into) | [spdx.org/rdf/3.0.1](https://spdx.org/rdf/3.0.1/spdx-model.ttl) |
 | `time` | OWL-Time (2026) | `http://www.w3.org/2006/time#` | CC-BY-4.0 | [w3c/sdw-time](https://github.com/w3c/sdw-time) |
 | `sosa` | SOSA (2017 Recommendation) | `http://www.w3.org/ns/sosa/` | W3C Software and Document + OGC | [w3.org/ns/sosa](https://www.w3.org/ns/sosa/) |
 | `org` | W3C Organization Ontology | `http://www.w3.org/ns/org#` | PDDL-1.0 | [w3.org/ns/org](https://www.w3.org/ns/org.ttl) |
@@ -53,8 +54,9 @@ selection. Attributions are in the repository's `NOTICE`.
 | `odrl` | ODRL 2.2 | `http://www.w3.org/ns/odrl/2/` | W3C Document License | [w3.org/ns/odrl/2](https://www.w3.org/ns/odrl/2/ODRL22.ttl) |
 | `dqv` | Data Quality Vocabulary | `http://www.w3.org/ns/dqv#` | W3C Document License | [w3.org/ns/dqv](https://www.w3.org/ns/dqv.ttl) |
 
-UCO and CASE use one namespace per module, so UCO classes are written `uco:core/UcoObject`,
-`uco:tool/Tool` or as full IRIs (SWO licences likewise: `swo:license/SWO_1000005`). D3FEND and
+UCO and CASE use one namespace per module and SPDX 3 one per profile, so UCO classes are written
+`uco:core/UcoObject`, `uco:tool/Tool` and SPDX classes `spdx:Software/Package`, or as full IRIs
+(SWO licences likewise: `swo:license/SWO_1000005`). D3FEND and
 SWO exceed the ~1 MB guideline for built-ins; they are included at the maintainer's direction.
 D3FEND registers under the prefix `d3fend` (pass `--prefix d3f` for D3FEND's own prefix); SWO
 classes have opaque names (`swo:SWO_0000001` is "software").
@@ -63,7 +65,8 @@ classes have opaque names (`swo:SWO_0000001` is "software").
 best class the built-ins name differently, ranks curated classes first
 ([`synonyms`](src/synonyms.rs): Vulnerability → `cve:CVE`, Weakness → `cwe:CWE`,
 AttackPattern → `capec:CAPEC`, Countermeasure → `d3fend:DefensiveTechnique`, Artifact →
-`d3fend:DigitalArtifact`, Software → `swo:SWO_0000001`, License → `swo:SWO_0000002`, Service →
+`d3fend:DigitalArtifact`, Software → `swo:SWO_0000001`, License → `swo:SWO_0000002`, Package →
+`spdx:Software/Package`, SBOM → `spdx:Software/Sbom`, Build → `spdx:Build/Build`, Service →
 `itsmo:ITService`, Release → `doap:Version`, …). No open
 ontology defines an ITIL Incident or Problem; those types stay unmatched.
 

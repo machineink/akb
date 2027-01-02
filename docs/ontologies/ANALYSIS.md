@@ -33,6 +33,12 @@ Two built-ins are exceptions to rule 3: **MITRE D3FEND** (`d3fend`) and the **So
 (`swo`) are included at the maintainer's direction, above the ~1 MB guideline, and embedded
 gzip-compressed (835,461 and 332,429 bytes in the binary).
 
+One built-in is an exception to rule 1: **SPDX 3.0.1** (`spdx`) is licensed Community-Spec-1.0,
+which the maintainer accepted for it. akb uses the file under the licence's copyright terms
+(section 1) and gives the attribution section 1.2 requires in the file's header; it does not opt
+into the section 2 patent terms, so the licence text is kept out of the repository root and no
+`Notices.md` is filed (Community-Spec-1.0 section 2.1.3).
+
 Anything else is *importable by URL only* (it fails a rule but is useful and legally usable by the
 person who downloads it) or *rejected* (unclear or incompatible licence, no RDF, off-topic or
 abandoned). Security and IT service management were weighted highest, because they are the
@@ -89,7 +95,7 @@ domains akb users asked for and the ones with the fewest open vocabularies.
 Ranked by value to akb users, security and ITSM first. "Size" is the vendored Turtle for
 built-ins and the upstream file for the others.
 
-### Built-in (27)
+### Built-in (28)
 
 | # | Name | Domain | Licence | Size (bytes) | Why |
 |---|---|---|---|---|---|
@@ -116,21 +122,24 @@ built-ins and the upstream file for the others.
 | 21 | `time` | Cross-cutting | CC-BY-4.0 | 88,394 | Instant, Interval, Duration |
 | 22 | `sosa` | Cross-cutting | W3C + OGC | 27,877 | Observation, Sensor, Platform (monitoring) |
 | 23 | `dqv` | Cross-cutting | W3C | 12,669 | Metric, Dimension, QualityMeasurement |
-| 24 | `doap` | Packaging | Apache-2.0 | 32,668 | Project, Version (release), Repository |
-| 25 | `swo` | Packaging | CC-BY-4.0 | 4,265,729 N-Triples (332,429 gzip) | Software and a licence hierarchy with licence clauses. Above the size guideline, at the maintainer's direction |
-| 26 | `vcard` | Cross-cutting | W3C | 32,613 | Individual, Organization, Address (contacts) |
-| 27 | `adms` | Packaging | CC-BY-4.0 | 13,072 | Asset, AssetDistribution, Identifier (DCAT companion) |
+| 24 | `spdx` | Packaging | Community-Spec-1.0 | 183,970 | Package, Sbom, Build, File, Vulnerability and licences: the SBOM standard, OWL with SHACL shapes. Licence accepted by the maintainer |
+| 25 | `doap` | Packaging | Apache-2.0 | 32,668 | Project, Version (release), Repository |
+| 26 | `swo` | Packaging | CC-BY-4.0 | 4,265,729 N-Triples (332,429 gzip) | Software and a licence hierarchy with licence clauses. Above the size guideline, at the maintainer's direction |
+| 27 | `vcard` | Cross-cutting | W3C | 32,613 | Individual, Organization, Address (contacts) |
+| 28 | `adms` | Packaging | CC-BY-4.0 | 13,072 | Asset, AssetDistribution, Identifier (DCAT companion) |
 
 `d3fend` and `swo` are included at the maintainer's direction, above the ~1 MB guideline, and
-embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Turtle
-(1,372,435 for the other 25), embedded as 2,540,325 bytes; the release `akb` binary grows by
-1,186,216 bytes for D3FEND and SWO (see [Verification](#verification-of-the-built-ins)).
+embedded gzip-compressed. `spdx` is licensed Community-Spec-1.0, accepted by the maintainer; the
+§2 patent terms are not opted into, so the licence text is kept out of the repository root.
+Together the vendored files are 9,602,032 bytes of Turtle (1,556,405 for the other 26), embedded
+as 2,724,295 bytes; the release `akb` binary grows by 1,186,216 bytes for D3FEND and SWO (see
+[Verification](#verification-of-the-built-ins)).
 
 ### Importable by URL only (14)
 
 | # | Name | Domain | Licence | Upstream bytes | Why not built-in |
 |---|---|---|---|---|---|
-| 1 | SPDX 3.0.1 | Packaging | Community-Spec-1.0 | 182,034 | Licence not on the allowed list. **Strongest packaging candidate if Community-Spec-1.0 is accepted** |
+| 1 | SPDX 3.1-RC1 | Packaging | Community-Spec-1.0 | 267,844 | Pre-release; the built-in `spdx` is 3.0.1, the latest stable release |
 | 2 | PackageGraph core 0.15.0 | Packaging | CC0-1.0 | 98,608 | One maintainer, project from 2025 |
 | 3 | gist 14.1.0 | Cross-cutting | CC-BY-4.0 | 141,140 | Upper ontology; not needed by default |
 | 4 | SSN (2017) | Cross-cutting | W3C + OGC | 22,714 | SOSA covers the default need |
@@ -687,7 +696,8 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 |---|---|---|---|---|---|
 | DOAP | built-in `doap` | Apache-2.0 | schema 2020-04-03 | 55,660 RDF/XML / 32,668 TTL | `http://usefulinc.com/ns/doap#` |
 | ADMS 2.0 | built-in `adms` | CC-BY-4.0 | issued 2023-04-05 | 12,687 / 13,072 | `http://www.w3.org/ns/adms#` |
-| SPDX 3.0.1 | URL only | Community-Spec-1.0 | 3.0.1 (2024) | 182,034 | `https://spdx.org/rdf/3.0.1/terms/` |
+| SPDX 3.0.1 | built-in `spdx` | Community-Spec-1.0 | 3.0.1 (2024-12-17) | 182,034 / 183,970 | `https://spdx.org/rdf/3.0.1/terms/<profile>/` |
+| SPDX 3.1-RC1 | URL only | Community-Spec-1.0 | 3.1-RC1 (2026-01-24, pre-release) | 267,844 | `https://spdx.org/rdf/3.1/terms/<profile>/` |
 | PackageGraph core | URL only | CC0-1.0 | 0.15.0 (2026-09-02) | 98,608 | `https://purl.org/packagegraph/ontology/core#` |
 | SWO | built-in `swo` | CC-BY-4.0 | 2023-03-05 | 3,132,540 RDF/XML / 4,265,729 N-Triples (332,429 gzip) | `http://www.ebi.ac.uk/swo/` |
 | SD 1.9.0 | URL only | CC-BY-2.0 / Apache-2.0 | 1.9.0 | 67,311 | `https://w3id.org/okn/o/sd#` |
@@ -735,29 +745,44 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 - **Sources (accessed 2027-01-02):** [adms.ttl](https://www.w3.org/ns/adms.ttl),
   [SEMICeu/ADMS](https://github.com/SEMICeu/ADMS).
 
-### SPDX 3.0.1 (URL only; flagged for a licence decision)
+### SPDX 3.0.1 (`spdx`)
 
 - **Domain:** software packages, SBOMs, builds, vulnerabilities, licences.
-- **Publisher:** the SPDX Project (Linux Foundation).
+- **Publisher:** the SPDX Project (Linux Foundation), the SPDX working group.
 - **Licence:** the file states `dcterms:license <https://spdx.org/licenses/Community-Spec-1.0.html>`
   and `omg-ann:copyright "Copyright (C) 2024 SPDX Project"` (re-read). Community-Spec-1.0 §1.1
-  allows reproduction and distribution; §1.2 requires attribution with "the material's name,
-  version number, and source".
-- **Version and maintenance:** 3.0.1 (December 2024) is the latest stable release; 3.1-RC1
-  (2026-01-24) is a pre-release. Very active.
+  allows reproduction and distribution; §1.2 requires attribution to the Working Group with "the
+  material's name, version number, and source". **Licence accepted by the maintainer; the §2
+  patent terms are not opted into, so the licence text is kept out of the repository root** and
+  no `Notices.md` is filed (§2.1.3 extends the patent grants only to those who do one of these).
+  The vendored header names the material ("System Package Data Exchange (SPDX) 3.0.1 model"),
+  its version, its source URL and the SPDX working group, and quotes §1 verbatim from the SPDX
+  licence list (`spdx/license-list-data` v3.29.0, commit
+  `31ba1a50e5397e00a304dbadc76531740e89ee48`); NOTICE repeats the attribution.
+- **Version and maintenance:** 3.0.1 (released 2024-12-17) is the latest stable release; 3.1-RC1
+  (2026-01-24) is a pre-release and stays importable by URL only. Very active.
 - **Formats:** Turtle (OWL + SHACL in one file), JSON-LD context.
-- **Size:** 182,034 bytes; 90 classes, 159 properties.
-- **Canonical IRI:** `https://spdx.org/rdf/3.0.1/terms/` (classes are `…/terms/Core/Agent`,
-  `…/terms/Software/Package`, so import with `--iri` and use full IRIs or `spdx:Software/Package`).
+- **Size:** 182,034 bytes upstream, 183,970 vendored; 90 classes, 159 properties, 3,735 triples
+  (the same as `rapper -c` on the upstream file).
+- **Canonical IRI:** `https://spdx.org/rdf/3.0.1/terms/`. Classes sit under one namespace per
+  profile (`…/terms/Core/Element`, `…/terms/Software/Package`, `…/terms/Build/Build`,
+  `…/terms/Security/Vulnerability`), so, as with UCO, akb registers the common base and classes
+  are written `spdx:Software/Package` or as full IRIs (suggestions show full IRIs).
   **Download:** <https://spdx.org/rdf/3.0.1/spdx-model.ttl>.
 - **Overlap:** `Core/Person`, `Core/Organization` parallel `prov:`/`foaf:`; `Security/Vulnerability`
   parallels `cve:CVE`.
-- **akb concept types:** Package, File, Sbom, Build, Vulnerability, License, Relationship/
-  Dependency, Agent.
-- **Verdict: importable by URL only**, because Community-Spec-1.0 is not on the allowed list.
-  **For the user:** it is maintained, small and the strongest packaging/SBOM candidate; if
-  Community-Spec-1.0 is accepted, it should become a built-in (with the §1.2 attribution).
+- **akb concept types:** Package → `spdx:Software/Package`, SBOM → `spdx:Software/Sbom`, Build →
+  `spdx:Build/Build` (all three curated suggestions); File → `spdx:Software/File`; Vulnerability
+  (`spdx:Security/Vulnerability`, a curated candidate after `cve:CVE` and `stix:Vulnerability`);
+  License (`spdx:ExpandedLicensing/License`, a curated candidate after `swo:SWO_0000002`, whose
+  licence hierarchy names concrete licences, while SPDX's class is the abstract licence node of
+  its licence expressions); Relationship; Agent. SPDX has no release class: Release stays
+  `doap:Version`.
+- **Verdict: built-in.** Maintained, small and the strongest packaging/SBOM ontology; its licence
+  was accepted by the maintainer (see above).
 - **Sources (accessed 2027-01-02):** [spdx-model.ttl 3.0.1](https://spdx.org/rdf/3.0.1/spdx-model.ttl),
+  [Community-Spec-1.0 in the SPDX licence list](https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/Community-Spec-1.0.txt),
+  [3.1-RC1 model](https://spdx.org/rdf/3.1/spdx-model.ttl),
   [spdx-spec LICENSE](https://raw.githubusercontent.com/spdx/spdx-spec/main/LICENSE),
   [spdx-3-model License.md](https://github.com/spdx/spdx-3-model/blob/main/License.md),
   [releases](https://github.com/spdx/spdx-spec/releases).
@@ -1124,10 +1149,13 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   suggests for a Release type.
 - **CVSS v3.1 and v4.0 are not covered**: SEPSES CVSS models v2 and v3 only, and no maintained
   open CVSS 3.1/4.0 ontology was found.
-- **Packaging/SBOM** depends on a licence decision: SPDX 3.0.1 (Community-Spec-1.0) is URL-only.
+- **Packaging/SBOM** is covered by SPDX 3.0.1 (`spdx`, Community-Spec-1.0, accepted by the
+  maintainer without the §2 patent terms). SPDX 3.1 is still a release candidate (3.1-RC1) and
+  importable by URL only.
 - **ITSMO is a release candidate** and STONES is version 0.x from one author; both may change.
-- **UCO CURIEs:** UCO spans one namespace per module, so its classes are written
-  `uco:<module>/<Class>` or as full IRIs. SWO licence classes likewise are `swo:license/SWO_…`.
+- **UCO and SPDX CURIEs:** UCO spans one namespace per module and SPDX 3 one per profile, so their
+  classes are written `uco:<module>/<Class>` and `spdx:<Profile>/<Class>` or as full IRIs. SWO
+  licence classes likewise are `swo:license/SWO_…`.
 - **D3FEND and SWO exceed the ~1 MB guideline.** They are built-ins at the maintainer's direction
   and embedded gzip-compressed; importing them writes 3.8 MB and 4.3 MB into the bundle's
   `.okf/ontologies/`. D3FEND also embeds ATT&CK, ATLAS, SPARTA and CWE content under their own
@@ -1158,21 +1186,21 @@ built-ins instead of duplicating them:
 It would be a generated or curated built-in like `okf`/`aixf`, and its classes would be added to
 the suggestion synonyms (Incident, Problem, Postmortem, Runbook, SLO).
 
-Other follow-ups: decide on Community-Spec-1.0 (SPDX 3.0.1); revisit SOSA 2023 when it becomes a
-Recommendation.
+Other follow-ups: move `spdx` to SPDX 3.1 when it is released; revisit SOSA 2023 when it becomes
+a Recommendation.
 
 ## Importing the URL-only ontologies
 
 `akb ontology import` takes a built-in name or a **file** (Turtle, N-Triples or RDF/XML); it
 does not fetch URLs. Download first, then import the file. Pass `--prefix`, and `--iri` where the
-detected namespace would be a sub-namespace. D3FEND and SWO, once on this list, are built-ins
-now (`akb ontology import <bundle> d3fend`). Each command below was run on 2027-01-02 against a
-fresh bundle (`akb init <bundle>`):
+detected namespace would be a sub-namespace. D3FEND, SWO and SPDX 3.0.1, once on this list, are
+built-ins now (`akb ontology import <bundle> spdx`). Each command below was run on 2027-01-02
+against a fresh bundle (`akb init <bundle>`):
 
 ```sh
 B=./my-bundle
-curl -sSfLo spdx-model.ttl https://spdx.org/rdf/3.0.1/spdx-model.ttl
-akb ontology import $B spdx-model.ttl --prefix spdx --iri https://spdx.org/rdf/3.0.1/terms/
+curl -sSfLo spdx-3.1-rc1.ttl https://spdx.org/rdf/3.1/spdx-model.ttl
+akb ontology import $B spdx-3.1-rc1.ttl --prefix spdx31 --iri https://spdx.org/rdf/3.1/terms/
 curl -sSfLo packagegraph-core.ttl https://raw.githubusercontent.com/packagegraph/ontology/v0.15.0/core/core.ttl
 akb ontology import $B packagegraph-core.ttl --prefix pkg
 curl -sSfLo gistCore.ttl https://raw.githubusercontent.com/semanticarts/gist/v14.1.0/ontologies/gistCore.ttl
@@ -1207,7 +1235,7 @@ Results (2027-01-02, `target/release/akb`):
 
 | Prefix | Download | Import | Registered namespace | Classes | Properties |
 |---|---|---|---|---|---|
-| spdx | 182,034 bytes | ok | `https://spdx.org/rdf/3.0.1/terms/` | 90 | 159 |
+| spdx31 | 267,844 bytes | ok | `https://spdx.org/rdf/3.1/terms/` | 166 | 262 |
 | pkg | 98,608 | ok | `https://purl.org/packagegraph/ontology/core#` | 41 | 166 |
 | gist | 141,140 | ok | `https://w3id.org/semanticarts/ns/ontology/gist/` | 96 | 127 |
 | ssn | 22,714 | ok | `http://www.w3.org/ns/ssn/` | 11 | 26 |
@@ -1230,12 +1258,13 @@ upstream file.
 - **Parsing.** Every vendored file parses with akb's own parser (`parse_ontology`, used by
   `OntologyManager::import`); no serialisation fix was needed beyond the CRLF normalisation of
   ITSMO's core file. For every file, the triple count in `akb ontology show` equals `rapper -c`.
-  For D3FEND (47,824) and SWO (34,428) it also equals `rapper -c` on the upstream download, and a
-  unit test (`compressed_builtins_keep_every_upstream_triple`) checks both counts.
-- **Offline import.** With the release binary, each of the 27 built-ins was imported into its own
+  For D3FEND (47,824), SWO (34,428) and SPDX (3,735) it also equals `rapper -c` on the upstream
+  download, and a unit test (`compressed_builtins_keep_every_upstream_triple`) checks the D3FEND
+  and SWO counts.
+- **Offline import.** With the release binary, each of the 28 built-ins was imported into its own
   scratch bundle with an unreachable proxy (`https_proxy=http://127.0.0.1:9`, where `curl`
   exits 7), a type was mapped, and `akb ontology check` reported 100% coverage for every one.
-  All 27 were also imported inside a network namespace with no interfaces (`unshare -rn`).
+  All 28 were also imported inside a network namespace with no interfaces (`unshare -rn`).
 
   | Built-in | Classes | Properties | Mapped type → class | Coverage |
   |---|---|---|---|---|
@@ -1259,6 +1288,7 @@ upstream file.
   | doap | 13 | 43 | Project → `doap:Project` | 100% |
   | adms | 4 | 14 | Asset → `adms:Asset` | 100% |
   | swo | 1,971 | 240 | Software → `swo:SWO_0000001` | 100% |
+  | spdx | 90 | 159 | Package → `spdx:Software/Package` | 100% |
   | time | 20 | 66 | Interval → `time:Interval` | 100% |
   | sosa | 16 | 37 | Observation → `sosa:Observation` | 100% |
   | org | 9 | 35 | Team → `org:OrganizationalUnit` | 100% |
@@ -1278,8 +1308,11 @@ upstream file.
   `doap:Version`, Countermeasure → `d3fend:DefensiveTechnique` (then `stix:CourseOfAction`),
   Mitigation → `stix:CourseOfAction` (then `attack:Mitigation`), Offensive Technique →
   `d3fend:OffensiveTechnique`, Artifact and Digital Artifact → `d3fend:DigitalArtifact`,
-  Software → `swo:SWO_0000001`, License → `swo:SWO_0000002`. D3FEND and SWO displace none of the
-  earlier first choices. Incident gets no candidate from the vendored built-ins (with the
+  Software → `swo:SWO_0000001`, License → `swo:SWO_0000002` (then
+  `spdx:ExpandedLicensing/License`), Package → `spdx:Software/Package`, SBOM →
+  `spdx:Software/Sbom`, Build → `spdx:Build/Build` (then `itsmo:Build`). Vulnerability keeps
+  `cve:CVE` first, then `stix:Vulnerability` and `spdx:Security/Vulnerability`. D3FEND, SWO and
+  SPDX displace none of the earlier first choices. Incident gets no candidate from the vendored built-ins (with the
   curated ones registered too, only `schema:Comment` at 0.06).
 - **Speed with D3FEND and SWO** (release binary, 2027-01-02, wall clock): `akb ontology import`
   of `d3fend` 0.10–0.16 s and of `swo` 0.14–0.17 s (decompression, parsing and writing the
@@ -1293,6 +1326,8 @@ upstream file.
   `akb-ontology` (only its tests use `akb-oci`, which does), so the WebAssembly build is
   unchanged. `akb-server` links `akb-ontology` but never calls `builtin_turtle`, so the embedded
   ontologies are not linked in: 27,394,632 bytes before D3FEND and SWO, 27,394,696 after (+64).
+  Adding SPDX 3.0.1 took the release `akb` from 31,872,488 bytes to 32,061,416: **+188,928 bytes**
+  (+0.6%), about its 183,970 bytes of Turtle.
 - **Packaging.** `cargo package --list -p akb-ontology` includes `builtin/d3fend.ttl.gz` and
   `builtin/swo.ttl.gz` (the crate's `include` lists `builtin/*.ttl.gz`); the crate packages as
   48 files, 2.6 MiB (1.4 MiB compressed), and `cargo publish --workspace --dry-run` (CI's

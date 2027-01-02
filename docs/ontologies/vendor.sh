@@ -280,6 +280,30 @@ rdfxml_nt swo http://purl.obolibrary.org/obo/swo.owl "The Software Ontology (SWO
     "Allyson Lister, Andy Brown, Duncan Hull, Helen Parkinson, James Malone, Jon Ison, Nandini Badarinarayan, Robert Stevens (the file's creators), https://github.com/allysonlister/swo. The file includes terms from OBI, IAO, RO, BFO, UO, GO and NCBITaxon (and a few APOLLO, OMO and PATO terms) and 25 EDAM classes, as published by SWO under CC-BY-4.0; EDAM itself is licensed CC-BY-SA-4.0 (https://edamontology.org)"
 compress swo
 
+# SPDX 3.0.1 (OWL and SHACL in one file). Community-Spec-1.0 §1.2 requires attribution to the
+# Working Group with the material's name, version number and source; the header gives them and
+# quotes §1 (the copyright licence) from the SPDX licence list, pinned to its v3.29.0 commit. akb
+# uses the file under §1 only and does not opt into the §2 patent terms, so the licence text is
+# not added to the repository root (Community-Spec-1.0 §2.1.3).
+SPDX_MODEL=https://spdx.org/rdf/3.0.1/spdx-model.ttl
+COMMUNITY_SPEC=https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/Community-Spec-1.0.txt
+fetch "$SPDX_MODEL" "$WORK/spdx.src"
+fetch "$COMMUNITY_SPEC" "$WORK/community-spec.txt"
+{
+    header "System Package Data Exchange (SPDX) 3.0.1 model" \
+        "3.0.1 (released 2024-12-17; owl:versionIRI https://spdx.org/rdf/3.0.1/terms/)" \
+        "Community-Spec-1.0 (https://spdx.org/licenses/Community-Spec-1.0.html; dcterms:license in the file)" \
+        "the SPDX working group (the SPDX Project, a Linux Foundation project, https://spdx.dev/): Copyright (C) 2024 SPDX Project" \
+        "this header (line endings normalised to LF)" "$SPDX_MODEL"
+    echo "# Community Specification License 1.0, section 1, quoted verbatim from $COMMUNITY_SPEC"
+    echo "# (akb uses this file under section 1 only and does not opt into the patent terms of section 2):"
+    echo "#"
+    awk '/^1\. Copyright\./ { p = 1 } /^2\. Patents\./ { exit } p' "$WORK/community-spec.txt" |
+        tr -d '\r' | sed -e 's/^/# /' -e 's/[ \t]*$//'
+    echo
+    tr -d '\r' <"$WORK/spdx.src"
+} >"$OUT/spdx.ttl"
+
 # Cross-cutting W3C vocabularies.
 W3CDOC="W3C Document License (https://www.w3.org/Consortium/Legal/copyright-documents)"
 ttl time https://raw.githubusercontent.com/w3c/sdw-time/8b5b456f1b8c739418d3e7c8dab5057ae3dc20ae/rdf/time.ttl "Time Ontology in OWL (OWL-Time)" "2026 (versionIRI time#2026, modified 2026-10-06)" "$CCBY4" \
