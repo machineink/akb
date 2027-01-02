@@ -2,6 +2,8 @@
 # Source: https://docs.oasis-open-projects.org/oslc-op/am/v3.0/os/architecture-management-vocab.ttl
 # Version: 3.0 OASIS Standard (issued 2022-07-11)
 # Licence: Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0)
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: 2022 OASIS Open
 # Attribution: Copyright OASIS Open (year in the file header below), https://open-services.net
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header (line endings normalised to LF).

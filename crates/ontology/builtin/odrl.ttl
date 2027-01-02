@@ -1,7 +1,9 @@
 # ODRL Vocabulary and Expression 2.2
 # Source: https://www.w3.org/ns/odrl/2/ODRL22.ttl
 # Version: 2.2 (W3C Recommendation 2018-02-15)
-# Licence: W3C IPR notice / W3C Document License (https://www.w3.org/Consortium/Legal/copyright-documents) (dct:license https://www.w3.org/Consortium/Legal/2002/ipr-notice-20021231#Copyright/ in the file)
+# Licence: W3C Software and Document License (https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document), the 'permissive document license' of the Recommendation; dct:license https://www.w3.org/Consortium/Legal/2002/ipr-notice-20021231#Copyright/ (the W3C IPR notice) in the file
+# SPDX-License-Identifier: W3C-20150513
+# SPDX-FileCopyrightText: 2018 W3C (MIT, ERCIM, Keio, Beihang)
 # Attribution: Copyright (c) 2018 W3C (MIT, ERCIM, Keio, Beihang), https://www.w3.org/TR/odrl-vocab/
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header (line endings normalised to LF).

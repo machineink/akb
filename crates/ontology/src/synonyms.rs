@@ -20,6 +20,7 @@ pub const TYPE_SYNONYMS: &[(&[&str], &[&str])] = &[
         &[
             "http://w3id.org/sepses/vocab/ref/cve#CVE",
             "https://cyberterrain.org/ns/stones#Vulnerability",
+            "https://spdx.org/rdf/3.0.1/terms/Security/Vulnerability",
         ],
     ),
     (
@@ -76,9 +77,26 @@ pub const TYPE_SYNONYMS: &[(&[&str], &[&str])] = &[
         &["http://d3fend.mitre.org/ontologies/d3fend.owl#DigitalArtifact"],
     ),
     (&["software"], &["http://www.ebi.ac.uk/swo/SWO_0000001"]),
+    // SWO's "licence" heads a hierarchy of concrete licences; SPDX's License is the abstract
+    // licence node of its licence expressions.
     (
         &["license", "licence", "softwarelicense", "softwarelicence"],
-        &["http://www.ebi.ac.uk/swo/SWO_0000002"],
+        &[
+            "http://www.ebi.ac.uk/swo/SWO_0000002",
+            "https://spdx.org/rdf/3.0.1/terms/ExpandedLicensing/License",
+        ],
+    ),
+    (
+        &["package", "softwarepackage"],
+        &["https://spdx.org/rdf/3.0.1/terms/Software/Package"],
+    ),
+    (
+        &["sbom", "softwarebillofmaterials"],
+        &["https://spdx.org/rdf/3.0.1/terms/Software/Sbom"],
+    ),
+    (
+        &["build"],
+        &["https://spdx.org/rdf/3.0.1/terms/Build/Build"],
     ),
     (
         &["release", "version", "softwarerelease"],
@@ -138,8 +156,21 @@ mod tests {
             "http://w3id.org/sepses/vocab/ref/cwe#CWE"
         );
         assert_eq!(
-            synonym_classes("Software License"),
-            ["http://www.ebi.ac.uk/swo/SWO_0000002"]
+            synonym_classes("Software License")[0],
+            "http://www.ebi.ac.uk/swo/SWO_0000002"
+        );
+        assert_eq!(
+            synonym_classes("SBOM"),
+            ["https://spdx.org/rdf/3.0.1/terms/Software/Sbom"]
+        );
+        // SPDX's Vulnerability is a later candidate: a CVE record stays first.
+        assert_eq!(
+            synonym_classes("Vulnerability"),
+            [
+                "http://w3id.org/sepses/vocab/ref/cve#CVE",
+                "https://cyberterrain.org/ns/stones#Vulnerability",
+                "https://spdx.org/rdf/3.0.1/terms/Security/Vulnerability"
+            ]
         );
         // A countermeasure is a D3FEND defensive technique first; a mitigation stays STIX/ATT&CK.
         assert_eq!(

@@ -2,6 +2,8 @@
 # Source: https://raw.githubusercontent.com/Cyber-Terrain-Ontology/stones/v0.3.1/ontologies/stones-merged.ttl
 # Version: 0.3.1
 # Licence: MIT (https://opensource.org/licenses/MIT); LICENSE at https://raw.githubusercontent.com/Cyber-Terrain-Ontology/stones/v0.3.1/LICENSE
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 Ryan Hohimer
 # Attribution: Copyright (c) 2026 Ryan Hohimer (Hohimer Intelligence Strategies LLC), https://github.com/Cyber-Terrain-Ontology/stones
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header (line endings normalised to LF).

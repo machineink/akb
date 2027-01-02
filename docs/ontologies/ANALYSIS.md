@@ -9,6 +9,7 @@ binary and registered with `akb ontology import <bundle> <name>`), which ones it
 
 - [Inclusion rules](#inclusion-rules)
 - [Method](#method)
+- [SPDX licence identifiers](#spdx-licence-identifiers)
 - [Ranked summary](#ranked-summary)
 - [Security](#security)
 - [IT service management and the software lifecycle](#it-service-management-and-the-software-lifecycle)
@@ -31,7 +32,13 @@ A built-in must have:
 
 Two built-ins are exceptions to rule 3: **MITRE D3FEND** (`d3fend`) and the **Software Ontology**
 (`swo`) are included at the maintainer's direction, above the ~1 MB guideline, and embedded
-gzip-compressed (835,461 and 332,429 bytes in the binary).
+gzip-compressed (835,626 and 332,503 bytes in the binary).
+
+One built-in is an exception to rule 1: **SPDX 3.0.1** (`spdx`) is licensed Community-Spec-1.0,
+which the maintainer accepted for it. akb uses the file under the licence's copyright terms
+(section 1) and gives the attribution section 1.2 requires in the file's header; it does not opt
+into the section 2 patent terms, so the licence text is kept out of the repository root and no
+`Notices.md` is filed (Community-Spec-1.0 section 2.1.3).
 
 Anything else is *importable by URL only* (it fails a rule but is useful and legally usable by the
 person who downloads it) or *rejected* (unclear or incompatible licence, no RDF, off-topic or
@@ -76,7 +83,12 @@ domains akb users asked for and the ones with the fewest open vocabularies.
   (UCO 13,523, CASE 230, ITSMO 753). D3FEND and SWO are written as `<name>.ttl.gz` with
   `gzip -n -9` (no file name or time stamp), so a rebuild with GNU gzip reproduces them byte for
   byte; akb decompresses them with `flate2` when they are imported.
-- **Lossless conversion.** `rapper`'s Turtle writer abbreviates `rdf:List`s as `( … )` and
+- **SPDX headers.** Every vendored header also carries `SPDX-License-Identifier: <expression>`
+  and one `SPDX-FileCopyrightText: <years> <holder>` line for each copyright holder the source
+  states (see [SPDX licence identifiers](#spdx-licence-identifiers)); a unit test
+  (`vendored_headers_carry_their_spdx_license_identifier`) checks that the expression equals the
+  `license` that `akb ontology builtins` reports.
+- **Lossless conversion. `rapper`'s Turtle writer abbreviates `rdf:List`s as `( … )` and
   silently drops any other triple on a list node. SWO's 23 SWRL rules type their list nodes
   `swrl:AtomList`, so its Turtle conversion lost 79 of 34,428 triples; SWO is therefore vendored
   as N-Triples, which is valid Turtle and keeps all 34,428. The two other RDF/XML conversions were
@@ -84,53 +96,115 @@ domains akb users asked for and the ones with the fewest open vocabularies.
   the same 13 blank-node triples up to relabelling), and FOAF keeps all 631 distinct triples (the
   RDF/XML states 4 of them twice, so `rapper -c` counts 635 there).
 
+## SPDX licence identifiers
+
+Each vendored file's header states its licence as an SPDX licence expression
+(`SPDX-License-Identifier`), using identifiers from the
+[SPDX License List](https://spdx.org/licenses/) (checked against `spdx/license-list-data` v3.29.0,
+`json/licenses.json`). A licence that is not on the list is written `LicenseRef-<name>`, and the
+header that uses it defines it on a `# LicenseRef-<name>: …` line; NOTICE defines them too.
+
+| File | SPDX-License-Identifier | SPDX-FileCopyrightText |
+|---|---|---|
+| `cwe`, `capec`, `cve`, `cvss`, `attack` | `CC-BY-4.0` | none stated |
+| `uco`, `case` | `Apache-2.0` | none stated |
+| `stix` | `MIT` | 2026 Ryan Hohimer |
+| `d3fend` | `MIT AND LicenseRef-D3FEND-Terms-of-Use AND LicenseRef-MITRE-ATTACK-Terms-of-Use AND Apache-2.0 AND LicenseRef-Aerospace-SPARTA-Terms-of-Service AND LicenseRef-CWE-Terms-of-Use` | 2022 The MITRE Corporation (D3FEND); 2026 The MITRE Corporation (ATT&CK); 2021-2026 MITRE (ATLAS); 2023 The Aerospace Corporation (SPARTA); 2006-2027 The MITRE Corporation (CWE) |
+| `oslc`, `oslc_cm`, `oslc_rm` | `Apache-2.0` | 2021 OASIS Open |
+| `oslc_qm`, `oslc_am` | `Apache-2.0` | 2022 OASIS Open |
+| `oslc_config` | `Apache-2.0` | 2023 OASIS Open |
+| `oslc_auto` | `Apache-2.0` | 2020 OASIS Open |
+| `itsmo`, `adms` | `CC-BY-4.0` | none stated |
+| `doap` | `Apache-2.0` | 2004-2016 Edd Dumbill; 2016-2017 Edd Wilder-James; 2018- The DOAP Authors |
+| `swo` | `CC-BY-4.0` | none stated |
+| `spdx` | `Community-Spec-1.0` | 2024 SPDX Project |
+| `time` | `CC-BY-4.0` | 2006-2026 W3C, OGC |
+| `sosa` | `W3C-20150513 AND OGC-1.0` | 2017 W3C/OGC |
+| `org` | `PDDL-1.0` | none stated |
+| `foaf` | `CC-BY-1.0` | 2000-2014 Dan Brickley and Libby Miller |
+| `vcard` | `LicenseRef-W3C-Document-License` | 2014 W3C (MIT, ERCIM, Keio, Beihang) |
+| `odrl` | `W3C-20150513` | 2018 W3C (MIT, ERCIM, Keio, Beihang) |
+| `dqv` | `LicenseRef-W3C-Document-License` | 2016 W3C (MIT, ERCIM, Keio, Beihang) |
+
+The `LicenseRef`s: `LicenseRef-D3FEND-Terms-of-Use` (<https://d3fend.mitre.org/tou/>),
+`LicenseRef-MITRE-ATTACK-Terms-of-Use`
+(<https://attack.mitre.org/resources/legal-and-branding/terms-of-use/>),
+`LicenseRef-Aerospace-SPARTA-Terms-of-Service` (<https://sparta.aerospace.org/terms-of-service>),
+`LicenseRef-CWE-Terms-of-Use` (<https://cwe.mitre.org/about/termsofuse.html>), whose texts the
+D3FEND header quotes, and `LicenseRef-W3C-Document-License`
+(<https://www.w3.org/Consortium/Legal/copyright-documents>).
+
+Decisions behind the expressions:
+
+- **W3C files.** The SPDX list has `W3C` (the 2002 Software Notice), `W3C-19980720` and
+  `W3C-20150513` (the Software and Document Notice and License), but not the W3C Document
+  License. vCard and DQV fall under the Notes' "document use rules", which link to
+  `copyright-documents`, so they use `LicenseRef-W3C-Document-License`. SOSA's file names the 2015
+  Software and Document License (`W3C-20150513`). ODRL's file points to the W3C IPR notice, and the
+  ODRL 2.2 Recommendation's copyright line applies the "permissive document license", which links
+  to the same 2015 licence, so ODRL is `W3C-20150513` (earlier notes called it the W3C Document
+  License).
+- **SOSA** states two `dcterms:license`s, the W3C licence and the OGC Software License
+  (<http://www.opengeospatial.org/ogc/Software>, now a page listing OGC Software License 1.0,
+  `OGC-1.0`). W3C and OGC hold the copyright jointly, so both licences apply: `AND`.
+- **SWO** declares CC-BY-4.0 for the whole file (`terms:license`), so its expression is
+  `CC-BY-4.0`, not `CC-BY-4.0 AND CC-BY-SA-4.0`. The 25 EDAM classes it includes come from EDAM,
+  which is CC-BY-SA-4.0. akb does not relicense
+  the file, so it records the licence SWO declares and states the EDAM share-alike caveat in the
+  header's attribution and in NOTICE.
+- **D3FEND** is MIT and the D3FEND Terms of Use, and embeds ATT&CK, ATLAS (Apache-2.0), SPARTA and
+  CWE content under their own terms: all of them apply, joined with `AND`.
+
 ## Ranked summary
 
 Ranked by value to akb users, security and ITSM first. "Size" is the vendored Turtle for
 built-ins and the upstream file for the others.
 
-### Built-in (27)
+### Built-in (28)
 
 | # | Name | Domain | Licence | Size (bytes) | Why |
 |---|---|---|---|---|---|
-| 1 | `oslc_cm` | ITSM | Apache-2.0 | 14,665 | ChangeRequest, Defect, Task, Enhancement: the core ITSM change classes, OASIS Standard |
-| 2 | `cve` | Security | CC-BY-4.0 | 7,550 | The only open class for a CVE vulnerability record |
-| 3 | `cwe` | Security | CC-BY-4.0 | 21,934 | The only open class for a CWE weakness |
-| 4 | `capec` | Security | CC-BY-4.0 | 18,752 | The only open class for a CAPEC attack pattern |
-| 5 | `attack` | Security | CC-BY-4.0 | 11,101 | ATT&CK schema: Technique, Tactic, Mitigation, AdversaryGroup |
-| 6 | `d3fend` | Security | MIT + D3FEND Terms of Use | 3,779,898 (835,461 gzip) | DefensiveTechnique, OffensiveTechnique, DigitalArtifact: the countermeasure knowledge graph. Above the size guideline, at the maintainer's direction |
-| 7 | `stix` | Security | MIT | 178,013 | STIX 2.1 SDOs and SCOs: ThreatActor, Malware, Indicator, CourseOfAction |
-| 8 | `itsmo` | ITSM | CC-BY-4.0 | 39,612 | The only open ConfigurationItem and ITService classes |
-| 9 | `oslc_qm` | ITSM | Apache-2.0 | 10,458 | TestCase, TestPlan, TestResult |
-| 10 | `oslc_rm` | ITSM | Apache-2.0 | 8,155 | Requirement, RequirementCollection |
-| 11 | `oslc_config` | ITSM | Apache-2.0 | 11,599 | Baseline, Stream, ChangeSet, Component |
-| 12 | `cvss` | Security | CC-BY-4.0 | 9,740 | CVSS v2/v3 metrics (no v4) |
-| 13 | `uco` | Security | Apache-2.0 | 574,130 | Cyber observables, tools, actions, identities, with SHACL shapes |
-| 14 | `case` | Security | Apache-2.0 | 14,985 | Investigation and investigative actions (uses UCO) |
-| 15 | `oslc` | ITSM | Apache-2.0 | 28,172 | OSLC Core: the namespace the other OSLC vocabularies build on |
-| 16 | `oslc_auto` | ITSM | Apache-2.0 | 13,618 | AutomationPlan, AutomationRequest, AutomationResult (draft) |
-| 17 | `oslc_am` | ITSM | Apache-2.0 | 2,822 | Architecture Resource and LinkType |
-| 18 | `org` | Cross-cutting | PDDL-1.0 | 84,677 | Organization, OrganizationalUnit (team), Membership, Post |
-| 19 | `foaf` | Cross-cutting | CC-BY-1.0 | 23,591 | Person, Organization, Group, Project: referenced by DOAP, ODRL, vCard |
-| 20 | `odrl` | Cross-cutting | W3C | 91,568 | Policy, Permission, Prohibition, Duty |
-| 21 | `time` | Cross-cutting | CC-BY-4.0 | 88,394 | Instant, Interval, Duration |
-| 22 | `sosa` | Cross-cutting | W3C + OGC | 27,877 | Observation, Sensor, Platform (monitoring) |
-| 23 | `dqv` | Cross-cutting | W3C | 12,669 | Metric, Dimension, QualityMeasurement |
-| 24 | `doap` | Packaging | Apache-2.0 | 32,668 | Project, Version (release), Repository |
-| 25 | `swo` | Packaging | CC-BY-4.0 | 4,265,729 N-Triples (332,429 gzip) | Software and a licence hierarchy with licence clauses. Above the size guideline, at the maintainer's direction |
-| 26 | `vcard` | Cross-cutting | W3C | 32,613 | Individual, Organization, Address (contacts) |
-| 27 | `adms` | Packaging | CC-BY-4.0 | 13,072 | Asset, AssetDistribution, Identifier (DCAT companion) |
+| 1 | `oslc_cm` | ITSM | Apache-2.0 | 14,745 | ChangeRequest, Defect, Task, Enhancement: the core ITSM change classes, OASIS Standard |
+| 2 | `cve` | Security | CC-BY-4.0 | 7,587 | The only open class for a CVE vulnerability record |
+| 3 | `cwe` | Security | CC-BY-4.0 | 21,971 | The only open class for a CWE weakness |
+| 4 | `capec` | Security | CC-BY-4.0 | 18,789 | The only open class for a CAPEC attack pattern |
+| 5 | `attack` | Security | CC-BY-4.0 | 11,138 | ATT&CK schema: Technique, Tactic, Mitigation, AdversaryGroup |
+| 6 | `d3fend` | Security | MIT + D3FEND Terms of Use | 3,780,935 (835,626 gzip) | DefensiveTechnique, OffensiveTechnique, DigitalArtifact: the countermeasure knowledge graph. Above the size guideline, at the maintainer's direction |
+| 7 | `stix` | Security | MIT | 178,088 | STIX 2.1 SDOs and SCOs: ThreatActor, Malware, Indicator, CourseOfAction |
+| 8 | `itsmo` | ITSM | CC-BY-4.0 | 39,649 | The only open ConfigurationItem and ITService classes |
+| 9 | `oslc_qm` | ITSM | Apache-2.0 | 10,538 | TestCase, TestPlan, TestResult |
+| 10 | `oslc_rm` | ITSM | Apache-2.0 | 8,235 | Requirement, RequirementCollection |
+| 11 | `oslc_config` | ITSM | Apache-2.0 | 11,679 | Baseline, Stream, ChangeSet, Component |
+| 12 | `cvss` | Security | CC-BY-4.0 | 9,777 | CVSS v2/v3 metrics (no v4) |
+| 13 | `uco` | Security | Apache-2.0 | 574,168 | Cyber observables, tools, actions, identities, with SHACL shapes |
+| 14 | `case` | Security | Apache-2.0 | 15,023 | Investigation and investigative actions (uses UCO) |
+| 15 | `oslc` | ITSM | Apache-2.0 | 28,252 | OSLC Core: the namespace the other OSLC vocabularies build on |
+| 16 | `oslc_auto` | ITSM | Apache-2.0 | 13,698 | AutomationPlan, AutomationRequest, AutomationResult (draft) |
+| 17 | `oslc_am` | ITSM | Apache-2.0 | 2,902 | Architecture Resource and LinkType |
+| 18 | `org` | Cross-cutting | PDDL-1.0 | 84,713 | Organization, OrganizationalUnit (team), Membership, Post |
+| 19 | `foaf` | Cross-cutting | CC-BY-1.0 | 23,694 | Person, Organization, Group, Project: referenced by DOAP, ODRL, vCard |
+| 20 | `odrl` | Cross-cutting | W3C | 91,761 | Policy, Permission, Prohibition, Duty |
+| 21 | `time` | Cross-cutting | CC-BY-4.0 | 88,476 | Instant, Interval, Duration |
+| 22 | `sosa` | Cross-cutting | W3C + OGC | 27,968 | Observation, Sensor, Platform (monitoring) |
+| 23 | `dqv` | Cross-cutting | W3C | 12,951 | Metric, Dimension, QualityMeasurement |
+| 24 | `spdx` | Packaging | Community-Spec-1.0 | 184,060 | Package, Sbom, Build, File, Vulnerability and licences: the SBOM standard, OWL with SHACL shapes. Licence accepted by the maintainer |
+| 25 | `doap` | Packaging | Apache-2.0 | 32,856 | Project, Version (release), Repository |
+| 26 | `swo` | Packaging | CC-BY-4.0 | 4,265,925 N-Triples (332,503 gzip) | Software and a licence hierarchy with licence clauses. Above the size guideline, at the maintainer's direction |
+| 27 | `vcard` | Cross-cutting | W3C | 32,895 | Individual, Organization, Address (contacts) |
+| 28 | `adms` | Packaging | CC-BY-4.0 | 13,109 | Asset, AssetDistribution, Identifier (DCAT companion) |
 
 `d3fend` and `swo` are included at the maintainer's direction, above the ~1 MB guideline, and
-embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Turtle
-(1,372,435 for the other 25), embedded as 2,540,325 bytes; the release `akb` binary grows by
-1,186,216 bytes for D3FEND and SWO (see [Verification](#verification-of-the-built-ins)).
+embedded gzip-compressed. `spdx` is licensed Community-Spec-1.0, accepted by the maintainer; the
+§2 patent terms are not opted into, so the licence text is kept out of the repository root.
+Together the vendored files are 9,605,582 bytes of Turtle (1,558,722 for the other 26), embedded
+as 2,726,851 bytes; the release `akb` binary grows by 1,186,216 bytes for D3FEND and SWO (see
+[Verification](#verification-of-the-built-ins)).
 
 ### Importable by URL only (14)
 
 | # | Name | Domain | Licence | Upstream bytes | Why not built-in |
 |---|---|---|---|---|---|
-| 1 | SPDX 3.0.1 | Packaging | Community-Spec-1.0 | 182,034 | Licence not on the allowed list. **Strongest packaging candidate if Community-Spec-1.0 is accepted** |
+| 1 | SPDX 3.1-RC1 | Packaging | Community-Spec-1.0 | 267,844 | Pre-release; the built-in `spdx` is 3.0.1, the latest stable release |
 | 2 | PackageGraph core 0.15.0 | Packaging | CC0-1.0 | 98,608 | One maintainer, project from 2025 |
 | 3 | gist 14.1.0 | Cross-cutting | CC-BY-4.0 | 141,140 | Upper ontology; not needed by default |
 | 4 | SSN (2017) | Cross-cutting | W3C + OGC | 22,714 | SOSA covers the default need |
@@ -174,15 +248,15 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 
 | Candidate | Verdict | Licence | Version | Size (bytes) | Namespace |
 |---|---|---|---|---|---|
-| SEPSES CWE | built-in `cwe` | CC-BY-4.0 | 2.0.0 (2024-04-24) | 21,390 up / 21,934 vendored | `http://w3id.org/sepses/vocab/ref/cwe#` |
-| SEPSES CAPEC | built-in `capec` | CC-BY-4.0 | 2.0.0 | 18,179 / 18,752 | `http://w3id.org/sepses/vocab/ref/capec#` |
-| SEPSES CVE | built-in `cve` | CC-BY-4.0 | 2.0.0 | 6,997 / 7,550 | `http://w3id.org/sepses/vocab/ref/cve#` |
-| SEPSES CVSS | built-in `cvss` | CC-BY-4.0 | 2.0.0 | 9,199 / 9,740 | `http://w3id.org/sepses/vocab/ref/cvss#` |
-| SEPSES ATT&CK | built-in `attack` | CC-BY-4.0 | 2.0.0 | 10,566 / 11,101 | `http://w3id.org/sepses/vocab/ref/attack#` |
-| UCO | built-in `uco` | Apache-2.0 | 1.5.0 (2026-07-24) | 537,371 (18 modules) / 574,130 | `https://ontology.unifiedcyberontology.org/uco/<module>/` |
-| CASE | built-in `case` | Apache-2.0 | 1.5.0 (2026-07-24) | 14,029 (3 modules) / 14,985 | `https://ontology.caseontology.org/case/investigation/` |
-| STONES (STIX 2.1) | built-in `stix` | MIT | 0.3.1 | 176,203 / 178,013 | `https://cyberterrain.org/ns/stones#` |
-| MITRE D3FEND | built-in `d3fend` | MIT + ToU | 1.7.0 (2026-12-21) | 3,774,399 / 3,779,898 (835,461 gzip) | `http://d3fend.mitre.org/ontologies/d3fend.owl#` |
+| SEPSES CWE | built-in `cwe` | CC-BY-4.0 | 2.0.0 (2024-04-24) | 21,390 up / 21,971 vendored | `http://w3id.org/sepses/vocab/ref/cwe#` |
+| SEPSES CAPEC | built-in `capec` | CC-BY-4.0 | 2.0.0 | 18,179 / 18,789 | `http://w3id.org/sepses/vocab/ref/capec#` |
+| SEPSES CVE | built-in `cve` | CC-BY-4.0 | 2.0.0 | 6,997 / 7,587 | `http://w3id.org/sepses/vocab/ref/cve#` |
+| SEPSES CVSS | built-in `cvss` | CC-BY-4.0 | 2.0.0 | 9,199 / 9,777 | `http://w3id.org/sepses/vocab/ref/cvss#` |
+| SEPSES ATT&CK | built-in `attack` | CC-BY-4.0 | 2.0.0 | 10,566 / 11,138 | `http://w3id.org/sepses/vocab/ref/attack#` |
+| UCO | built-in `uco` | Apache-2.0 | 1.5.0 (2026-07-24) | 537,371 (18 modules) / 574,168 | `https://ontology.unifiedcyberontology.org/uco/<module>/` |
+| CASE | built-in `case` | Apache-2.0 | 1.5.0 (2026-07-24) | 14,029 (3 modules) / 15,023 | `https://ontology.caseontology.org/case/investigation/` |
+| STONES (STIX 2.1) | built-in `stix` | MIT | 0.3.1 | 176,203 / 178,088 | `https://cyberterrain.org/ns/stones#` |
+| MITRE D3FEND | built-in `d3fend` | MIT + ToU | 1.7.0 (2026-12-21) | 3,774,399 / 3,780,935 (835,626 gzip) | `http://d3fend.mitre.org/ontologies/d3fend.owl#` |
 | OASIS TAC | rejected | unclear | none (2021) | ≈88 RDF/XML modules | — |
 | IEEE C3O | rejected | unverified | v1.5 (2025) | ≈285.77 KiB (UI) | — |
 | Ebiquity UCO | rejected | none | 2019 | ≈65.7 KB (stix2.ttl) | — |
@@ -221,7 +295,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 - **Domain:** security (weaknesses). **Publisher, licence, maintenance:** as above.
 - **Canonical IRI:** `http://w3id.org/sepses/vocab/ref/cwe#`. **Download:**
   <https://raw.githubusercontent.com/sepses/vocab/master/ref/cwe/ontology.ttl>.
-- **Size:** 21,390 bytes upstream, 21,934 vendored; 11 classes, 65 properties.
+- **Size:** 21,390 bytes upstream, 21,971 vendored; 11 classes, 65 properties.
 - **Overlap with existing built-ins:** none.
 - **akb concept types:** Weakness → `cwe:CWE`; Countermeasure → `cwe:PotentialMitigation`;
   `cwe:DetectionMethod`, `cwe:CommonConsequence`.
@@ -231,7 +305,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 
 - **Domain:** security (attack patterns). **Canonical IRI:**
   `http://w3id.org/sepses/vocab/ref/capec#`. **Download:** `…/ref/capec/ontology.ttl`.
-- **Size:** 18,179 bytes upstream, 18,752 vendored; 11 classes, 54 properties.
+- **Size:** 18,179 bytes upstream, 18,789 vendored; 11 classes, 54 properties.
 - **Overlap:** none with existing built-ins; `stix:AttackPattern` (STONES) models the same
   concept as a STIX object.
 - **akb concept types:** AttackPattern → `capec:CAPEC`; Mitigation → `capec:Mitigation`;
@@ -242,7 +316,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 
 - **Domain:** security (vulnerabilities). **Canonical IRI:**
   `http://w3id.org/sepses/vocab/ref/cve#`. **Download:** `…/ref/cve/ontology.ttl`.
-- **Size:** 6,997 bytes upstream, 7,550 vendored; 9 classes (3 of its own), 16 properties.
+- **Size:** 6,997 bytes upstream, 7,587 vendored; 9 classes (3 of its own), 16 properties.
 - **Overlap:** none with existing built-ins; `stix:Vulnerability` is the STIX counterpart.
 - **akb concept types:** Vulnerability → `cve:CVE`; `cve:VulnerableConfiguration`; links to
   CWE, CPE and CVSS (`cve:hasCWE`, `cve:hasCVSS3BaseMetric`).
@@ -252,7 +326,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 
 - **Domain:** security (severity scores). **Canonical IRI:**
   `http://w3id.org/sepses/vocab/ref/cvss#`. **Download:** `…/ref/cvss/ontology.ttl`.
-- **Size:** 9,199 bytes upstream, 9,740 vendored; 7 classes, 26 properties.
+- **Size:** 9,199 bytes upstream, 9,777 vendored; 7 classes, 26 properties.
 - **Overlap:** none.
 - **akb concept types:** a score or severity type → `cvss:CVSS3BaseMetric` (or
   `cvss:CVSS2BaseMetric`, `cvss:CVSSTemporalMetric`, `cvss:CVSSEnvironmentalMetric`).
@@ -263,7 +337,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 
 - **Domain:** security (adversary behaviour). **Canonical IRI:**
   `http://w3id.org/sepses/vocab/ref/attack#`. **Download:** `…/ref/attack/ontology.ttl`.
-- **Size:** 10,566 bytes upstream, 11,101 vendored; 13 classes, 30 properties.
+- **Size:** 10,566 bytes upstream, 11,138 vendored; 13 classes, 30 properties.
 - **Overlap:** none with existing built-ins; STONES covers the same objects in STIX form.
 - **akb concept types:** Technique → `attack:Technique` (`attack:SubTechnique`); Tactic →
   `attack:Tactic`; Mitigation → `attack:Mitigation`; ThreatActor → `attack:AdversaryGroup`;
@@ -281,7 +355,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
   release a year, backward compatible since 1.0.0. Active.
 - **Formats:** Turtle only; OWL classes and SHACL `sh:NodeShape`s in the same files.
 - **Size:** 18 modules (`uco/*`, plus the `co` and `owl` shape modules and the master) total
-  537,371 bytes upstream; the merged vendored file is 574,130 bytes. The SHACL shapes **are
+  537,371 bytes upstream; the merged vendored file is 574,168 bytes. The SHACL shapes **are
   kept**: the merged file is well under 1 MB. 420 classes, 757 properties.
 - **Canonical IRI:** one namespace per module, `https://ontology.unifiedcyberontology.org/uco/<module>/`
   (ontology IRI `https://ontology.unifiedcyberontology.org/uco/uco`). akb registers the common
@@ -312,7 +386,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 - **Version and maintenance:** 1.5.0 published 2026-07-24; 1.4.0 on 2025-05-29. Active.
 - **Formats:** Turtle, OWL + SHACL.
 - **Size:** investigation 11,227 + vocabulary 793 + master 2,009 = 14,029 bytes upstream; merged
-  vendored file 14,985 bytes; 11 classes, 10 properties.
+  vendored file 15,023 bytes; 11 classes, 10 properties.
 - **Canonical IRI:** `https://ontology.caseontology.org/case/investigation/` (the registered
   namespace; the vocabulary module is `…/case/vocabulary/`).
 - **Download:** `https://raw.githubusercontent.com/casework/CASE/1.5.0/ontology/investigation/investigation.ttl`
@@ -340,7 +414,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
   2026-12-18; repository created 2026-02-16. **Young project with one main author**: a
   maintenance risk.
 - **Formats:** OWL 2 DL in Turtle, with SKOS vocabularies.
-- **Size:** `stones-merged.ttl` 176,203 bytes upstream, 178,013 vendored; 96 classes,
+- **Size:** `stones-merged.ttl` 176,203 bytes upstream, 178,088 vendored; 96 classes,
   293 properties.
 - **Canonical IRI:** `https://cyberterrain.org/ns/stones#`. **Download:**
   <https://raw.githubusercontent.com/Cyber-Terrain-Ontology/stones/v0.3.1/ontologies/stones-merged.ttl>.
@@ -370,7 +444,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 - **Version and maintenance:** `owl:versionInfo "1.7.0"`, `d3f:release-date
   "2026-12-21T00:12:00+00:00"`; last commit 2026-12-22. Very active.
 - **Formats:** Turtle, RDF/XML (`.owl`), JSON-LD.
-- **Size:** 3,774,399 bytes of Turtle upstream, 3,779,898 vendored, embedded as 835,461 bytes of
+- **Size:** 3,774,399 bytes of Turtle upstream, 3,780,935 vendored, embedded as 835,626 bytes of
   gzip; 4,496 classes, 295 properties (akb's count), 47,824 triples (the same as `rapper -c` on
   the download).
 - **Canonical IRI:** `http://d3fend.mitre.org/ontologies/d3fend.owl#`. **Download:**
@@ -468,14 +542,14 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 
 | Candidate | Verdict | Licence | Version | Size (bytes) | Namespace |
 |---|---|---|---|---|---|
-| OSLC Core 3.0 | built-in `oslc` | Apache-2.0 | OS 2021-08-26 | 27,734 / 28,172 | `http://open-services.net/ns/core#` |
-| OSLC Change Management 3.0 | built-in `oslc_cm` | Apache-2.0 | OS 2021-05-27 | 14,210 / 14,665 | `http://open-services.net/ns/cm#` |
-| OSLC Quality Management 2.1 | built-in `oslc_qm` | Apache-2.0 | OS 2022-01-19 | 9,994 / 10,458 | `http://open-services.net/ns/qm#` |
-| OSLC Requirements Management 2.1 | built-in `oslc_rm` | Apache-2.0 | OS 2021-06-21 | 7,681 / 8,155 | `http://open-services.net/ns/rm#` |
-| OSLC Configuration Management 1.0 | built-in `oslc_config` | Apache-2.0 | OS 2023-07-23 | 11,108 / 11,599 | `http://open-services.net/ns/config#` |
-| OSLC Architecture Management 3.0 | built-in `oslc_am` | Apache-2.0 | OS 2022-07-11 | 2,348 / 2,822 | `http://open-services.net/ns/am#` |
-| OSLC Automation 2.1 | built-in `oslc_auto` | Apache-2.0 | PSD01 2021-01-21 | 13,149 / 13,618 | `http://open-services.net/ns/auto#` |
-| ITSMO v2 | built-in `itsmo` | CC-BY-4.0 | v2.0.0-RC.6 (2026-01-01) | 52,675 (2 files) / 39,612 | `https://w3id.org/itsmo#` |
+| OSLC Core 3.0 | built-in `oslc` | Apache-2.0 | OS 2021-08-26 | 27,734 / 28,252 | `http://open-services.net/ns/core#` |
+| OSLC Change Management 3.0 | built-in `oslc_cm` | Apache-2.0 | OS 2021-05-27 | 14,210 / 14,745 | `http://open-services.net/ns/cm#` |
+| OSLC Quality Management 2.1 | built-in `oslc_qm` | Apache-2.0 | OS 2022-01-19 | 9,994 / 10,538 | `http://open-services.net/ns/qm#` |
+| OSLC Requirements Management 2.1 | built-in `oslc_rm` | Apache-2.0 | OS 2021-06-21 | 7,681 / 8,235 | `http://open-services.net/ns/rm#` |
+| OSLC Configuration Management 1.0 | built-in `oslc_config` | Apache-2.0 | OS 2023-07-23 | 11,108 / 11,679 | `http://open-services.net/ns/config#` |
+| OSLC Architecture Management 3.0 | built-in `oslc_am` | Apache-2.0 | OS 2022-07-11 | 2,348 / 2,902 | `http://open-services.net/ns/am#` |
+| OSLC Automation 2.1 | built-in `oslc_auto` | Apache-2.0 | PSD01 2021-01-21 | 13,149 / 13,698 | `http://open-services.net/ns/auto#` |
+| ITSMO v2 | built-in `itsmo` | CC-BY-4.0 | v2.0.0-RC.6 (2026-01-01) | 52,675 (2 files) / 39,649 | `https://w3id.org/itsmo#` |
 | OSLC PLM | URL only | Apache-2.0 | WD 2024-08-01 | 17,081 | `http://open-services.net/ns/plm#` |
 | DevOps Infrastructure core | URL only | CC-BY-4.0 | 1.0.0 (2021) | 14,876 | `http://w3id.org/devops-infra/core#` |
 | OSLC Asset / PerfMon / EMS / Recon | rejected | none in file | 2.0-era | 8,743 / 26,006 / 9,956 / 21,815 ≈ | `http://open-services.net/ns/{asset,perfmon,ems,crtv}#` |
@@ -510,7 +584,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 
 - **Domain:** ITSM / lifecycle integration (protocol terms). **Version:** OASIS Standard,
   `dcterms:issued 2021-08-26`.
-- **Size:** 27,734 bytes upstream, 28,172 vendored; 27 classes, 81 properties.
+- **Size:** 27,734 bytes upstream, 28,252 vendored; 27 classes, 81 properties.
 - **Canonical IRI:** `http://open-services.net/ns/core#`. **Download:**
   <https://docs.oasis-open-projects.org/oslc-op/core/v3.0/os/core-vocab.ttl>.
 - **Overlap:** uses `dcterms:` properties; `oslc:Comment` parallels `schema:Comment`.
@@ -521,7 +595,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 #### OSLC Change Management 3.0 (`oslc_cm`)
 
 - **Domain:** ITSM (change, defects, tasks). **Version:** OASIS Standard, issued 2021-05-27.
-- **Size:** 14,210 bytes upstream, 14,665 vendored; 9 classes, 27 properties.
+- **Size:** 14,210 bytes upstream, 14,745 vendored; 9 classes, 27 properties.
 - **Canonical IRI:** `http://open-services.net/ns/cm#`. **Download:**
   <https://docs.oasis-open-projects.org/oslc-op/cm/v3.0/os/change-mgt-vocab.ttl>.
 - **Overlap:** none.
@@ -533,7 +607,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 #### OSLC Quality Management 2.1 (`oslc_qm`)
 
 - **Domain:** ITSM / testing. **Version:** OASIS Standard, issued 2022-01-19.
-- **Size:** 9,994 bytes upstream, 10,458 vendored; 5 classes, 16 properties.
+- **Size:** 9,994 bytes upstream, 10,538 vendored; 5 classes, 16 properties.
 - **Canonical IRI:** `http://open-services.net/ns/qm#`. **Download:**
   <https://docs.oasis-open-projects.org/oslc-op/qm/v2.1/os/quality-management-vocab.ttl>.
 - **Overlap:** none.
@@ -544,7 +618,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 #### OSLC Requirements Management 2.1 (`oslc_rm`)
 
 - **Domain:** ITSM / requirements. **Version:** OASIS Standard, issued 2021-06-21.
-- **Size:** 7,681 bytes upstream, 8,155 vendored; 2 classes, 15 properties.
+- **Size:** 7,681 bytes upstream, 8,235 vendored; 2 classes, 15 properties.
 - **Canonical IRI:** `http://open-services.net/ns/rm#`. **Download:**
   <https://docs.oasis-open-projects.org/oslc-op/rm/v2.1/os/requirements-management-vocab.ttl>.
 - **Overlap:** none.
@@ -555,7 +629,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 
 - **Domain:** ITSM / configuration and versions. **Version:** OASIS Standard folder (issued
   2023-07-23; the file itself says `hasVersion "PS"`).
-- **Size:** 11,108 bytes upstream, 11,599 vendored; 15 classes, 23 properties.
+- **Size:** 11,108 bytes upstream, 11,679 vendored; 15 classes, 23 properties.
 - **Canonical IRI:** `http://open-services.net/ns/config#`. **Download:**
   <https://docs.oasis-open-projects.org/oslc-op/config/v1.0/os/config-vocab.ttl>.
 - **Overlap:** `oslc_config:Activity` parallels `prov:Activity`.
@@ -566,7 +640,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 #### OSLC Architecture Management 3.0 (`oslc_am`)
 
 - **Domain:** ITSM / architecture. **Version:** OASIS Standard, issued 2022-07-11.
-- **Size:** 2,348 bytes upstream, 2,822 vendored; 2 classes, no properties of its own.
+- **Size:** 2,348 bytes upstream, 2,902 vendored; 2 classes, no properties of its own.
 - **Canonical IRI:** `http://open-services.net/ns/am#`. **Download:**
   <https://docs.oasis-open-projects.org/oslc-op/am/v3.0/os/architecture-management-vocab.ttl>.
 - **Overlap:** none.
@@ -579,7 +653,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
   issued 2021-01-21 (**draft status**).
 - **Licence check:** the downloaded file's header says "# Copyright 2020 OASIS Open … Licensed
   under the Apache License, Version 2.0", so it stays a built-in as the verdict required.
-- **Size:** 13,149 bytes upstream, 13,618 vendored; 6 classes, 14 properties.
+- **Size:** 13,149 bytes upstream, 13,698 vendored; 6 classes, 14 properties.
 - **Canonical IRI:** `http://open-services.net/ns/auto#`. **Download:**
   <https://docs.oasis-open-projects.org/oslc-op/auto/v2.1/psd01/automation-vocab.ttl>.
 - **Overlap:** `oslc_auto:AutomationPlan` parallels `prov:Plan`.
@@ -597,7 +671,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
   "draft".
 - **Formats:** OWL + SKOS; Turtle, JSON-LD, RDF/XML, N-Triples.
 - **Size:** core 17,089 + vocabularies 35,586 = 52,675 bytes upstream; the merged vendored file is
-  39,612 bytes (rapper's Turtle is more compact than the OWL-API output); 105 classes (most are
+  39,649 bytes (rapper's Turtle is more compact than the OWL-API output); 105 classes (most are
   SKOS concepts of its controlled vocabularies), 54 properties.
 - **Canonical IRI:** `https://w3id.org/itsmo#` (the `owl:Ontology` IRI in `core.ttl` is the
   download URL `https://itsmo-efe4e5.gitlab.io/core.ttl`). **Download:**
@@ -685,11 +759,12 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 
 | Candidate | Verdict | Licence | Version | Size (bytes) | Namespace |
 |---|---|---|---|---|---|
-| DOAP | built-in `doap` | Apache-2.0 | schema 2020-04-03 | 55,660 RDF/XML / 32,668 TTL | `http://usefulinc.com/ns/doap#` |
-| ADMS 2.0 | built-in `adms` | CC-BY-4.0 | issued 2023-04-05 | 12,687 / 13,072 | `http://www.w3.org/ns/adms#` |
-| SPDX 3.0.1 | URL only | Community-Spec-1.0 | 3.0.1 (2024) | 182,034 | `https://spdx.org/rdf/3.0.1/terms/` |
+| DOAP | built-in `doap` | Apache-2.0 | schema 2020-04-03 | 55,660 RDF/XML / 32,856 TTL | `http://usefulinc.com/ns/doap#` |
+| ADMS 2.0 | built-in `adms` | CC-BY-4.0 | issued 2023-04-05 | 12,687 / 13,109 | `http://www.w3.org/ns/adms#` |
+| SPDX 3.0.1 | built-in `spdx` | Community-Spec-1.0 | 3.0.1 (2024-12-17) | 182,034 / 184,060 | `https://spdx.org/rdf/3.0.1/terms/<profile>/` |
+| SPDX 3.1-RC1 | URL only | Community-Spec-1.0 | 3.1-RC1 (2026-01-24, pre-release) | 267,844 | `https://spdx.org/rdf/3.1/terms/<profile>/` |
 | PackageGraph core | URL only | CC0-1.0 | 0.15.0 (2026-09-02) | 98,608 | `https://purl.org/packagegraph/ontology/core#` |
-| SWO | built-in `swo` | CC-BY-4.0 | 2023-03-05 | 3,132,540 RDF/XML / 4,265,729 N-Triples (332,429 gzip) | `http://www.ebi.ac.uk/swo/` |
+| SWO | built-in `swo` | CC-BY-4.0 | 2023-03-05 | 3,132,540 RDF/XML / 4,265,925 N-Triples (332,503 gzip) | `http://www.ebi.ac.uk/swo/` |
 | SD 1.9.0 | URL only | CC-BY-2.0 / Apache-2.0 | 1.9.0 | 67,311 | `https://w3id.org/okn/o/sd#` |
 | SPDX 2.3 | URL only | CC-BY-3.0 (repo) | 2.3 (2022) | 144,138 | `http://spdx.org/rdf/terms#` |
 | CycloneDX, purl, CodeMeta, ForgeFed, OpenAPI | rejected | various | — | no OWL | — |
@@ -705,7 +780,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 - **Version and maintenance:** no version number; last schema change 2020-04-03; lightly
   maintained. Vendored from commit `d164b82d38f7636fe78ff1ef025ef7502fb8538e` (2022-03-13).
 - **Formats:** RDF/XML only; converted to Turtle with rapper.
-- **Size:** 55,660 bytes of RDF/XML upstream, 32,668 bytes of Turtle vendored; 13 classes,
+- **Size:** 55,660 bytes of RDF/XML upstream, 32,856 bytes of Turtle vendored; 13 classes,
   43 properties.
 - **Canonical IRI:** `http://usefulinc.com/ns/doap#`. **Download:**
   <https://raw.githubusercontent.com/ewilderj/doap/master/schema/doap.rdf>.
@@ -725,7 +800,7 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
   (re-read).
 - **Version:** `dcterms:issued 2023-04-05`; SEMIC repository active (pushed 2026-05-26).
 - **Formats:** Turtle, RDF/XML, JSON-LD.
-- **Size:** 12,687 bytes upstream, 13,072 vendored; 4 classes, 14 properties.
+- **Size:** 12,687 bytes upstream, 13,109 vendored; 4 classes, 14 properties.
 - **Canonical IRI:** `http://www.w3.org/ns/adms#`. **Download:** <https://www.w3.org/ns/adms.ttl>.
 - **Overlap:** a companion to `dcat:` (Asset / AssetDistribution parallel Dataset /
   Distribution).
@@ -735,29 +810,44 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
 - **Sources (accessed 2027-01-02):** [adms.ttl](https://www.w3.org/ns/adms.ttl),
   [SEMICeu/ADMS](https://github.com/SEMICeu/ADMS).
 
-### SPDX 3.0.1 (URL only; flagged for a licence decision)
+### SPDX 3.0.1 (`spdx`)
 
 - **Domain:** software packages, SBOMs, builds, vulnerabilities, licences.
-- **Publisher:** the SPDX Project (Linux Foundation).
+- **Publisher:** the SPDX Project (Linux Foundation), the SPDX working group.
 - **Licence:** the file states `dcterms:license <https://spdx.org/licenses/Community-Spec-1.0.html>`
   and `omg-ann:copyright "Copyright (C) 2024 SPDX Project"` (re-read). Community-Spec-1.0 §1.1
-  allows reproduction and distribution; §1.2 requires attribution with "the material's name,
-  version number, and source".
-- **Version and maintenance:** 3.0.1 (December 2024) is the latest stable release; 3.1-RC1
-  (2026-01-24) is a pre-release. Very active.
+  allows reproduction and distribution; §1.2 requires attribution to the Working Group with "the
+  material's name, version number, and source". **Licence accepted by the maintainer; the §2
+  patent terms are not opted into, so the licence text is kept out of the repository root** and
+  no `Notices.md` is filed (§2.1.3 extends the patent grants only to those who do one of these).
+  The vendored header names the material ("System Package Data Exchange (SPDX) 3.0.1 model"),
+  its version, its source URL and the SPDX working group, and quotes §1 verbatim from the SPDX
+  licence list (`spdx/license-list-data` v3.29.0, commit
+  `31ba1a50e5397e00a304dbadc76531740e89ee48`); NOTICE repeats the attribution.
+- **Version and maintenance:** 3.0.1 (released 2024-12-17) is the latest stable release; 3.1-RC1
+  (2026-01-24) is a pre-release and stays importable by URL only. Very active.
 - **Formats:** Turtle (OWL + SHACL in one file), JSON-LD context.
-- **Size:** 182,034 bytes; 90 classes, 159 properties.
-- **Canonical IRI:** `https://spdx.org/rdf/3.0.1/terms/` (classes are `…/terms/Core/Agent`,
-  `…/terms/Software/Package`, so import with `--iri` and use full IRIs or `spdx:Software/Package`).
+- **Size:** 182,034 bytes upstream, 184,060 vendored; 90 classes, 159 properties, 3,735 triples
+  (the same as `rapper -c` on the upstream file).
+- **Canonical IRI:** `https://spdx.org/rdf/3.0.1/terms/`. Classes sit under one namespace per
+  profile (`…/terms/Core/Element`, `…/terms/Software/Package`, `…/terms/Build/Build`,
+  `…/terms/Security/Vulnerability`), so, as with UCO, akb registers the common base and classes
+  are written `spdx:Software/Package` or as full IRIs (suggestions show full IRIs).
   **Download:** <https://spdx.org/rdf/3.0.1/spdx-model.ttl>.
 - **Overlap:** `Core/Person`, `Core/Organization` parallel `prov:`/`foaf:`; `Security/Vulnerability`
   parallels `cve:CVE`.
-- **akb concept types:** Package, File, Sbom, Build, Vulnerability, License, Relationship/
-  Dependency, Agent.
-- **Verdict: importable by URL only**, because Community-Spec-1.0 is not on the allowed list.
-  **For the user:** it is maintained, small and the strongest packaging/SBOM candidate; if
-  Community-Spec-1.0 is accepted, it should become a built-in (with the §1.2 attribution).
+- **akb concept types:** Package → `spdx:Software/Package`, SBOM → `spdx:Software/Sbom`, Build →
+  `spdx:Build/Build` (all three curated suggestions); File → `spdx:Software/File`; Vulnerability
+  (`spdx:Security/Vulnerability`, a curated candidate after `cve:CVE` and `stix:Vulnerability`);
+  License (`spdx:ExpandedLicensing/License`, a curated candidate after `swo:SWO_0000002`, whose
+  licence hierarchy names concrete licences, while SPDX's class is the abstract licence node of
+  its licence expressions); Relationship; Agent. SPDX has no release class: Release stays
+  `doap:Version`.
+- **Verdict: built-in.** Maintained, small and the strongest packaging/SBOM ontology; its licence
+  was accepted by the maintainer (see above).
 - **Sources (accessed 2027-01-02):** [spdx-model.ttl 3.0.1](https://spdx.org/rdf/3.0.1/spdx-model.ttl),
+  [Community-Spec-1.0 in the SPDX licence list](https://raw.githubusercontent.com/spdx/license-list-data/31ba1a50e5397e00a304dbadc76531740e89ee48/text/Community-Spec-1.0.txt),
+  [3.1-RC1 model](https://spdx.org/rdf/3.1/spdx-model.ttl),
   [spdx-spec LICENSE](https://raw.githubusercontent.com/spdx/spdx-spec/main/LICENSE),
   [spdx-3-model License.md](https://github.com/spdx/spdx-3-model/blob/main/License.md),
   [releases](https://github.com/spdx/spdx-spec/releases).
@@ -792,9 +882,9 @@ embedded gzip-compressed. Together the vendored files are 9,418,062 bytes of Tur
   licensed CC-BY-SA-4.0** (see [EDAM](#provone-bbo-edam-rejected)); whoever reuses those EDAM
   classes beyond SWO may be bound by its share-alike terms. The vendored header and NOTICE say so.
 - **Version and maintenance:** last release 2023-03-05; not actively maintained since.
-- **Size:** 3,132,540 bytes of RDF/XML upstream; vendored as 4,265,729 bytes of N-Triples
+- **Size:** 3,132,540 bytes of RDF/XML upstream; vendored as 4,265,925 bytes of N-Triples
   (lossless; `rapper`'s Turtle writer would drop 79 `swrl:AtomList` triples, see
-  [Method](#method)), embedded as 332,429 bytes of gzip; 1,971 classes, 240 properties,
+  [Method](#method)), embedded as 332,503 bytes of gzip; 1,971 classes, 240 properties,
   34,428 triples. 661 of the classes are deprecated duplicates under
   `http://www.ebi.ac.uk/efo/swo/`.
 - **Canonical IRI:** `http://www.ebi.ac.uk/swo/` (classes `swo:SWO_0000001`; licences
@@ -932,13 +1022,13 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
 
 | Candidate | Verdict | Licence | Version | Size (bytes) | Namespace |
 |---|---|---|---|---|---|
-| OWL-Time | built-in `time` | CC-BY-4.0 | versionIRI `#2026` (2026-10-06) | 87,925 / 88,394 | `http://www.w3.org/2006/time#` |
-| SOSA (2017) | built-in `sosa` | W3C Software and Document + OGC | Rec 2017-10-19 | 27,326 / 27,877 | `http://www.w3.org/ns/sosa/` |
-| ORG | built-in `org` | PDDL-1.0 | 0.8, Rec 2014-01-16 | 84,162 / 84,677 | `http://www.w3.org/ns/org#` |
-| FOAF | built-in `foaf` | CC-BY-1.0 | 0.99 (2014-01-14) | 44,209 RDF/XML / 23,591 TTL | `http://xmlns.com/foaf/0.1/` |
-| vCard | built-in `vcard` | W3C Document License | Note 2014-05-22 | 32,183 / 32,613 | `http://www.w3.org/2006/vcard/ns#` |
-| ODRL 2.2 | built-in `odrl` | W3C | Rec 2018-02-15 | 91,012 / 91,568 | `http://www.w3.org/ns/odrl/2/` |
-| DQV | built-in `dqv` | W3C Document License | Note 2016-12-15 | 12,246 / 12,669 | `http://www.w3.org/ns/dqv#` |
+| OWL-Time | built-in `time` | CC-BY-4.0 | versionIRI `#2026` (2026-10-06) | 87,925 / 88,476 | `http://www.w3.org/2006/time#` |
+| SOSA (2017) | built-in `sosa` | W3C Software and Document + OGC | Rec 2017-10-19 | 27,326 / 27,968 | `http://www.w3.org/ns/sosa/` |
+| ORG | built-in `org` | PDDL-1.0 | 0.8, Rec 2014-01-16 | 84,162 / 84,713 | `http://www.w3.org/ns/org#` |
+| FOAF | built-in `foaf` | CC-BY-1.0 | 0.99 (2014-01-14) | 44,209 RDF/XML / 23,694 TTL | `http://xmlns.com/foaf/0.1/` |
+| vCard | built-in `vcard` | W3C Document License | Note 2014-05-22 | 32,183 / 32,895 | `http://www.w3.org/2006/vcard/ns#` |
+| ODRL 2.2 | built-in `odrl` | W3C | Rec 2018-02-15 | 91,012 / 91,761 | `http://www.w3.org/ns/odrl/2/` |
+| DQV | built-in `dqv` | W3C Document License | Note 2016-12-15 | 12,246 / 12,951 | `http://www.w3.org/ns/dqv#` |
 | gist | URL only | CC-BY-4.0 | 14.1.0 (2026-04-17) | 141,140 | `https://w3id.org/semanticarts/ns/ontology/gist/` |
 | SSN (2017) | URL only | W3C + OGC | Rec 2017-10-19 | 22,714 | `http://www.w3.org/ns/ssn/` |
 | DCMI Type | URL only | CC-BY-4.0 | 2012-06-14 | 6,958 | `http://purl.org/dc/dcmitype/` |
@@ -954,7 +1044,7 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   2026-10-06; the TR page is a Candidate Recommendation Draft (15 November 2022). Active.
   Vendored from `w3c/sdw-time` commit `8b5b456f1b8c739418d3e7c8dab5057ae3dc20ae`.
 - **Formats:** Turtle, RDF/XML, JSON-LD, N-Triples.
-- **Size:** 87,925 bytes upstream, 88,394 vendored; 20 classes, 66 properties.
+- **Size:** 87,925 bytes upstream, 88,476 vendored; 20 classes, 66 properties.
 - **Canonical IRI:** `http://www.w3.org/2006/time#`. **Download:**
   <https://raw.githubusercontent.com/w3c/sdw-time/gh-pages/rdf/time.ttl>.
 - **Overlap:** `time:Interval` parallels `dcterms:PeriodOfTime`; `time:Instant` parallels
@@ -978,7 +1068,7 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   edition (101,772 bytes over six modules **[git]**) is a Working Draft; the verdict allowed either,
   and the Recommendation was chosen for stability (it is also what the namespace serves).
 - **Formats:** Turtle, RDF/XML.
-- **Size:** 27,326 bytes upstream, 27,877 vendored; 16 classes, 37 properties.
+- **Size:** 27,326 bytes upstream, 27,968 vendored; 16 classes, 37 properties.
 - **Canonical IRI:** `http://www.w3.org/ns/sosa/`. **Download:** <https://www.w3.org/ns/sosa/>.
 - **Overlap:** `sosa:Observation` is activity-like (`prov:Activity`); `sosa:Procedure` parallels
   `prov:Plan`.
@@ -996,7 +1086,7 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
 - **Licence:** `dct:license <http://www.opendatacommons.org/licenses/pddl/1.0/>` in the file
   (re-read); the Recommendation document is under the W3C Document License.
 - **Version:** `owl:versionInfo "0.8"`; W3C Recommendation 16 January 2014. Stable, not active.
-- **Size:** 84,162 bytes upstream (multilingual labels), 84,677 vendored; 9 classes, 35 properties.
+- **Size:** 84,162 bytes upstream (multilingual labels), 84,713 vendored; 9 classes, 35 properties.
 - **Canonical IRI:** `http://www.w3.org/ns/org#`. **Download:** <https://www.w3.org/ns/org.ttl>.
 - **Overlap:** `org:Organization` parallels `schema:Organization`, `prov:Organization`.
 - **akb concept types:** Organization → `org:Organization`/`FormalOrganization`; Team →
@@ -1014,7 +1104,7 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   xmlns.com/foaf/spec). The RDF file itself has no licence triple.
 - **Version:** 0.99, Namespace Document 14 January 2014 (Paddington Edition). **Frozen.**
 - **Formats:** RDF/XML (and RDFa); converted to Turtle with rapper.
-- **Size:** 44,209 bytes RDF/XML upstream, 23,591 bytes Turtle vendored; 15 classes,
+- **Size:** 44,209 bytes RDF/XML upstream, 23,694 bytes Turtle vendored; 15 classes,
   68 properties.
 - **Canonical IRI:** `http://xmlns.com/foaf/0.1/`. **Download:** <http://xmlns.com/foaf/spec/index.rdf>.
 - **Overlap:** `foaf:Person`, `foaf:Organization` parallel `schema:`/`prov:`; referenced by DOAP,
@@ -1031,10 +1121,11 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   "Copyright © 2014 W3C® (MIT, ERCIM, Keio, Beihang), All Rights Reserved. W3C liability,
   trademark and document use rules apply", which is the W3C Document License (re-read on the TR
   page). It permits copying and distributing unmodified copies with the notice, link and status,
-  which the vendored header carries.
+  which the vendored header carries. It is not on the SPDX License List:
+  `LicenseRef-W3C-Document-License`.
 - **Version:** `owl:versionInfo "Final"`. The served file contains six non-IETF Solid terms
   (AddressBook, WebID…), each commented "not part of vCard as defined by the IETF".
-- **Size:** 32,183 bytes upstream, 32,613 vendored; 62 classes (many telephone/email type
+- **Size:** 32,183 bytes upstream, 32,895 vendored; 62 classes (many telephone/email type
   classes), 84 properties.
 - **Canonical IRI:** `http://www.w3.org/2006/vcard/ns#`. **Download:** <https://www.w3.org/2006/vcard/ns.ttl>.
 - **Overlap:** `vcard:Individual`, `vcard:Organization` parallel `foaf:`/`org:`/`schema:`.
@@ -1048,9 +1139,12 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
 
 - **Domain:** policies, permissions, obligations.
 - **Licence:** `dct:license <https://www.w3.org/Consortium/Legal/2002/ipr-notice-20021231#Copyright/>`
-  in the file (re-read): the W3C IPR notice, whose document-use terms are the W3C Document License.
+  in the file (re-read): the W3C IPR notice. The Recommendation's copyright line applies the
+  "permissive document license", which links to the W3C Software and Document License
+  (`https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document`, SPDX
+  `W3C-20150513`, re-read on the TR page); earlier notes called it the W3C Document License.
 - **Version:** 2.2, W3C Recommendation 15 February 2018; the ODRL Community Group remains active.
-- **Size:** 91,012 bytes upstream, 91,568 vendored; 160 classes (its actions, operators and left
+- **Size:** 91,012 bytes upstream, 91,761 vendored; 160 classes (its actions, operators and left
   operands are typed `skos:Concept`), 73 properties. ODRL types every property as a
   `skos:Concept` too; akb now reads a term declared both a property and a concept as a property.
 - **Canonical IRI:** `http://www.w3.org/ns/odrl/2/`. **Download:**
@@ -1067,9 +1161,9 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
 - **Domain:** metrics and quality measurements.
 - **Licence:** no triple in the file; the W3C Working Group Note (15 December 2016) is "Copyright
   © 2016 W3C® (MIT, ERCIM, Keio, Beihang). W3C liability, trademark and document use rules
-  apply": the W3C Document License (re-read on the TR page).
+  apply": the W3C Document License (re-read on the TR page), `LicenseRef-W3C-Document-License`.
 - **Version:** modified 2016-08-26; static. **Formats:** Turtle, RDF/XML, JSON-LD.
-- **Size:** 12,246 bytes upstream, 12,669 vendored; 10 classes, 9 properties.
+- **Size:** 12,246 bytes upstream, 12,951 vendored; 10 classes, 9 properties.
 - **Canonical IRI:** `http://www.w3.org/ns/dqv#`. **Download:** <https://www.w3.org/ns/dqv.ttl>.
 - **Overlap:** extends DCAT and PROV; `dqv:QualityPolicy` parallels `dcterms:Policy`.
 - **akb concept types:** Metric → `dqv:Metric`; QualityMeasurement; Dimension; Category.
@@ -1124,10 +1218,13 @@ OSLC Automation (built-in `oslc_auto`) is described under ITSM.
   suggests for a Release type.
 - **CVSS v3.1 and v4.0 are not covered**: SEPSES CVSS models v2 and v3 only, and no maintained
   open CVSS 3.1/4.0 ontology was found.
-- **Packaging/SBOM** depends on a licence decision: SPDX 3.0.1 (Community-Spec-1.0) is URL-only.
+- **Packaging/SBOM** is covered by SPDX 3.0.1 (`spdx`, Community-Spec-1.0, accepted by the
+  maintainer without the §2 patent terms). SPDX 3.1 is still a release candidate (3.1-RC1) and
+  importable by URL only.
 - **ITSMO is a release candidate** and STONES is version 0.x from one author; both may change.
-- **UCO CURIEs:** UCO spans one namespace per module, so its classes are written
-  `uco:<module>/<Class>` or as full IRIs. SWO licence classes likewise are `swo:license/SWO_…`.
+- **UCO and SPDX CURIEs:** UCO spans one namespace per module and SPDX 3 one per profile, so their
+  classes are written `uco:<module>/<Class>` and `spdx:<Profile>/<Class>` or as full IRIs. SWO
+  licence classes likewise are `swo:license/SWO_…`.
 - **D3FEND and SWO exceed the ~1 MB guideline.** They are built-ins at the maintainer's direction
   and embedded gzip-compressed; importing them writes 3.8 MB and 4.3 MB into the bundle's
   `.okf/ontologies/`. D3FEND also embeds ATT&CK, ATLAS, SPARTA and CWE content under their own
@@ -1158,21 +1255,21 @@ built-ins instead of duplicating them:
 It would be a generated or curated built-in like `okf`/`aixf`, and its classes would be added to
 the suggestion synonyms (Incident, Problem, Postmortem, Runbook, SLO).
 
-Other follow-ups: decide on Community-Spec-1.0 (SPDX 3.0.1); revisit SOSA 2023 when it becomes a
-Recommendation.
+Other follow-ups: move `spdx` to SPDX 3.1 when it is released; revisit SOSA 2023 when it becomes
+a Recommendation.
 
 ## Importing the URL-only ontologies
 
 `akb ontology import` takes a built-in name or a **file** (Turtle, N-Triples or RDF/XML); it
 does not fetch URLs. Download first, then import the file. Pass `--prefix`, and `--iri` where the
-detected namespace would be a sub-namespace. D3FEND and SWO, once on this list, are built-ins
-now (`akb ontology import <bundle> d3fend`). Each command below was run on 2027-01-02 against a
-fresh bundle (`akb init <bundle>`):
+detected namespace would be a sub-namespace. D3FEND, SWO and SPDX 3.0.1, once on this list, are
+built-ins now (`akb ontology import <bundle> spdx`). Each command below was run on 2027-01-02
+against a fresh bundle (`akb init <bundle>`):
 
 ```sh
 B=./my-bundle
-curl -sSfLo spdx-model.ttl https://spdx.org/rdf/3.0.1/spdx-model.ttl
-akb ontology import $B spdx-model.ttl --prefix spdx --iri https://spdx.org/rdf/3.0.1/terms/
+curl -sSfLo spdx-3.1-rc1.ttl https://spdx.org/rdf/3.1/spdx-model.ttl
+akb ontology import $B spdx-3.1-rc1.ttl --prefix spdx31 --iri https://spdx.org/rdf/3.1/terms/
 curl -sSfLo packagegraph-core.ttl https://raw.githubusercontent.com/packagegraph/ontology/v0.15.0/core/core.ttl
 akb ontology import $B packagegraph-core.ttl --prefix pkg
 curl -sSfLo gistCore.ttl https://raw.githubusercontent.com/semanticarts/gist/v14.1.0/ontologies/gistCore.ttl
@@ -1207,7 +1304,7 @@ Results (2027-01-02, `target/release/akb`):
 
 | Prefix | Download | Import | Registered namespace | Classes | Properties |
 |---|---|---|---|---|---|
-| spdx | 182,034 bytes | ok | `https://spdx.org/rdf/3.0.1/terms/` | 90 | 159 |
+| spdx31 | 267,844 bytes | ok | `https://spdx.org/rdf/3.1/terms/` | 166 | 262 |
 | pkg | 98,608 | ok | `https://purl.org/packagegraph/ontology/core#` | 41 | 166 |
 | gist | 141,140 | ok | `https://w3id.org/semanticarts/ns/ontology/gist/` | 96 | 127 |
 | ssn | 22,714 | ok | `http://www.w3.org/ns/ssn/` | 11 | 26 |
@@ -1230,12 +1327,13 @@ upstream file.
 - **Parsing.** Every vendored file parses with akb's own parser (`parse_ontology`, used by
   `OntologyManager::import`); no serialisation fix was needed beyond the CRLF normalisation of
   ITSMO's core file. For every file, the triple count in `akb ontology show` equals `rapper -c`.
-  For D3FEND (47,824) and SWO (34,428) it also equals `rapper -c` on the upstream download, and a
-  unit test (`compressed_builtins_keep_every_upstream_triple`) checks both counts.
-- **Offline import.** With the release binary, each of the 27 built-ins was imported into its own
+  For D3FEND (47,824), SWO (34,428) and SPDX (3,735) it also equals `rapper -c` on the upstream
+  download, and a unit test (`compressed_builtins_keep_every_upstream_triple`) checks the D3FEND
+  and SWO counts.
+- **Offline import.** With the release binary, each of the 28 built-ins was imported into its own
   scratch bundle with an unreachable proxy (`https_proxy=http://127.0.0.1:9`, where `curl`
   exits 7), a type was mapped, and `akb ontology check` reported 100% coverage for every one.
-  All 27 were also imported inside a network namespace with no interfaces (`unshare -rn`).
+  All 28 were also imported inside a network namespace with no interfaces (`unshare -rn`).
 
   | Built-in | Classes | Properties | Mapped type → class | Coverage |
   |---|---|---|---|---|
@@ -1259,6 +1357,7 @@ upstream file.
   | doap | 13 | 43 | Project → `doap:Project` | 100% |
   | adms | 4 | 14 | Asset → `adms:Asset` | 100% |
   | swo | 1,971 | 240 | Software → `swo:SWO_0000001` | 100% |
+  | spdx | 90 | 159 | Package → `spdx:Software/Package` | 100% |
   | time | 20 | 66 | Interval → `time:Interval` | 100% |
   | sosa | 16 | 37 | Observation → `sosa:Observation` | 100% |
   | org | 9 | 35 | Team → `org:OrganizationalUnit` | 100% |
@@ -1278,8 +1377,11 @@ upstream file.
   `doap:Version`, Countermeasure → `d3fend:DefensiveTechnique` (then `stix:CourseOfAction`),
   Mitigation → `stix:CourseOfAction` (then `attack:Mitigation`), Offensive Technique →
   `d3fend:OffensiveTechnique`, Artifact and Digital Artifact → `d3fend:DigitalArtifact`,
-  Software → `swo:SWO_0000001`, License → `swo:SWO_0000002`. D3FEND and SWO displace none of the
-  earlier first choices. Incident gets no candidate from the vendored built-ins (with the
+  Software → `swo:SWO_0000001`, License → `swo:SWO_0000002` (then
+  `spdx:ExpandedLicensing/License`), Package → `spdx:Software/Package`, SBOM →
+  `spdx:Software/Sbom`, Build → `spdx:Build/Build` (then `itsmo:Build`). Vulnerability keeps
+  `cve:CVE` first, then `stix:Vulnerability` and `spdx:Security/Vulnerability`. D3FEND, SWO and
+  SPDX displace none of the earlier first choices. Incident gets no candidate from the vendored built-ins (with the
   curated ones registered too, only `schema:Comment` at 0.06).
 - **Speed with D3FEND and SWO** (release binary, 2027-01-02, wall clock): `akb ontology import`
   of `d3fend` 0.10–0.16 s and of `swo` 0.14–0.17 s (decompression, parsing and writing the
@@ -1293,7 +1395,17 @@ upstream file.
   `akb-ontology` (only its tests use `akb-oci`, which does), so the WebAssembly build is
   unchanged. `akb-server` links `akb-ontology` but never calls `builtin_turtle`, so the embedded
   ontologies are not linked in: 27,394,632 bytes before D3FEND and SWO, 27,394,696 after (+64).
+  Adding SPDX 3.0.1 took the release `akb` from 31,872,488 bytes to 32,061,416: **+188,928 bytes**
+  (+0.6%), about its 184,060 bytes of Turtle.
 - **Packaging.** `cargo package --list -p akb-ontology` includes `builtin/d3fend.ttl.gz` and
-  `builtin/swo.ttl.gz` (the crate's `include` lists `builtin/*.ttl.gz`); the crate packages as
-  48 files, 2.6 MiB (1.4 MiB compressed), and `cargo publish --workspace --dry-run` (CI's
-  `publish-dry-run` job) passes.
+  `builtin/swo.ttl.gz` (the crate's `include` lists `builtin/*.ttl.gz`); with `spdx.ttl` the
+  crate packages as 49 files, 2.8 MiB (1.4 MiB compressed), and `cargo publish --workspace
+  --dry-run` (CI's `publish-dry-run` job) passes.
+- **Crate licence.** `akb-ontology`'s `license` is `Apache-2.0` (akb's code) `AND` every
+  licence of the vendored files: `CC-BY-4.0 AND CC-BY-1.0 AND MIT AND PDDL-1.0 AND W3C-20150513
+  AND OGC-1.0 AND Community-Spec-1.0` and the five `LicenseRef`s
+  ([SPDX licence identifiers](#spdx-licence-identifiers)). crates.io validates `license` with the
+  `spdx` crate (0.13.8, `allow_unknown: false`), which rejects identifiers that are not on the SPDX
+  License List but accepts `LicenseRef-<name>`; this expression parses in that mode. A unit test
+  (`crate_license_covers_every_vendored_licence`) checks that it names every vendored licence.
+  The repository has no licence checker (no `cargo-deny` configuration) to update.

@@ -2,6 +2,8 @@
 # Source: https://www.w3.org/ns/sosa/
 # Version: W3C Recommendation 2017-10-19 (the file served at the namespace)
 # Licence: W3C Software and Document License (http://www.w3.org/Consortium/Legal/2015/copyright-software-and-document) and OGC Software License (http://www.opengeospatial.org/ogc/Software)
+# SPDX-License-Identifier: W3C-20150513 AND OGC-1.0
+# SPDX-FileCopyrightText: 2017 W3C/OGC
 # Attribution: Copyright 2017 W3C/OGC, https://www.w3.org/TR/vocab-ssn/
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header (line endings normalised to LF).

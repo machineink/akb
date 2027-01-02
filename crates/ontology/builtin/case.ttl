@@ -4,6 +4,7 @@
 # Source: https://raw.githubusercontent.com/casework/CASE/1.5.0/ontology/vocabulary/vocabulary.ttl
 # Version: 1.5.0 (2026-07-24)
 # Licence: Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0); LICENSE at https://raw.githubusercontent.com/casework/CASE/1.5.0/LICENSE
+# SPDX-License-Identifier: Apache-2.0
 # Attribution: CASE community (Cyber Domain Ontology project, Linux Foundation), https://github.com/casework/CASE
 # Retrieved: 2027-01-02
 # Vendored for akb-ontology unmodified except this header and the merge of its modules into one Turtle document (rapper 2.0.16; module blank nodes kept apart; the master owl:Ontology block moved first).
