@@ -1,5 +1,5 @@
 //! The vendored built-in ontologies: each parses, imports without a network, maps a type that
-//! survives a reopen, and gives full coverage.
+//! survives a reopen, and gives full coverage; suggestions use their classes.
 
 use std::fs;
 use std::path::Path;
@@ -339,4 +339,74 @@ fn all_builtins_together_cover_every_mapped_type() {
     let rep = OntologyManager::open(&root).expect("reopen").check(&bundle);
     assert_eq!(rep.types.len(), CASES.len());
     assert_eq!(rep.coverage_pct, 100.0, "{rep:?}");
+}
+
+#[test]
+fn suggestions_use_the_new_builtins() {
+    let expected = [
+        ("Vulnerability", "cve:CVE"),
+        ("Weakness", "cwe:CWE"),
+        ("AttackPattern", "capec:CAPEC"),
+        ("Technique", "attack:Technique"),
+        ("ChangeRequest", "oslc_cm:ChangeRequest"),
+        ("Defect", "oslc_cm:Defect"),
+        ("Requirement", "oslc_rm:Requirement"),
+        ("TestCase", "oslc_qm:TestCase"),
+        ("ConfigurationItem", "itsmo:ConfigurationItem"),
+        ("Service", "itsmo:ITService"),
+        ("Observation", "sosa:Observation"),
+        ("Release", "doap:Version"),
+    ];
+    // Any of these is a good first choice.
+    let expected_any = [
+        (
+            "Organization",
+            &[
+                "org:Organization",
+                "foaf:Organization",
+                "vcard:Organization",
+            ][..],
+        ),
+        ("Person", &["foaf:Person", "vcard:Individual"][..]),
+        ("Policy", &["odrl:Policy"][..]),
+        ("Project", &["doap:Project", "foaf:Project"][..]),
+    ];
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path().join("b");
+    let mut types: Vec<&str> = expected.iter().map(|(t, _)| *t).collect();
+    types.extend(expected_any.iter().map(|(t, _)| *t));
+    types.push("Incident");
+    bundle_with_types(&root, &types);
+    let mut mgr = OntologyManager::open(&root).expect("open");
+    for b in BUILTINS
+        .iter()
+        .filter(|b| b.origin == BuiltinOrigin::Vendored)
+    {
+        mgr.import(b.name, None, None).expect("import");
+    }
+    let bundle = akb_okf::fs::load(&root).expect("load");
+    let first = |t: &str| {
+        let s = mgr.suggest(&bundle, Some(t), 5);
+        let c = s[0].candidates.first().cloned();
+        (c, s)
+    };
+    for (t, class) in expected {
+        let (c, s) = first(t);
+        assert_eq!(c.map(|c| c.curie), Some(class.to_string()), "{t}: {s:#?}");
+    }
+    for (t, classes) in expected_any {
+        let (c, s) = first(t);
+        let c = c.map(|c| c.curie).unwrap_or_default();
+        assert!(classes.contains(&c.as_str()), "{t}: {s:#?}");
+    }
+    // No open ontology defines an ITIL Incident: nothing scores like a match.
+    let (c, s) = first("Incident");
+    assert!(c.is_none_or(|c| c.score < 1.0), "{s:#?}");
+    // A class several ontologies declare (schema:Service in ITSMO) is listed once.
+    let all = mgr.suggest(&bundle, Some("Service"), 0);
+    let mut iris: Vec<&str> = all[0].candidates.iter().map(|c| c.iri.as_str()).collect();
+    let n = iris.len();
+    iris.sort_unstable();
+    iris.dedup();
+    assert_eq!(iris.len(), n);
 }

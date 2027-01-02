@@ -26,6 +26,7 @@ pub mod diff;
 pub mod export;
 pub mod manager;
 pub mod parse;
+pub mod synonyms;
 
 pub use builtin::{BUILTINS, Builtin, BuiltinOrigin};
 pub use coverage::{CoverageReport, MappingStatus, OverrideCoverage, TypeCoverage, register_rules};
