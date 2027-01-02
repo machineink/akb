@@ -29,6 +29,12 @@ js-sys.workspace = true
 # miniz_oxide, pure Rust).
 tar.workspace = true
 flate2.workspace = true
+# `typeHierarchy`: SKOS structure of the bundle's own Turtle files.
+oxttl.workspace = true
+oxrdf.workspace = true
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
 
 [dev-dependencies]
 # Layers for the `fromLayer` tests, packed exactly as `akb push` packs them.

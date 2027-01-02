@@ -84,6 +84,10 @@ assert.deepStrictEqual(nb.nodes.map(n => [n.id, n.depth]), [['a', 0], ['b', 1]])
 assert.deepStrictEqual(nb.edges.map(e => `${e.from} ${e.rel} ${e.to.id}`), ['a depends-on b', 'b depended-on-by a']);
 assert.deepStrictEqual(lb.neighborhood('notes/a', 2).nodes.map(n => n.id), ['a', 'b', 'c']);
 assert.strictEqual(lb.neighborhood('missing', 1), undefined);
+const th = lb.typeHierarchy();
+assert.deepStrictEqual(th.types, [{ type: 'Note', count: 3, class: 'ex:Note', classIri: 'https://example.org/ns#Note', classSource: 'ontology-registry', overrides: [{ id: 'b', class: 'ex:Memo', classIri: 'https://example.org/ns#Memo' }] }]);
+assert.deepStrictEqual(th.skos, [{ iri: 'https://example.org/ns#Document', curie: 'ex:Document', label: 'Document', children: [{ iri: 'https://example.org/ns#Note', curie: 'ex:Note', children: [] }] }]);
+assert.deepStrictEqual(th.sources, [{ path: 'ontology/tax.ttl', triples: 2 }]);
 // The repository's own knowledge bundle, when the test runs from a checkout.
 const kdir = path.resolve(__dirname, '../../../knowledge');
 if (fs.existsSync(path.join(kdir, 'manifest.ai-xf.yaml'))) {
@@ -96,5 +100,8 @@ if (fs.existsSync(path.join(kdir, 'manifest.ai-xf.yaml'))) {
   const kb = okf.Bundle.fromLayer(tarGz(walk(kdir)));
   assert.ok(kb.concepts().length > 10);
   assert.ok(kb.neighborhood('akb-wasm', 1).edges.length > 0);
+  const kh = kb.typeHierarchy();
+  assert.ok(kh.sources.length >= 7 && kh.sources.every(s => typeof s.triples === 'number'));
+  assert.strictEqual(kh.types.find(t => t.type === 'Term').classIri, 'http://www.w3.org/2004/02/skos/core#Concept');
 }
-console.log('wasm fromLayer, neighborhood: ok');
+console.log('wasm fromLayer, neighborhood, typeHierarchy: ok');

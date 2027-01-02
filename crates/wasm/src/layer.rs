@@ -207,6 +207,26 @@ mod tests {
         let on_disk = akb_okf::fs::load(&dir).unwrap();
         let ids = |b: &akb_okf::Bundle| b.concepts.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(&b.inner), ids(&on_disk));
+        let aixf = crate::ext::aixf_of(&b);
+        assert_eq!(aixf.namespace.as_deref(), Some("akb"));
+        let h = crate::type_hierarchy::type_hierarchy(&aixf, &b.files);
+        let sources = h["sources"].as_array().unwrap();
+        assert!(sources.len() >= 7, "{sources:?}");
+        assert!(
+            sources.iter().all(|s| s["triples"].is_number()),
+            "{sources:?}"
+        );
+        let term = h["types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["type"] == "Term")
+            .unwrap();
+        assert_eq!(
+            term["classIri"],
+            "http://www.w3.org/2004/02/skos/core#Concept"
+        );
+        assert_eq!(term["classSource"], "ontology-registry");
     }
 
     #[test]

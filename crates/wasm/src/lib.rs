@@ -20,6 +20,7 @@ use wasm_bindgen::prelude::*;
 mod ext;
 mod layer;
 mod neighborhood;
+mod type_hierarchy;
 pub use ext::*;
 
 pub(crate) fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsError> {
