@@ -79,6 +79,11 @@ assert.strictEqual(lb.metadata().title, 'Layer');
 assert.throws(() => okf.Bundle.fromLayer(tarGz([{ name: 'evil.md', type: '2', link: '/etc/passwd' }])), /symbolic link/);
 assert.throws(() => okf.Bundle.fromLayer(tarGz([{ name: '../evil.md', data: 'x' }])), /leaves the bundle/);
 assert.throws(() => okf.Bundle.fromLayer(new Uint8Array([1, 2, 3])), /not a tar\+gzip/);
+const nb = lb.neighborhood('a', 1);
+assert.deepStrictEqual(nb.nodes.map(n => [n.id, n.depth]), [['a', 0], ['b', 1]]);
+assert.deepStrictEqual(nb.edges.map(e => `${e.from} ${e.rel} ${e.to.id}`), ['a depends-on b', 'b depended-on-by a']);
+assert.deepStrictEqual(lb.neighborhood('notes/a', 2).nodes.map(n => n.id), ['a', 'b', 'c']);
+assert.strictEqual(lb.neighborhood('missing', 1), undefined);
 // The repository's own knowledge bundle, when the test runs from a checkout.
 const kdir = path.resolve(__dirname, '../../../knowledge');
 if (fs.existsSync(path.join(kdir, 'manifest.ai-xf.yaml'))) {
@@ -90,5 +95,6 @@ if (fs.existsSync(path.join(kdir, 'manifest.ai-xf.yaml'))) {
       : [{ name: `${rel}${d.name}`, data: fs.readFileSync(path.join(dir, d.name)) }]);
   const kb = okf.Bundle.fromLayer(tarGz(walk(kdir)));
   assert.ok(kb.concepts().length > 10);
+  assert.ok(kb.neighborhood('akb-wasm', 1).edges.length > 0);
 }
-console.log('wasm fromLayer: ok');
+console.log('wasm fromLayer, neighborhood: ok');

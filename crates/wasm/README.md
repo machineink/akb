@@ -21,5 +21,10 @@ const layer = Bundle.fromLayer(new Uint8Array(await (await fetch(blobUrl)).array
   is not tar+gzip, on an entry with an absolute path, `..`, a backslash or NUL, on symbolic and
   hard links, devices and FIFOs, and on a layer over 256 MiB of file contents or 100 000
   entries.
+- `bundle.neighborhood(id: string, depth: number)`: the subgraph within `depth` typed edges of
+  a concept (by `id`, alias or OKF path ID), following edges in both directions:
+  `{nodes: [{id, path, type, title, status, trustTier, depth}], edges}`. Edges have the shape of
+  `typedGraph().edges`: every edge between two nodes, plus edges from a node closer than `depth`
+  to a remote or unresolved target. `undefined` when no concept matches.
 
 Part of [akb](https://github.com/machineink/akb), the agentic knowledge base. Licensed under Apache-2.0.
