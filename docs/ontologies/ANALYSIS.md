@@ -1295,5 +1295,5 @@ upstream file.
   ontologies are not linked in: 27,394,632 bytes before D3FEND and SWO, 27,394,696 after (+64).
 - **Packaging.** `cargo package --list -p akb-ontology` includes `builtin/d3fend.ttl.gz` and
   `builtin/swo.ttl.gz` (the crate's `include` lists `builtin/*.ttl.gz`); the crate packages as
-  48 files, 2.5 MiB (1.3 MiB compressed), and `cargo publish --workspace --dry-run` (CI's
+  48 files, 2.6 MiB (1.4 MiB compressed), and `cargo publish --workspace --dry-run` (CI's
   `publish-dry-run` job) passes.
