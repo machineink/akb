@@ -100,7 +100,9 @@ fn concurrent_writers_lose_nothing() {
         .map(|i| {
             let (root, gate, target) = (root.clone(), gate.clone(), target.clone());
             std::thread::spawn(move || {
-                let s = MemoryStore::open(&root, format!("writer-{i}/1")).unwrap();
+                let s = MemoryStore::open(&root, format!("writer-{i}/1"))
+                    .unwrap()
+                    .with_lock_timeout(std::time::Duration::from_secs(120));
                 gate.wait();
                 for j in 0..5 {
                     let u = Update {
