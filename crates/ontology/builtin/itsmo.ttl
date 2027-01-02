@@ -1,0 +1,993 @@
+# IT Service Management Ontology (ITSMO) v2: core and controlled vocabularies
+# Source: https://itsmo-efe4e5.gitlab.io/core.ttl
+# Source: https://itsmo-efe4e5.gitlab.io/vocabularies.ttl
+# Version: v2.0.0-RC.6 (issued 2026-01-01, draft)
+# Licence: CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+# Attribution: Enrico Fagnoni, LinkedData.Center, https://gitlab.com/linkeddatacenter/itsmo
+# Retrieved: 2027-01-02
+# Vendored for akb-ontology unmodified except this header and the merge of its modules into one Turtle document (rapper 2.0.16; module blank nodes kept apart; the master owl:Ontology block moved first).
+
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix itsmo: <https://w3id.org/itsmo#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix schema: <https://schema.org/> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix foaf: <http://xmlns.com/foaf/0.1/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://itsmo-efe4e5.gitlab.io/core.ttl>
+    a owl:Ontology .
+
+dcterms:abstract
+    a owl:AnnotationProperty .
+
+dcterms:bibliographicCitation
+    a owl:AnnotationProperty .
+
+dcterms:description
+    a owl:AnnotationProperty .
+
+dcterms:issued
+    a owl:AnnotationProperty .
+
+dcterms:license
+    a owl:AnnotationProperty .
+
+dcterms:relation
+    a owl:AnnotationProperty .
+
+dcterms:requires
+    a owl:ObjectProperty .
+
+dcterms:subject
+    a owl:AnnotationProperty .
+
+dcterms:title
+    a owl:AnnotationProperty .
+
+<http://purl.org/ontology/bibo/status>
+    a owl:AnnotationProperty .
+
+<http://purl.org/vocab/vann/preferredNamespacePrefix>
+    a owl:AnnotationProperty .
+
+<http://purl.org/vocab/vann/preferredNamespaceUri>
+    a owl:AnnotationProperty .
+
+<http://purl.org/vocommons/voaf#extends>
+    a owl:AnnotationProperty .
+
+rdfs:comment
+    a owl:AnnotationProperty .
+
+xsd:date
+    a rdfs:Datatype .
+
+skos:Concept
+    a owl:Class .
+
+skos:ConceptScheme
+    a owl:Class .
+
+skos:broader
+    a owl:AnnotationProperty .
+
+skos:definition
+    a owl:AnnotationProperty .
+
+skos:editorialNote
+    a owl:AnnotationProperty .
+
+skos:inScheme
+    a owl:AnnotationProperty .
+
+skos:notation
+    a owl:AnnotationProperty .
+
+skos:prefLabel
+    a owl:AnnotationProperty .
+
+dcat:Dataset
+    a owl:Class .
+
+dcat:distribution
+    a owl:AnnotationProperty .
+
+dcat:downloadURL
+    a owl:AnnotationProperty .
+
+prov:Activity
+    a owl:Class .
+
+foaf:Agent
+    a owl:Class .
+
+foaf:OnlineAccount
+    a owl:Class .
+
+foaf:account
+    a owl:ObjectProperty .
+
+foaf:homepage
+    a owl:ObjectProperty .
+
+foaf:mbox
+    a owl:ObjectProperty .
+
+
+<https://itsmo-efe4e5.gitlab.io/vocabularies.ttl>
+    a owl:Ontology .
+
+schema:Organization
+    a owl:Class ;
+    rdfs:subClassOf foaf:Agent .
+
+schema:Person
+    a owl:Class ;
+    rdfs:subClassOf foaf:Agent .
+
+schema:QualitativeValue
+    a owl:Class .
+
+schema:Service
+    a owl:Class .
+
+schema:codeRepository
+    a owl:AnnotationProperty .
+
+schema:description
+    a owl:AnnotationProperty .
+
+schema:greater
+    a owl:ObjectProperty, owl:TransitiveProperty ;
+    owl:inverseOf schema:lesser .
+
+schema:image
+    a owl:AnnotationProperty .
+
+schema:lesser
+    a owl:ObjectProperty, owl:TransitiveProperty .
+
+schema:maintainer
+    a owl:ObjectProperty .
+
+schema:name
+    a owl:AnnotationProperty .
+
+schema:provider
+    a owl:ObjectProperty .
+
+schema:serviceType
+    a owl:AnnotationProperty .
+
+schema:url
+    a owl:ObjectProperty .
+
+itsmo:Artifact
+    a owl:Class ;
+    rdfs:comment "An output of a build that uses a SoftwareConfiguration as its source."@en ;
+    rdfs:label "Artifact"@en .
+
+itsmo:Asset
+    a owl:Class ;
+    rdfs:comment "A resource managed under assigned responsibilities and a defined lifecycle."@en ;
+    rdfs:label "Asset"@en .
+
+itsmo:AssetStatuses
+    a owl:NamedIndividual, skos:ConceptScheme ;
+    skos:definition "A concept scheme of statuses for recording an asset's current lifecycle stage."@en ;
+    skos:prefLabel "asset lifecycle statuses"@en .
+
+itsmo:Build
+    a owl:Class ;
+    rdfs:comment "A prov:Activity that produces an Artifact from a SoftwareConfiguration."@en ;
+    rdfs:label "Build"@en ;
+    rdfs:subClassOf prov:Activity .
+
+itsmo:BusinessValues
+    a owl:NamedIndividual, skos:ConceptScheme ;
+    skos:definition "A concept scheme of ordered levels for assessing an asset's contribution to its business owner's objectives."@en ;
+    skos:prefLabel "business values"@en .
+
+itsmo:CRITICAL_RISK
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A risk level for an extreme risk that requires immediate management attention and urgent treatment."@en ;
+    skos:inScheme itsmo:Risks ;
+    skos:prefLabel "critical risk"@en .
+
+itsmo:ConfigurationItem
+    a owl:Class ;
+    rdfs:comment "An immutable snapshot of one or more versioned objects and their metadata in an ObjectRepository."@en ;
+    rdfs:label "ConfigurationItem"@en ;
+    skos:editorialNote "A ConfigurationItem has at most one repository and one path; the path may designate an object collection or an atomic element."@en .
+
+itsmo:DEFINED
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A maturity level at which management practices are documented and follow established organizational standards."@en ;
+    skos:inScheme itsmo:MaturityLevels ;
+    skos:prefLabel "defined"@en ;
+    schema:lesser itsmo:QUANTITATIVELY_MANAGED .
+
+itsmo:DESIGN
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "The lifecycle status of an Asset that is in the planning or design phase."@en ;
+    skos:inScheme itsmo:AssetStatuses ;
+    skos:prefLabel "design"@en .
+
+itsmo:DISMISSED
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "The lifecycle status of an Asset that has been decommissioned."@en ;
+    skos:inScheme itsmo:AssetStatuses ;
+    skos:prefLabel "decommissioned"@en .
+
+itsmo:DeployConfiguration
+    a owl:Class ;
+    rdfs:comment "A SoftwareConfiguration containing the files and instructions needed to instantiate an ITService."@en ;
+    rdfs:label "DeployConfiguration"@en ;
+    rdfs:subClassOf itsmo:SoftwareConfiguration .
+
+itsmo:Deployment
+    a owl:Class ;
+    rdfs:comment "A prov:Activity that instantiates an ITService from a DeployConfiguration."@en ;
+    rdfs:label "Deployment"@en ;
+    rdfs:subClassOf prov:Activity .
+
+itsmo:HIGH_BUSINESS_VALUE
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A business value level for an asset that contributes substantially to its business owner's objectives and whose loss or unavailability would have a severe impact."@en ;
+    skos:inScheme itsmo:BusinessValues ;
+    skos:prefLabel "high business value"@en ;
+    schema:lesser itsmo:STRATEGIC_BUSINESS_VALUE .
+
+itsmo:HIGH_RISK
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A risk level for a severe risk that requires priority mitigation and management attention."@en ;
+    skos:inScheme itsmo:Risks ;
+    skos:prefLabel "high risk"@en ;
+    schema:lesser itsmo:CRITICAL_RISK .
+
+itsmo:INCOMPLETE
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A maturity level at which management practices are absent or only partly in place."@en ;
+    skos:inScheme itsmo:MaturityLevels ;
+    skos:prefLabel "incomplete"@en ;
+    schema:lesser itsmo:INITIAL .
+
+itsmo:INITIAL
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A maturity level at which management practices are informal, reactive and dependent on individual expertise."@en ;
+    skos:inScheme itsmo:MaturityLevels ;
+    skos:prefLabel "initial"@en ;
+    schema:lesser itsmo:MANAGED .
+
+itsmo:ITService
+    a owl:Class ;
+    rdfs:comment "A schema:Service delivered by running software."@en ;
+    rdfs:label "ITService"@en ;
+    rdfs:subClassOf schema:Service .
+
+itsmo:LOW_BUSINESS_VALUE
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A business value level for an asset that contributes little to its business owner's objectives and whose loss or unavailability would have a minor impact."@en ;
+    skos:inScheme itsmo:BusinessValues ;
+    skos:prefLabel "low business value"@en ;
+    schema:lesser itsmo:MODERATE_BUSINESS_VALUE .
+
+itsmo:LOW_RISK
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A risk level for a limited risk that can be managed through routine controls."@en ;
+    skos:inScheme itsmo:Risks ;
+    skos:prefLabel "low risk"@en ;
+    schema:lesser itsmo:MODERATE_RISK .
+
+itsmo:MANAGED
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A maturity level at which management practices are planned and repeatable and responsibilities are clearly assigned."@en ;
+    skos:inScheme itsmo:MaturityLevels ;
+    skos:prefLabel "managed"@en ;
+    schema:lesser itsmo:DEFINED .
+
+itsmo:MODERATE_BUSINESS_VALUE
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A business value level for an asset that contributes meaningfully to its business owner's objectives and whose loss or unavailability would have a significant but manageable impact."@en ;
+    skos:inScheme itsmo:BusinessValues ;
+    skos:prefLabel "moderate business value"@en ;
+    schema:lesser itsmo:HIGH_BUSINESS_VALUE .
+
+itsmo:MODERATE_RISK
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A risk level for a significant risk that requires monitoring and planned mitigation."@en ;
+    skos:inScheme itsmo:Risks ;
+    skos:prefLabel "moderate risk"@en ;
+    schema:lesser itsmo:HIGH_RISK .
+
+itsmo:MaturityLevels
+    a owl:NamedIndividual, skos:ConceptScheme ;
+    skos:definition "A concept scheme of ordered levels for assessing how an organization manages an asset."@en ;
+    skos:prefLabel "maturity levels"@en .
+
+itsmo:NO_BUSINESS_VALUE
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A business value level for an asset with no identifiable contribution to its business owner's objectives."@en ;
+    skos:inScheme itsmo:BusinessValues ;
+    skos:prefLabel "no business value"@en ;
+    schema:lesser itsmo:VERY_LOW_BUSINESS_VALUE .
+
+itsmo:NO_RISK
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A risk level indicating that an assessment found no risk within its scope."@en ;
+    skos:inScheme itsmo:Risks ;
+    skos:prefLabel "no risk identified"@en ;
+    schema:lesser itsmo:VERY_LOW_RISK .
+
+itsmo:OPERATIONAL
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "The lifecycle status of an Asset that is in active use for its intended purpose."@en ;
+    skos:inScheme itsmo:AssetStatuses ;
+    skos:prefLabel "operational"@en .
+
+itsmo:OPTIMIZING
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A maturity level at which management practices are continually improved using measurable evidence, feedback and innovation."@en ;
+    skos:inScheme itsmo:MaturityLevels ;
+    skos:prefLabel "optimizing"@en .
+
+itsmo:ObjectRepository
+    a owl:Class ;
+    rdfs:comment "A store that retains versioned objects and their metadata for use in ConfigurationItems."@en ;
+    rdfs:label "ObjectRepository"@en ;
+    skos:editorialNote "Examples include a GitLab or GitHub project, a Git repository, and a structured file system."@en .
+
+itsmo:QUANTITATIVELY_MANAGED
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A maturity level at which measurable objectives, performance indicators and quantitative analysis guide management practices."@en ;
+    skos:inScheme itsmo:MaturityLevels ;
+    skos:prefLabel "quantitatively managed"@en ;
+    schema:lesser itsmo:OPTIMIZING .
+
+itsmo:RETIRING
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "The lifecycle status of an Asset that is being phased out."@en ;
+    skos:inScheme itsmo:AssetStatuses ;
+    skos:prefLabel "retiring"@en .
+
+itsmo:RegisteredDomainName
+    a owl:Class ;
+    rdfs:comment "An Internet domain name held under a time-limited registration."@en ;
+    rdfs:label "RegisteredDomainName"@en .
+
+itsmo:Risks
+    a owl:NamedIndividual, skos:ConceptScheme ;
+    skos:definition "A concept scheme of ordered levels for assessing an asset's security or compliance risk."@en ;
+    skos:prefLabel "risk levels"@en .
+
+itsmo:STRATEGIC_BUSINESS_VALUE
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A business value level for an asset essential to business continuity or its business owner's strategic objectives and whose loss or unavailability would have a critical impact."@en ;
+    skos:inScheme itsmo:BusinessValues ;
+    skos:prefLabel "strategic business value"@en .
+
+itsmo:SUSPENDED
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "The lifecycle status of an Asset that is temporarily withdrawn from use."@en ;
+    skos:inScheme itsmo:AssetStatuses ;
+    skos:prefLabel "suspended"@en .
+
+itsmo:ServiceTypeRegistry
+    a owl:NamedIndividual, skos:ConceptScheme ;
+    skos:definition "A concept scheme of service types whose notations supply type tokens for ITSMO service URIs."@en ;
+    skos:prefLabel "service type registry"@en .
+
+itsmo:SoftwareConfiguration
+    a owl:Class ;
+    rdfs:comment "A ConfigurationItem representing a baseline of related files."@en ;
+    rdfs:label "SoftwareConfiguration"@en ;
+    rdfs:subClassOf itsmo:ConfigurationItem .
+
+itsmo:TRANSITION
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "The lifecycle status of an Asset that is being deployed or migrated."@en ;
+    skos:inScheme itsmo:AssetStatuses ;
+    skos:prefLabel "transition"@en .
+
+itsmo:VERY_LOW_BUSINESS_VALUE
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A business value level for an asset that contributes marginally to its business owner's objectives and whose loss or unavailability would have a negligible impact."@en ;
+    skos:inScheme itsmo:BusinessValues ;
+    skos:prefLabel "very low business value"@en ;
+    schema:lesser itsmo:LOW_BUSINESS_VALUE .
+
+itsmo:VERY_LOW_RISK
+    a owl:NamedIndividual, skos:Concept, schema:QualitativeValue ;
+    skos:definition "A risk level for a negligible risk that requires minimal attention."@en ;
+    skos:inScheme itsmo:Risks ;
+    skos:prefLabel "very low risk"@en ;
+    schema:lesser itsmo:LOW_RISK .
+
+itsmo:ai
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides artificial intelligence capabilities through managed models or application interfaces."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "ai.itsmo" ;
+    skos:prefLabel "ai service"@en .
+
+itsmo:alerting
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that evaluates operational conditions and delivers alerts when configured criteria are met."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "alerting.itsmo" ;
+    skos:prefLabel "alerting service"@en .
+
+itsmo:analytics
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides facilities to process, analyze and derive information from datasets."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "analytics.itsmo" ;
+    skos:prefLabel "data analytics"@en .
+
+itsmo:api
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that exposes application functionality or data through a web API."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "api.itsmo" ;
+    skos:prefLabel "api service"@en .
+
+itsmo:apigateway
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides a controlled entry point for API requests, including routing and access enforcement."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "apigateway.itsmo" ;
+    skos:prefLabel "api gateway"@en .
+
+itsmo:archive
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that preserves data for long-term retention and later retrieval."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "archive.itsmo" ;
+    skos:prefLabel "archiving service"@en .
+
+itsmo:artifactreg
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that stores and distributes versioned software packages, build artifacts and container images."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "artifactreg.itsmo" ;
+    skos:prefLabel "artifact registry"@en .
+
+itsmo:autoRenew
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:comment "A boolean value indicating whether the registration of a RegisteredDomainName renews automatically."@en ;
+    rdfs:domain itsmo:RegisteredDomainName ;
+    rdfs:label "autoRenew"@en ;
+    rdfs:range xsd:boolean .
+
+itsmo:backup
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that creates and retains recoverable copies of customer data or system configurations."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "backup.itsmo" ;
+    skos:prefLabel "backup service"@en .
+
+itsmo:beneficiary
+    a owl:ObjectProperty ;
+    rdfs:comment "Relates an Asset to the foaf:Agent that derives economic, functional or operational benefits from it."@en ;
+    rdfs:domain itsmo:Asset ;
+    rdfs:label "beneficiary"@en ;
+    rdfs:range foaf:Agent .
+
+itsmo:billing
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that tracks service consumption, calculates charges and supports invoicing or cost reporting."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "billing.itsmo" ;
+    skos:prefLabel "billing service"@en .
+
+itsmo:blockstorage
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides persistent block-addressable storage volumes for workloads."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "blockstorage.itsmo" ;
+    skos:prefLabel "block storage"@en .
+
+itsmo:builtFrom
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates an Artifact to the SoftwareConfiguration used to build it."@en ;
+    rdfs:domain itsmo:Artifact ;
+    rdfs:label "builtFrom"@en ;
+    rdfs:range itsmo:SoftwareConfiguration .
+
+itsmo:businessOwner
+    a owl:ObjectProperty ;
+    rdfs:comment "Relates an Asset to the foaf:Agent that manages it in practice and is responsible for its operation."@en ;
+    rdfs:domain itsmo:Asset ;
+    rdfs:label "businessOwner"@en ;
+    rdfs:range foaf:Agent .
+
+itsmo:businessValue
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates an Asset to a schema:QualitativeValue representing its contribution to its business owner's objectives."@en ;
+    rdfs:domain itsmo:Asset ;
+    rdfs:label "businessValue"@en ;
+    rdfs:range schema:QualitativeValue .
+
+itsmo:cache
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides managed low-latency storage for frequently accessed or temporary data."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "cache.itsmo" ;
+    skos:prefLabel "caching service"@en .
+
+itsmo:cdn
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that delivers web content through a network of delivery points in different locations."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "cdn.itsmo" ;
+    skos:prefLabel "content delivery network"@en .
+
+itsmo:certmgmt
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that administers digital certificates by issuing, renewing or distributing them."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "certmgmt.itsmo" ;
+    skos:prefLabel "certificate management"@en .
+
+itsmo:collab
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides shared workspaces and communication facilities for collaborative work."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "collab.itsmo" ;
+    skos:prefLabel "collaboration service"@en .
+
+itsmo:complianceRisk
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates an Asset to a schema:QualitativeValue representing its assessed compliance risk."@en ;
+    rdfs:domain itsmo:Asset ;
+    rdfs:label "complianceRisk"@en ;
+    rdfs:range schema:QualitativeValue .
+
+itsmo:compute
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides on-demand computing capacity for executing customer workloads."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "compute.itsmo" ;
+    skos:prefLabel "compute service"@en .
+
+itsmo:configmgmt
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that maintains and controls configuration information and changes for managed IT resources."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "configmgmt.itsmo" ;
+    skos:prefLabel "configuration management"@en .
+
+itsmo:coreDataset
+    dcterms:description "Descriptions of the core concepts of the ITSMO ontology."@en ;
+    dcterms:license <http://creativecommons.org/licenses/by/4.0/> ;
+    dcterms:relation <https://w3id.org/itsmo> ;
+    dcterms:title "ITSMO core concepts"@en ;
+    a dcat:Dataset ;
+    dcat:distribution itsmo:coreDistribution .
+
+itsmo:coreDistribution
+    dcat:downloadURL <https://itsmo-efe4e5.gitlab.io/core.ttl> .
+
+itsmo:database
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides managed databases for storing, querying and maintaining application data."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "database.itsmo" ;
+    skos:prefLabel "database service"@en .
+
+itsmo:dataintegration
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that transfers, transforms and synchronizes data across systems."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "dataintegration.itsmo" ;
+    skos:prefLabel "data integration"@en .
+
+itsmo:ddos
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that detects and mitigates distributed denial-of-service traffic affecting customer resources."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "ddos.itsmo" ;
+    skos:prefLabel "ddos protection"@en .
+
+itsmo:deployedFrom
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates an ITService to the DeployConfiguration used to instantiate it."@en ;
+    rdfs:domain itsmo:ITService ;
+    rdfs:label "deployedFrom"@en ;
+    rdfs:range itsmo:DeployConfiguration .
+
+itsmo:dnsManagement
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates a RegisteredDomainName to the ITService that manages its authoritative DNS records."@en ;
+    rdfs:domain itsmo:RegisteredDomainName ;
+    rdfs:label "dnsManagement"@en ;
+    rdfs:range itsmo:ITService ;
+    rdfs:subPropertyOf dcterms:requires .
+
+itsmo:dnsmgmt
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that allows customers to create and maintain DNS zones and resource records."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "dnsmgmt.itsmo" ;
+    skos:prefLabel "dns management"@en .
+
+itsmo:dnsresolver
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that resolves DNS queries for clients, including access through a DNS-over-HTTPS interface."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "dnsresolver.itsmo" ;
+    skos:prefLabel "dns resolution"@en .
+
+itsmo:domainreg
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that registers, renews and transfers Internet domain names on behalf of customers."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "domainreg.itsmo" ;
+    skos:prefLabel "domain registration"@en .
+
+itsmo:dr
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides capabilities to restore critical services and data after disruptive events."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "dr.itsmo" ;
+    skos:prefLabel "disaster recovery"@en .
+
+itsmo:email
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service for sending, receiving and managing electronic mail."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "email.itsmo" ;
+    skos:prefLabel "electronic mail service"@en .
+
+itsmo:eventbus
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that routes published events to interested consumers using configured routing rules."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "eventbus.itsmo" ;
+    skos:prefLabel "event bus service"@en .
+
+itsmo:expirationDate
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:comment "The date and time when the current registration of a RegisteredDomainName expires."@en ;
+    rdfs:domain itsmo:RegisteredDomainName ;
+    rdfs:label "expirationDate"@en ;
+    rdfs:range xsd:dateTime .
+
+itsmo:fileshare
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that controls how users or systems share and access files."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "fileshare.itsmo" ;
+    skos:prefLabel "file sharing"@en .
+
+itsmo:filestorage
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides persistent storage organized as files and directories."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "filestorage.itsmo" ;
+    skos:prefLabel "file storage"@en .
+
+itsmo:firewall
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that enforces configurable network traffic filtering policies."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "firewall.itsmo" ;
+    skos:prefLabel "firewall service"@en .
+
+itsmo:hasRootAccount
+    a owl:ObjectProperty ;
+    rdfs:comment "Relates an ITService to a foaf:OnlineAccount with root privileges on that service."@en ;
+    rdfs:domain itsmo:ITService ;
+    rdfs:label "hasRootAccount"@en ;
+    rdfs:range foaf:OnlineAccount ;
+    rdfs:subPropertyOf dcterms:requires .
+
+itsmo:helpdesk
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that receives and handles requests for technical assistance and service support."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "helpdesk.itsmo" ;
+    skos:prefLabel "it help desk"@en .
+
+itsmo:hosting
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that makes websites and web content available over the Internet and manages their hosting environment."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "hosting.itsmo" ;
+    skos:prefLabel "web hosting"@en .
+
+itsmo:iam
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that manages identities, roles, permissions and access policies for resources."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "iam.itsmo" ;
+    skos:prefLabel "identity and access management"@en .
+
+itsmo:inventory
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that maintains records of IT assets, resources and their relevant characteristics."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "inventory.itsmo" ;
+    skos:prefLabel "it asset inventory"@en .
+
+itsmo:itsm
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that supports the operation and governance of IT services through service management workflows."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "itsm.itsmo" ;
+    skos:prefLabel "it service management"@en .
+
+itsmo:k8s
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides and manages Kubernetes clusters for orchestrating containerized workloads."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "k8s.itsmo" ;
+    skos:prefLabel "kubernetes service"@en .
+
+itsmo:kms
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that creates, protects and manages cryptographic keys and controls their use in authorized cryptographic operations."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "kms.itsmo" ;
+    skos:prefLabel "key management service"@en .
+
+itsmo:legalOwner
+    a owl:ObjectProperty ;
+    rdfs:comment "Relates an Asset to the foaf:Agent legally registered as its owner."@en ;
+    rdfs:domain itsmo:Asset ;
+    rdfs:label "legalOwner"@en ;
+    rdfs:range foaf:Agent .
+
+itsmo:lifecycleStatus
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates an Asset to a schema:QualitativeValue representing its current lifecycle status."@en ;
+    rdfs:domain itsmo:Asset ;
+    rdfs:label "lifecycleStatus"@en ;
+    rdfs:range schema:QualitativeValue .
+
+itsmo:loadbalancing
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that distributes incoming network or application traffic among eligible backend resources."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "loadbalancing.itsmo" ;
+    skos:prefLabel "load balancing"@en .
+
+itsmo:logging
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that collects, retains, searches and analyzes log records."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "logging.itsmo" ;
+    skos:prefLabel "log management"@en .
+
+itsmo:maintainedIn
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates a ConfigurationItem to the ObjectRepository where its versioned components are stored."@en ;
+    rdfs:domain itsmo:ConfigurationItem ;
+    rdfs:label "maintainedIn"@en ;
+    rdfs:range itsmo:ObjectRepository .
+
+itsmo:maturityLevel
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates an Asset to a schema:QualitativeValue representing the maturity of its management practices."@en ;
+    rdfs:domain itsmo:Asset ;
+    rdfs:label "maturityLevel"@en ;
+    rdfs:range schema:QualitativeValue .
+
+itsmo:monitoring
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that collects and evaluates operational metrics and service health indicators."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "monitoring.itsmo" ;
+    skos:prefLabel "monitoring service"@en .
+
+itsmo:msgqueue
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides asynchronous message delivery through managed queues."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "msgqueue.itsmo" ;
+    skos:prefLabel "message queue service"@en .
+
+itsmo:netmgmt
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides facilities to configure and manage network resources, routing and connectivity."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "netmgmt.itsmo" ;
+    skos:prefLabel "network management"@en .
+
+itsmo:notification
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that delivers application or system notifications to designated recipients or destinations."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "notification.itsmo" ;
+    skos:prefLabel "notification service"@en .
+
+itsmo:objstorage
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that stores and retrieves data as addressable objects with associated metadata."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "objstorage.itsmo" ;
+    skos:prefLabel "object storage"@en .
+
+itsmo:patching
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that coordinates and applies software updates and security patches to managed systems."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "patching.itsmo" ;
+    skos:prefLabel "patch management"@en .
+
+itsmo:path
+    a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:comment "A repository-relative string identifying the location of a ConfigurationItem within its ObjectRepository"@en ;
+    rdfs:domain itsmo:ConfigurationItem ;
+    rdfs:label "path"@en ;
+    rdfs:range xsd:string ;
+    skos:editorialNote "An implementation may derive the path from a GitLab or GitHub URL or assume the root path (/) when no path is supplied."@en .
+
+itsmo:pki
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides certificate authority, trust and certificate validation or revocation capabilities."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "pki.itsmo" ;
+    skos:prefLabel "public key infrastructure service"@en .
+
+itsmo:proxy
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that acts as an intermediary for requests from clients to destination network resources."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "proxy.itsmo" ;
+    skos:prefLabel "proxy service"@en .
+
+itsmo:redirect
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that redirects requests from one web address to another according to configured rules."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "redirect.itsmo" ;
+    skos:prefLabel "url redirection"@en .
+
+itsmo:registrationService
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates a RegisteredDomainName to the ITService used to register it."@en ;
+    rdfs:domain itsmo:RegisteredDomainName ;
+    rdfs:label "registrationService"@en ;
+    rdfs:range itsmo:ITService ;
+    rdfs:subPropertyOf dcterms:requires .
+
+itsmo:search
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that indexes information and provides query and retrieval capabilities."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "search.itsmo" ;
+    skos:prefLabel "search service"@en .
+
+itsmo:secrets
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that stores, protects, retrieves and rotates confidential application credentials and secrets."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "secrets.itsmo" ;
+    skos:prefLabel "secrets management"@en .
+
+itsmo:securityRisk
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates an Asset to a schema:QualitativeValue representing its assessed security risk."@en ;
+    rdfs:domain itsmo:Asset ;
+    rdfs:label "securityRisk"@en ;
+    rdfs:range schema:QualitativeValue .
+
+itsmo:siem
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that collects and correlates security events to support threat detection and investigation."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "siem.itsmo" ;
+    skos:prefLabel "security information and event management"@en .
+
+itsmo:sso
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that enables users to authenticate once and access multiple authorized applications."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "sso.itsmo" ;
+    skos:prefLabel "single sign-on"@en .
+
+itsmo:storage
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides capacity for persisting and retrieving customer data."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "storage.itsmo" ;
+    skos:prefLabel "data storage"@en .
+
+itsmo:tenantOf
+    a owl:FunctionalProperty, owl:ObjectProperty ;
+    rdfs:comment "Relates an ITService representing a logically isolated tenant environment to the underlying schema:Service that hosts it."@en ;
+    rdfs:domain itsmo:ITService ;
+    rdfs:label "tenantOf"@en ;
+    rdfs:range schema:Service ;
+    rdfs:subPropertyOf dcterms:requires .
+
+itsmo:tracing
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that captures and correlates request execution traces across components of distributed systems."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "tracing.itsmo" ;
+    skos:prefLabel "distributed tracing"@en .
+
+itsmo:vcs
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that tracks changes to files and supports retrieval of earlier revisions."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "vcs.itsmo" ;
+    skos:prefLabel "version control system"@en .
+
+itsmo:vdi
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides remote access to managed desktop environments."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "vdi.itsmo" ;
+    skos:prefLabel "virtual desktop service"@en .
+
+itsmo:videoconf
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides real-time audio and video meetings over a network."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "videoconf.itsmo" ;
+    skos:prefLabel "videoconferencing"@en .
+
+itsmo:vm
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provisions and manages virtual machines for running customer workloads."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "vm.itsmo" ;
+    skos:prefLabel "virtual machine service"@en .
+
+itsmo:vocabulariesDataset
+    dcterms:description "SKOS concept schemes for asset lifecycle statuses, business values, maturity levels, risks and service types."@en ;
+    dcterms:license <http://creativecommons.org/licenses/by/4.0/> ;
+    dcterms:relation <https://w3id.org/itsmo> ;
+    dcterms:title "ITSMO controlled vocabularies"@en ;
+    a dcat:Dataset ;
+    dcat:distribution itsmo:vocabulariesDistribution .
+
+itsmo:vocabulariesDistribution
+    dcat:downloadURL <https://itsmo-efe4e5.gitlab.io/vocabularies.ttl> .
+
+itsmo:vpn
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides private network connectivity through encrypted network tunnels."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "vpn.itsmo" ;
+    skos:prefLabel "vpn service"@en .
+
+itsmo:vulnscan
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that detects and reports security vulnerabilities in software, systems or configurations."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "vulnscan.itsmo" ;
+    skos:prefLabel "vulnerability scanning"@en .
+
+itsmo:waf
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that inspects web requests and applies protective filtering rules to web applications."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "waf.itsmo" ;
+    skos:prefLabel "web application firewall"@en .
+
+itsmo:webapp
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that provides application functionality to users through a web interface."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "webapp.itsmo" ;
+    skos:prefLabel "web application service"@en .
+
+itsmo:workflow
+    a owl:NamedIndividual, skos:Concept ;
+    skos:definition "A service that executes and coordinates automated workflows and scheduled tasks."@en ;
+    skos:inScheme itsmo:ServiceTypeRegistry ;
+    skos:notation "workflow.itsmo" ;
+    skos:prefLabel "workflow automation"@en .
+
+<https://w3id.org/widoco/vocab#introduction>
+    a owl:AnnotationProperty .
+

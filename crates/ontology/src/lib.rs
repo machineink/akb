@@ -12,7 +12,7 @@
 //! `x-okf-class` ([`CLASS_OVERRIDE_KEY`]).
 //!
 //! [`OntologyManager`] imports ontologies (files in Turtle, N-Triples or
-//! RDF/XML, or a [built-in](builtin) vocabulary), searches their terms, maps
+//! RDF/XML, or one of the [built-in](builtin) ontologies), searches their terms, maps
 //! types to classes, suggests mappings, checks coverage
 //! ([`OntologyManager::check`]), exports the bundle's types and tags as SKOS
 //! or OWL, and adds mapped classes to an RDF projection
@@ -26,7 +26,9 @@ pub mod diff;
 pub mod export;
 pub mod manager;
 pub mod parse;
+pub mod synonyms;
 
+pub use builtin::{BUILTINS, Builtin, BuiltinOrigin};
 pub use coverage::{CoverageReport, MappingStatus, OverrideCoverage, TypeCoverage, register_rules};
 pub use diff::{HierarchyChange, OntologyDiff, Relabel, diff};
 pub use export::{enrich_projection, ontology_triples};
@@ -55,9 +57,7 @@ pub enum OntologyError {
     #[error("ontology parse error: {0}")]
     Parse(String),
     /// The import source is neither a file nor a built-in ontology.
-    #[error(
-        "no file or built-in ontology named `{0}` (built-ins: skos, dcterms, dcat, prov, schema, okf, aixf)"
-    )]
+    #[error("no file or built-in ontology named `{0}` (built-ins: {names})", names = builtin::builtin_names())]
     SourceNotFound(String),
     /// A prefix is not a valid Turtle prefix name.
     #[error("invalid prefix `{0}`: use a letter followed by letters, digits, `_` or `-`")]

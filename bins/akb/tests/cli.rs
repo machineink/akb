@@ -332,6 +332,55 @@ fn extensions_rdf_sparql_shacl_ontology() {
     assert!(v["coverage"]["coverage_pct"].as_f64().unwrap() > 0.0);
 }
 
+#[test]
+fn ontology_builtins_lists_each_and_import_works_for_each() {
+    let (code, v, _) = akb(&["ontology", "builtins"]);
+    assert_eq!(code, 0);
+    assert_eq!(v["command"], "ontology builtins");
+    let builtins = v["builtins"].as_array().unwrap();
+    assert_eq!(v["count"].as_u64(), Some(builtins.len() as u64));
+    // The gzip-compressed built-ins are listed and imported like the others.
+    for name in ["d3fend", "swo"] {
+        assert!(builtins.iter().any(|b| b["name"] == name), "{name}");
+    }
+    let d = tempfile::tempdir().unwrap();
+    let b = d.path().join("b").display().to_string();
+    assert_eq!(akb(&["init", &b]).0, 0);
+    for builtin in builtins {
+        let name = builtin["name"].as_str().unwrap();
+        let vendored = builtin["origin"] == "vendored";
+        assert_eq!(builtin["license"].is_string(), vendored, "{builtin}");
+        assert!(builtin["source"].is_string(), "{builtin}");
+        let (code, v, out) = akb(&["ontology", "import", &b, name]);
+        assert_eq!(code, 0, "{name}: {out}");
+        assert_eq!(v["ontology"]["prefix"], name);
+        assert_eq!(v["ontology"]["iri"], builtin["namespace"], "{name}");
+        assert!(
+            v["ontology"]["classes"].as_u64().unwrap() >= 2,
+            "{name}: {out}"
+        );
+    }
+    let (_, v, _) = akb(&["ontology", "list", &b]);
+    assert_eq!(v["ontologies"].as_array().unwrap().len(), builtins.len());
+    // The help and the error of an unknown source name every built-in.
+    let out = Command::new(env!("CARGO_BIN_EXE_akb"))
+        .args(["ontology", "import", "--help"])
+        .output()
+        .unwrap();
+    let help = String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (code, v, _) = akb(&["ontology", "import", &b, "no-such-ontology"]);
+    assert_ne!(code, 0);
+    let message = v["error"]["message"].as_str().unwrap();
+    for builtin in builtins {
+        let name = builtin["name"].as_str().unwrap();
+        assert!(help.contains(name), "help lacks {name}: {help}");
+        assert!(message.contains(name), "error lacks {name}: {message}");
+    }
+}
+
 /// A bundle with one concept that uses `testdata/linkml/service.linkml.yaml`.
 fn service_bundle(dir: &Path, frontmatter: &str) -> String {
     std::fs::create_dir_all(dir.join("services")).unwrap();

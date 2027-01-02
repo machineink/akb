@@ -5,7 +5,8 @@
 //! Terms are IRI subjects typed as
 //!
 //! - classes: `owl:Class`, `rdfs:Class`, and `skos:Concept` (concepts of a
-//!   concept scheme are treated as class-like);
+//!   concept scheme are treated as class-like, unless they are also declared
+//!   properties);
 //! - properties: `owl:ObjectProperty`, `owl:DatatypeProperty`,
 //!   `owl:AnnotationProperty`, `rdf:Property`.
 //!
@@ -229,8 +230,12 @@ impl OntologyInfo {
     }
 }
 
+fn owl_or_rdfs_class(iri: &str) -> bool {
+    iri == format!("{OWL}Class") || iri == format!("{RDFS}Class")
+}
+
 fn class_type(iri: &str) -> bool {
-    iri == format!("{OWL}Class") || iri == format!("{RDFS}Class") || iri == format!("{SKOS}Concept")
+    owl_or_rdfs_class(iri) || iri == format!("{SKOS}Concept")
 }
 
 fn property_type(iri: &str) -> bool {
@@ -372,10 +377,14 @@ pub fn parse_ontology(text: &str, format: OntologyFormat) -> Result<OntologyInfo
             info.version_iri = r.version_iri;
             continue;
         }
-        let kind = if r.types.iter().any(|t| class_type(t)) {
+        // A term declared both a property and a `skos:Concept` (ODRL does this for
+        // every term) is a property.
+        let kind = if r.types.iter().any(|t| owl_or_rdfs_class(t)) {
             Some(TermKind::Class)
         } else if r.types.iter().any(|t| property_type(t)) {
             Some(TermKind::Property)
+        } else if r.types.iter().any(|t| class_type(t)) {
+            Some(TermKind::Class)
         } else {
             None
         };
@@ -414,17 +423,23 @@ mod tests {
     fn extracts_terms_and_metadata() {
         let ttl = r#"@prefix owl: <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
 @prefix ex: <http://ex.org/o#> .
 <http://ex.org/o> a owl:Ontology ; rdfs:label "Ex" ; owl:versionInfo "1.2" .
 ex:A a owl:Class ; rdfs:label "A thing"@fr , "A"@en ; rdfs:comment "An A." .
 ex:B a owl:Class ; rdfs:subClassOf ex:A , [ a owl:Restriction ] ; owl:deprecated true .
 ex:p a owl:ObjectProperty ; rdfs:domain ex:A ; rdfs:range ex:B .
+ex:q a rdf:Property , skos:Concept .
+ex:C a skos:Concept .
 "#;
         let info = parse_ontology(ttl, OntologyFormat::Turtle).expect("parse");
         assert_eq!(info.ontology_iri.as_deref(), Some("http://ex.org/o"));
         assert_eq!(info.title.as_deref(), Some("Ex"));
         assert_eq!(info.version.as_deref(), Some("1.2"));
-        assert_eq!(info.classes().count(), 2);
+        assert_eq!(info.classes().count(), 3);
+        assert!(!info.terms["http://ex.org/o#q"].is_class());
+        assert!(info.terms["http://ex.org/o#C"].is_class());
         let a = &info.terms["http://ex.org/o#A"];
         assert_eq!(a.label(), Some("A"));
         let b = &info.terms["http://ex.org/o#B"];

@@ -360,7 +360,7 @@ fn rdf_tools() -> Vec<Entry> {
             spec: ToolSpec {
                 name: "ontology_terms",
                 title: "Ontology terms",
-                description: "Search classes and properties of registered and built-in ontologies (skos, dcterms, dcat, prov, schema, okf, aixf) by label, local name or comment.",
+                description: "Search classes and properties of registered and built-in ontologies (`akb ontology builtins` lists the built-ins) by label, local name or comment.",
                 input_schema: obj(
                     json!({"bundle": bundle_prop(), "search": {"type": "string"}, "prefix": {"type": "string"}, "classes": {"type": "boolean"}, "limit": {"type": "integer", "default": 25}}),
                     &[],
@@ -411,7 +411,7 @@ fn rdf_tools() -> Vec<Entry> {
             spec: ToolSpec {
                 name: "ontology_map",
                 title: "Map type to class",
-                description: "Map an OKF concept type to an ontology class (CURIE or IRI), importing a built-in ontology first when its prefix is not registered (skos, dcterms, dcat, prov, schema). Stored in .okf/ontology.yaml.",
+                description: "Map an OKF concept type to an ontology class (CURIE or IRI), importing a built-in ontology first when its prefix is not registered (e.g. schema, prov, oslc_cm, cwe, stix, org; `akb ontology builtins` lists them). Stored in .okf/ontology.yaml.",
                 input_schema: obj(
                     json!({"bundle": bundle_prop(), "type": {"type": "string"}, "class": {"type": "string"}, "force": {"type": "boolean", "description": "Map even when no registered ontology defines the class, or the term is a property."}}),
                     &["type", "class"],

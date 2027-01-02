@@ -45,7 +45,7 @@
     "AKB_SERVER_R2_ACCOUNT_ID": "",
     // Public base URL, e.g. https://registry.example.com. Federation refs and the token realm use
     // it; when empty, akb-server falls back to http://<Host header>.
-    "AKB_SERVER_PUBLIC_URL": "",
+    "AKB_SERVER_PUBLIC_URL": "https://registry.machineink.dev",
     "AKB_SERVER_LOG_FORMAT": "json",
     "AKB_SERVER_NAMESPACE_POLICY": "match",
     // AI-XF bundles must be addressed by sha512 digests (akb push uses sha512 by default).
@@ -79,9 +79,11 @@
   // OTEL_EXPORTER_OTLP_HEADERS is optional too.
   "secrets": {
     "required": ["AKB_SERVER_S3_ACCESS_KEY_ID", "AKB_SERVER_S3_SECRET_ACCESS_KEY"]
-  }
+  },
 
   // Custom domain (TLS terminated by Cloudflare). Set AKB_SERVER_PUBLIC_URL to match.
-  // "routes": [{ "pattern": "registry.example.com", "custom_domain": true }],
-  // "workers_dev": false
+  // Machine Ink's deployment. Forks: change the hostname and AKB_SERVER_PUBLIC_URL, or remove
+  // routes to use *.workers.dev.
+  "routes": [{ "pattern": "registry.machineink.dev", "custom_domain": true }],
+  "workers_dev": false
 }

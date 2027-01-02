@@ -145,6 +145,7 @@ dependencies = [
  "akb-linkml",
  "akb-okf",
  "akb-rdf",
+ "flate2",
  "oxigraph",
  "oxrdf",
  "oxttl",

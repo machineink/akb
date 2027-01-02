@@ -10,11 +10,11 @@ use oxrdf::NamedNode;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::builtin;
 use crate::parse::{
     OntologyFormat, OntologyInfo, OntologyTerm, TermKind, local_name, parse_ontology,
 };
 use crate::{OntologyError, Result};
+use crate::{builtin, synonyms};
 
 /// Bundle-relative path of the registry.
 pub const CONFIG_PATH: &str = ".okf/ontology.yaml";
@@ -730,7 +730,10 @@ impl OntologyManager {
     /// Rank classes of the registered ontologies for OKF types by token similarity:
     /// the type name against class local names and labels (Jaccard plus a substring
     /// bonus), the type name against class comments, and the frequent words of the
-    /// titles and descriptions of the type's concepts against the class text.
+    /// titles and descriptions of the type's concepts against the class text. The
+    /// curated classes of [`synonyms`](crate::synonyms) for the type rank first, in
+    /// their order (scores 5.0, 4.9, …). A
+    /// class that several ontologies declare is listed once.
     ///
     /// `type_name: None` suggests for every unmapped type of the bundle.
     pub fn suggest(
@@ -761,6 +764,7 @@ impl OntologyManager {
                 let type_tokens: BTreeSet<String> = tokens(&t).into_iter().collect();
                 let context = context_tokens(&concepts, &type_tokens);
                 let norm_type = normalize(&t);
+                let curated = synonyms::synonym_classes(&t);
                 let mut candidates: Vec<Candidate> = classes
                     .iter()
                     .filter_map(|(p, term, ct)| {
@@ -782,6 +786,10 @@ impl OntologyManager {
                         {
                             score += 0.3;
                         }
+                        // Curated classes rank above any similarity score (at most about 2.8).
+                        if let Some(i) = curated.iter().position(|c| *c == term.iri) {
+                            score = 5.0 - 0.1 * i as f64;
+                        }
                         if term.deprecated {
                             score *= 0.5;
                         }
@@ -796,6 +804,8 @@ impl OntologyManager {
                     .collect();
                 candidates
                     .sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.iri.cmp(&b.iri)));
+                let mut seen = BTreeSet::new();
+                candidates.retain(|c| seen.insert(c.iri.clone()));
                 if limit > 0 {
                     candidates.truncate(limit);
                 }

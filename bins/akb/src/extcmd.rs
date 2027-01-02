@@ -529,6 +529,9 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
         OntologyCmd::List { bundle } => out(
             &json!({"command": "ontology list", "bundle": bundle, "ontologies": open(&bundle)?.list(), "type_map": open(&bundle)?.config().type_map}),
         ),
+        OntologyCmd::Builtins => out(
+            &json!({"command": "ontology builtins", "builtins": &akb_ontology::BUILTINS[..], "count": akb_ontology::BUILTINS.len()}),
+        ),
         OntologyCmd::Import {
             bundle,
             source,
@@ -574,7 +577,8 @@ pub fn ontology(c: OntologyCmd, now: Instant) -> CmdResult {
             let mapping = m.map(&type_name, &class, force).map_err(|e| {
                 let hint = match &e {
                     akb_ontology::OntologyError::UnknownPrefix(_) => Some(format!(
-                        "register the ontology first, e.g. akb ontology import {bundle} schema (built-ins: skos, dcterms, dcat, prov, schema, okf, aixf)"
+                        "register the ontology first, e.g. akb ontology import {bundle} schema (built-ins: {})",
+                        akb_ontology::builtin::builtin_names()
                     )),
                     _ => None,
                 };

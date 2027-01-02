@@ -9,3 +9,86 @@ This repository includes third-party material:
   rule IDs, exit codes, JSON envelopes) follows okfcli/okf.
 - testdata/aixf-examples/, testdata/aixf-federation/ and docs/AI-XF-SPEC-v0.6.2.md: from
   DavidROliverBA/ai-xf-format, MIT License, Copyright (c) 2026 David R Oliver.
+
+Built-in ontologies in crates/ontology/builtin/ (embedded in the akb binary and copied into a
+bundle's .okf/ontologies/ by `akb ontology import`). Each file starts with a header naming its
+source, version, licence and retrieval date; docs/ontologies/vendor.sh rebuilds them and
+docs/ontologies/ANALYSIS.md explains the selection. Apart from that header, the files are
+unmodified except where stated (RDF/XML converted to Turtle, modules merged into one file, or the
+file stored gzip-compressed as <name>.ttl.gz).
+
+- cwe.ttl, capec.ttl, cve.ttl, cvss.ttl, attack.ttl: the SEPSES CWE, CAPEC, CVE, CVSS and ATT&CK
+  vocabularies 2.0.0 by the SEPSES project, TU Wien (Andreas Ekelhart, Elmar Kiesling,
+  Fajar J. Ekaputra, Kabul Kurniawan), https://github.com/sepses/vocab, licensed under Creative
+  Commons Attribution 4.0 International (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/.
+  They are schemas only and contain no MITRE catalogue content. CWE, CAPEC, CVE and ATT&CK are
+  trademarks of The MITRE Corporation.
+- uco.ttl: the Unified Cyber Ontology (UCO) 1.5.0, https://github.com/ucoProject/UCO, Apache
+  License 2.0. Its modules are merged into one Turtle file.
+- case.ttl: the Cyber-investigation Analysis Standard Expression (CASE) 1.5.0,
+  https://github.com/casework/CASE, Apache License 2.0. Its modules are merged into one Turtle
+  file.
+- stix.ttl: STONES (STIX ONtology Expression System) 0.3.1, Copyright (c) 2026 Ryan Hohimer,
+  https://github.com/Cyber-Terrain-Ontology/stones, MIT License (the full text is in the file).
+- d3fend.ttl.gz: MITRE D3FEND 1.7.0, Copyright (c) 2022 The MITRE Corporation,
+  https://d3fend.mitre.org/, MIT License, used under the D3FEND Terms of Use
+  (https://d3fend.mitre.org/tou/): "The MITRE Corporation (MITRE) hereby grants you a
+  non-exclusive, royalty-free license to use D3FEND for research, development, and commercial
+  purposes. Any copy you make for such purposes is authorized provided that you reproduce MITRE's
+  copyright designation and this license in any such copy." D3FEND and the D3FEND logo are
+  trademarks of The MITRE Corporation. The file embeds third-party content, whose notices are
+  reproduced in full in its header:
+  - MITRE ATT&CK: "© 2026 The MITRE Corporation. This work is reproduced and distributed with
+    the permission of The MITRE Corporation." Used under the ATT&CK Terms of Use
+    (https://attack.mitre.org/resources/legal-and-branding/terms-of-use/). MITRE ATT&CK and
+    ATT&CK are registered trademarks of The MITRE Corporation.
+  - MITRE ATLAS: Copyright 2021-2026 MITRE, Apache License 2.0
+    (https://github.com/mitre-atlas/atlas-data). MITRE ATLAS is a trademark of The MITRE
+    Corporation.
+  - Aerospace SPARTA: "©2023 The Aerospace Corporation. This work is reproduced and distributed
+    with the permission of The Aerospace Corporation." Used under the SPARTA Terms of Service
+    (https://sparta.aerospace.org/terms-of-service). SPARTA is a registered trademark of The
+    Aerospace Corporation.
+  - CWE: Copyright © 2006–2027, The MITRE Corporation, used under the CWE Terms of Use
+    (https://cwe.mitre.org/about/termsofuse.html). CWE is a trademark of The MITRE Corporation.
+  Stored gzip-compressed.
+- oslc.ttl, oslc_cm.ttl, oslc_qm.ttl, oslc_rm.ttl, oslc_config.ttl, oslc_am.ttl, oslc_auto.ttl:
+  the OSLC Core, Change Management, Quality Management, Requirements Management, Configuration
+  Management, Architecture Management and Automation vocabularies, Copyright 2020-2023 OASIS
+  Open, https://docs.oasis-open-projects.org/oslc-op/, Apache License 2.0 (each file keeps its
+  licence header).
+- itsmo.ttl: the IT Service Management Ontology (ITSMO) v2.0.0-RC.6 by Enrico Fagnoni,
+  LinkedData.Center, https://itsmo-efe4e5.gitlab.io/, CC BY 4.0. The core and vocabularies files
+  are merged into one Turtle file.
+- doap.ttl: Description of a Project (DOAP), Copyright 2004-2016 Edd Dumbill, 2016-2017 Edd
+  Wilder-James, 2018- The DOAP Authors, https://github.com/ewilderj/doap, Apache License 2.0.
+  Converted from RDF/XML to Turtle.
+- adms.ttl: Asset Description Metadata Schema (ADMS) 2.0, SEMIC (European Commission),
+  https://www.w3.org/ns/adms, CC BY 4.0.
+- swo.ttl.gz: The Software Ontology (SWO) 2023-03-05 by Allyson Lister, Andy Brown, Duncan Hull,
+  Helen Parkinson, James Malone, Jon Ison, Nandini Badarinarayan and Robert Stevens,
+  https://github.com/allysonlister/swo, Creative Commons Attribution 4.0 International
+  (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/. Converted from RDF/XML to N-Triples
+  (a subset of Turtle) and stored gzip-compressed. SWO includes terms from OBI, IAO, RO, BFO, UO, GO and NCBITaxon (and a
+  few APOLLO, OMO and PATO terms) and 25 classes of EDAM, as published by SWO under CC BY 4.0.
+  EDAM itself (https://edamontology.org) is licensed CC BY-SA 4.0; reusing those EDAM classes
+  beyond SWO may be subject to its share-alike terms.
+- time.ttl: Time Ontology in OWL, Copyright 2006-2026 W3C and OGC,
+  https://www.w3.org/TR/owl-time/, CC BY 4.0.
+- sosa.ttl: Sensor, Observation, Sample, and Actuator (SOSA) Ontology, Copyright 2017 W3C/OGC,
+  https://www.w3.org/TR/vocab-ssn/, W3C Software and Document License
+  (https://www.w3.org/Consortium/Legal/2015/copyright-software-and-document) and OGC Software
+  License.
+- org.ttl: The Organization Ontology, https://www.w3.org/TR/vocab-org/ (W3C Recommendation
+  16 January 2014), Open Data Commons Public Domain Dedication and License (PDDL) 1.0.
+- foaf.ttl: FOAF Vocabulary Specification 0.99, Copyright 2000-2014 Dan Brickley and Libby
+  Miller, http://xmlns.com/foaf/spec/, Creative Commons Attribution 1.0. Converted from RDF/XML
+  to Turtle.
+- vcard.ttl: vCard Ontology, https://www.w3.org/TR/vcard-rdf/ (W3C Interest Group Note
+  22 May 2014), Copyright 2014 W3C (MIT, ERCIM, Keio, Beihang).
+- odrl.ttl: ODRL Vocabulary & Expression 2.2, https://www.w3.org/TR/odrl-vocab/ (W3C
+  Recommendation 15 February 2018), Copyright 2018 W3C (MIT, ERCIM, Keio, Beihang).
+- dqv.ttl: Data Quality Vocabulary, https://www.w3.org/TR/vocab-dqv/ (W3C Working Group Note
+  15 December 2016), Copyright 2016 W3C (MIT, ERCIM, Keio, Beihang).
+  vcard.ttl, odrl.ttl and dqv.ttl are used under the W3C Document License,
+  https://www.w3.org/Consortium/Legal/copyright-documents.

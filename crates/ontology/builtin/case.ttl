@@ -1,0 +1,288 @@
+# Cyber-investigation Analysis Standard Expression (CASE): investigation and vocabulary modules (imports UCO)
+# Source: https://raw.githubusercontent.com/casework/CASE/1.5.0/ontology/master/case.ttl
+# Source: https://raw.githubusercontent.com/casework/CASE/1.5.0/ontology/investigation/investigation.ttl
+# Source: https://raw.githubusercontent.com/casework/CASE/1.5.0/ontology/vocabulary/vocabulary.ttl
+# Version: 1.5.0 (2026-07-24)
+# Licence: Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0); LICENSE at https://raw.githubusercontent.com/casework/CASE/1.5.0/LICENSE
+# Attribution: CASE community (Cyber Domain Ontology project, Linux Foundation), https://github.com/casework/CASE
+# Retrieved: 2027-01-02
+# Vendored for akb-ontology unmodified except this header and the merge of its modules into one Turtle document (rapper 2.0.16; module blank nodes kept apart; the master owl:Ontology block moved first).
+
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix case-investigation: <https://ontology.caseontology.org/case/investigation/> .
+@prefix case-vocabulary: <https://ontology.caseontology.org/case/vocabulary/> .
+@prefix uco-action: <https://ontology.unifiedcyberontology.org/uco/action/> .
+@prefix uco-core: <https://ontology.unifiedcyberontology.org/uco/core/> .
+@prefix uco-role: <https://ontology.unifiedcyberontology.org/uco/role/> .
+@prefix uco-types: <https://ontology.unifiedcyberontology.org/uco/types/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+
+<https://ontology.caseontology.org/case/case>
+    dct:title "Cyber-investigation Analysis Standard Expression (CASE)"@en ;
+    a owl:Ontology ;
+    rdfs:comment "The Cyber-investigation Analysis Standard Expression (CASE) ontology is a community-developed standard that defines concepts used in a broad range of cyber-investigation domains, including digital forensic science, incident response, counter-terrorism, criminal justice, forensic intelligence, and situational awareness. CASE includes all aspects of the digital forensic process, from evidence-gathering and chain of custody, to generating a final report. The goal is to increase sharing and interoperability of cyber-investigation information among organizations and between forensic analytic tools. CASE aligns with and extends the Unified Cyber Ontology (UCO). The preferred namespace abbreviation for this ontology is: case-master."@en ;
+    rdfs:label "case-master"@en ;
+    owl:backwardCompatibleWith <https://ontology.caseontology.org/case/case/1.4.0> ;
+    owl:imports <https://ontology.caseontology.org/case/investigation/1.5.0>, <https://ontology.caseontology.org/case/vocabulary/1.5.0>, <https://ontology.unifiedcyberontology.org/uco/uco/1.5.0> ;
+    owl:priorVersion <https://ontology.caseontology.org/case/case/1.4.0> ;
+    owl:versionIRI <https://ontology.caseontology.org/case/case/1.5.0> ;
+    owl:versionInfo "1.5.0" .
+
+
+<https://ontology.caseontology.org/case/investigation>
+    a owl:Ontology ;
+    rdfs:comment "This ontology defines key concepts, and their associated properties and relationships, for characterizing cyber-investigations in the broadest range of contexts, including security incidents, criminal investigations, civil and regulatory matters, intelligence operations, international disputes, accident inquiries, policy violations, and others." ;
+    rdfs:label "investigation"@en ;
+    owl:backwardCompatibleWith <https://ontology.caseontology.org/case/investigation/1.4.0> ;
+    owl:imports <https://ontology.caseontology.org/case/vocabulary/1.5.0>, <https://ontology.unifiedcyberontology.org/uco/action/1.5.0>, <https://ontology.unifiedcyberontology.org/uco/role/1.5.0> ;
+    owl:priorVersion <https://ontology.caseontology.org/case/investigation/1.4.0> ;
+    owl:versionIRI <https://ontology.caseontology.org/case/investigation/1.5.0> .
+
+case-investigation:Attorney
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "Attorney is a role involved in preparing, interpreting, and applying law."@en ;
+    rdfs:label "Attorney"@en ;
+    rdfs:subClassOf uco-role:Role ;
+    sh:targetClass case-investigation:Attorney .
+
+case-investigation:Authorization
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "An authorization is a grouping of characteristics unique to some form of authoritative permission identified for investigative action."@en ;
+    rdfs:label "Authorization"@en ;
+    rdfs:subClassOf uco-core:UcoObject ;
+    sh:property [
+        sh:datatype xsd:dateTime ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:Literal ;
+        sh:path uco-core:endTime
+    ], [
+        sh:datatype xsd:dateTime ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:Literal ;
+        sh:path uco-core:startTime
+    ], [
+        sh:datatype xsd:string ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:Literal ;
+        sh:path case-investigation:authorizationType
+    ], [
+        sh:datatype xsd:string ;
+        sh:nodeKind sh:Literal ;
+        sh:path case-investigation:authorizationIdentifier
+    ] ;
+    sh:targetClass case-investigation:Authorization .
+
+case-investigation:Examiner
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "Examiner is a role involved in providing scientific evaluations of evidence that are used to aid law enforcement investigations and court cases."@en ;
+    rdfs:label "Examiner"@en ;
+    rdfs:subClassOf uco-role:Role ;
+    sh:targetClass case-investigation:Examiner .
+
+case-investigation:ExaminerActionLifecycle
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "An examiner action lifecycle is an action pattern consisting of an ordered set of actions or subordinate action-lifecycles performed by an entity acting in a role involved in providing scientific evaluations of evidence that is used to aid law enforcement investigations and court cases."@en ;
+    rdfs:label "ExaminerActionLifecycle"@en ;
+    rdfs:subClassOf uco-action:ActionLifecycle ;
+    sh:targetClass case-investigation:ExaminerActionLifecylce .
+
+case-investigation:Investigation
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "An investigation is a grouping of characteristics unique to an exploration of the facts involved in a cyber-relevant set of suspicious activity."@en ;
+    rdfs:label "Investigation"@en ;
+    rdfs:subClassOf uco-core:ContextualCompilation ;
+    sh:property case-investigation:Investigation-investigationForm-in-shape, [
+        sh:datatype xsd:string ;
+        sh:nodeKind sh:Literal ;
+        sh:path case-investigation:focus
+    ], [
+        sh:maxCount 1 ;
+        sh:nodeKind sh:Literal ;
+        sh:path case-investigation:investigationForm
+    ], [
+        sh:class case-investigation:Authorization ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:path case-investigation:relevantAuthorization
+    ], [
+        sh:datatype xsd:dateTime ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:Literal ;
+        sh:path uco-core:endTime
+    ], [
+        sh:datatype xsd:dateTime ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:Literal ;
+        sh:path uco-core:startTime
+    ], [
+        sh:datatype xsd:string ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:Literal ;
+        sh:path case-investigation:investigationStatus
+    ], [
+        sh:datatype xsd:string ;
+        sh:message "As of CASE 1.4.0, the datatype to use for investigation:investigationForm should be xsd:string.  Not using xsd:string will be an error in CASE 2.0.0." ;
+        sh:path case-investigation:investigationForm ;
+        sh:severity sh:Warning
+    ] ;
+    sh:targetClass case-investigation:Investigation .
+
+case-investigation:Investigation-investigationForm-in-shape
+    a sh:PropertyShape ;
+    sh:in ("case"
+        "incident"
+        "suspicious-activity"
+    ) ;
+    sh:message "Value is not member of the vocabulary InvestigationFormVocab." ;
+    sh:path case-investigation:investigationForm ;
+    sh:severity sh:Info .
+
+case-investigation:InvestigativeAction
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "An investigative action is something that may be done or performed within the context of an investigation, typically to examine or analyze evidence or other data."@en ;
+    rdfs:label "InvestigativeAction"@en ;
+    rdfs:subClassOf uco-action:Action ;
+    sh:property [
+        sh:class case-investigation:InvestigativeAction ;
+        sh:nodeKind sh:BlankNodeOrIRI ;
+        sh:path case-investigation:wasInformedBy
+    ] ;
+    sh:targetClass case-investigation:InvestigativeAction .
+
+case-investigation:Investigator
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "Investigator is a role involved in coordinating an investigation."@en ;
+    rdfs:label "Investigator"@en ;
+    rdfs:subClassOf uco-role:Role ;
+    sh:targetClass case-investigation:Investigator .
+
+case-investigation:ProvenanceRecord
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "A provenance record is a grouping of characteristics unique to the provenantial (chronology of the ownership, custody or location) connection between an investigative action and a set of observations (items and/or actions) or interpretations that result from it."@en ;
+    rdfs:label "ProvenanceRecord"@en ;
+    rdfs:subClassOf uco-core:ContextualCompilation ;
+    sh:property [
+        sh:datatype xsd:string ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:Literal ;
+        sh:path case-investigation:exhibitNumber
+    ], [
+        sh:datatype xsd:string ;
+        sh:minCount 0 ;
+        sh:nodeKind sh:Literal ;
+        sh:path case-investigation:rootExhibitNumber
+    ] ;
+    sh:targetClass case-investigation:ProvenanceRecord .
+
+case-investigation:Subject
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "Subject is a role whose conduct is within the scope of an investigation."@en ;
+    rdfs:label "Subject"@en ;
+    rdfs:subClassOf uco-role:Role ;
+    sh:targetClass case-investigation:Subject .
+
+case-investigation:SubjectActionLifecycle
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "A subject action lifecycle is an action pattern consisting of an ordered set of multiple actions or subordinate action-lifecycles performed by an entity acting in a role whose conduct may be within the scope of an investigation."@en ;
+    rdfs:label "SubjectActionLifecycle"@en ;
+    rdfs:subClassOf uco-action:ActionLifecycle ;
+    sh:targetClass case-investigation:SubjectActionLifecycle .
+
+case-investigation:VictimActionLifecycle
+    a owl:Class, sh:NodeShape ;
+    rdfs:comment "A victim action lifecycle is an action pattern consisting of an ordered set of multiple actions or subordinate action-lifecycles performed by an entity acting in a role characterized by its potential to be harmed as a result of a crime, accident, or other event or action."@en ;
+    rdfs:label "VictimActionLifecycle"@en ;
+    rdfs:subClassOf uco-action:ActionLifecycle ;
+    sh:targetClass case-investigation:VictimActionLifecycle .
+
+case-investigation:authorizationIdentifier
+    a owl:DatatypeProperty ;
+    rdfs:comment "The identifier for a particular authorization (e.g. warrant number)"@en ;
+    rdfs:label "authorizationIdentifier"@en ;
+    rdfs:range xsd:string .
+
+case-investigation:authorizationType
+    a owl:DatatypeProperty ;
+    rdfs:comment "A label categorizing a type of authorization (e.g. warrant)"@en ;
+    rdfs:label "authorizationType"@en ;
+    rdfs:range xsd:string ;
+    rdfs:subPropertyOf uco-core:informalType .
+
+case-investigation:exhibitNumber
+    a owl:DatatypeProperty ;
+    rdfs:comment "The exhibit number specifies an identifier assigned to a set of objects, unique within the scope of an investigation."@en ;
+    rdfs:label "exhibitNumber"@en ;
+    rdfs:range xsd:string .
+
+case-investigation:focus
+    a owl:DatatypeProperty ;
+    rdfs:comment "Specifies the topical focus of an investigation."@en ;
+    rdfs:label "focus"@en ;
+    rdfs:range xsd:string .
+
+case-investigation:investigationForm
+    a owl:DatatypeProperty ;
+    rdfs:comment "A label categorizing a type of investigation (case, incident, suspicious-activity, etc.)"@en ;
+    rdfs:label "investigationForm"@en ;
+    rdfs:range [
+        a rdfs:Datatype ;
+        owl:unionOf (case-vocabulary:InvestigationFormVocab
+            xsd:string
+        )
+    ] ;
+    rdfs:subPropertyOf uco-core:informalType .
+
+case-investigation:investigationStatus
+    a owl:DatatypeProperty ;
+    rdfs:comment "A label characterizing the status of an investigation (open, closed, etc.)."@en ;
+    rdfs:label "investigationStatus"@en ;
+    rdfs:range xsd:string .
+
+case-investigation:relevantAuthorization
+    a owl:ObjectProperty ;
+    rdfs:comment "Specifies an authorization relevant to a particular investigation."@en ;
+    rdfs:label "relevantAuthorization"@en ;
+    rdfs:range case-investigation:Authorization .
+
+case-investigation:rootExhibitNumber
+    a owl:DatatypeProperty ;
+    rdfs:comment "The root exhibit number specifies a unique identifier assigned to a set of objects at the start of their treatment as part of an investigation. When found on a provenance record that comes after initial investigative treatment, the root exhibit number is a reference to the initial provenance record."@en ;
+    rdfs:label "rootExhibitNumber"@en ;
+    rdfs:range xsd:string .
+
+case-investigation:wasDerivedFrom
+    a owl:ObjectProperty ;
+    rdfs:comment "A re-implementation of the wasDerivedFrom property in W3C PROV-O.  The definition of this property is 'A derivation is a transformation of an entity into another, an update of an entity resulting in a new one, or the construction of a new entity based on a pre-existing entity.' [Ref: https://www.w3.org/TR/prov-o/#wasDerivedFrom]"@en ;
+    rdfs:domain uco-core:UcoObject ;
+    rdfs:label "wasDerivedFrom"@en ;
+    rdfs:range uco-core:UcoObject .
+
+case-investigation:wasInformedBy
+    a owl:ObjectProperty ;
+    rdfs:comment "A re-implementation of the wasInformedBy property in W3C PROV-O, where an entity is exchanged by two activities, 'one activity using the entity generated by the other'. [Ref: https://www.w3.org/TR/prov-o/#wasInformedBy]"@en ;
+    rdfs:domain case-investigation:InvestigativeAction ;
+    rdfs:label "wasInformedBy"@en ;
+    rdfs:range case-investigation:InvestigativeAction .
+
+<https://ontology.caseontology.org/case/vocabulary>
+    a owl:Ontology ;
+    rdfs:label "vocabularies"@en ;
+    owl:backwardCompatibleWith <https://ontology.caseontology.org/case/vocabulary/1.4.0> ;
+    owl:priorVersion <https://ontology.caseontology.org/case/vocabulary/1.4.0> ;
+    owl:versionIRI <https://ontology.caseontology.org/case/vocabulary/1.5.0> .
+
+case-vocabulary:InvestigationFormVocab
+    a rdfs:Datatype ;
+    rdfs:comment "Defines an open-vocabulary of investigation forms."@en-us ;
+    rdfs:label "Investigation Form Vocabulary"@en-us ;
+    owl:equivalentClass [
+        a rdfs:Datatype ;
+        owl:oneOf ("case"
+            "incident"
+            "suspicious-activity"
+        )
+    ] .
+

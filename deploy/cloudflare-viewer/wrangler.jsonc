@@ -38,9 +38,8 @@
   // Non-secret configuration. AKB_REGISTRY_URL and AKB_VIEWER_* are passed to the container.
   "vars": {
     // The akb-server registry the viewer reads: the akb-registry Worker's URL or its custom
-    // domain. Pass it at deploy time with --var AKB_REGISTRY_URL:https://…; the Worker refuses
-    // to start the container while this placeholder is not a URL.
-    "AKB_REGISTRY_URL": "https://akb-registry.<your-subdomain>.workers.dev",
+    // domain (Machine Ink's deployment below). Forks: override with --var AKB_REGISTRY_URL:https://….
+    "AKB_REGISTRY_URL": "https://registry.machineink.dev",
     // Seconds the viewer reuses a registry API response.
     "AKB_VIEWER_CACHE_SECONDS": "30",
 
