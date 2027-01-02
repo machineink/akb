@@ -1,0 +1,43 @@
+{
+  "namespace": "akb",
+  "id": "akb-wasm",
+  "ref": "akb/akb-wasm",
+  "concept_id": "components/akb-wasm",
+  "path": "components/akb-wasm.md",
+  "type": "Software Component",
+  "title": "akb-wasm",
+  "description": "WebAssembly bindings for parsing, validation, graph, search, LinkML and AI-XF.",
+  "status": "deprecated",
+  "trust_tier": "machine-confirmed",
+  "frontmatter": {
+    "type": "Software Component",
+    "id": "akb-wasm",
+    "title": "akb-wasm",
+    "resource": "https://github.com/machineink/akb/tree/main/crates/wasm",
+    "tags": ["crate", "wasm"],
+    "superseded_by": "ai-xf://akb/akb-wasm-2",
+    "links": [
+      { "rel": "depends-on", "to": "akb-okf", "by": "pi-agent/claude-opus-5-5", "at": "2026-12-30T00:00:00Z" },
+      { "rel": "relates-to", "to": "ext/thing" }
+    ],
+    "note": "<script>alert('fm')</script>",
+    "evil": "javascript:alert(1)"
+  },
+  "frontmatter_text": "type: Software Component\n",
+  "trust": { "tier": "machine-confirmed", "current": [0], "superseded": [], "ignored": [], "last_verified_at": "2026-12-30T00:00:00Z" },
+  "freshness": "stale",
+  "current": false,
+  "body": "# Responsibilities\n\nBundles are passed in as objects. See [akb-okf](akb-okf.md) and [the spec](../specs/okf-v0-3.md).\n\n<script>alert('body')</script>\n",
+  "provenance": {
+    "repository": "kb/akb",
+    "tag": "0.1.0",
+    "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "layer_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "ref": "registry.example/kb/akb:0.1.0"
+  },
+  "warnings": [],
+  "backlinks": [
+    { "from": "akb-cli", "ref": "akb/akb-cli", "rel": "depends-on", "title": "akb CLI" }
+  ],
+  "successors": ["akb/akb-wasm-2", "akb/akb-wasm-3"]
+}

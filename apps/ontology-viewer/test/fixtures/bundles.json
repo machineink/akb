@@ -1,0 +1,58 @@
+{
+  "federation": "example",
+  "order": ["akb", "ext"],
+  "bundles": [
+    {
+      "namespace": "akb",
+      "name": "akb knowledge base",
+      "description": "What akb is and how it is built.",
+      "repository": "kb/akb",
+      "tag": "0.1.0",
+      "tags": ["0.1.0", "latest"],
+      "latest": true,
+      "ref": "registry.example/kb/akb:0.1.0",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "layer_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "size": 48213,
+      "pushed_at": "2026-12-30T00:00:00Z",
+      "level": 3,
+      "counts": { "concepts": 3 },
+      "findings": { "errors": 0, "warnings": 1 },
+      "referrers": [
+        {
+          "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+          "artifactType": "application/vnd.akb.validation-report.v1+json",
+          "annotations": { "vnd.akb.report.producer": "akb-server", "vnd.akb.report.errors": "0" }
+        }
+      ],
+      "report": {
+        "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "producer": "akb-server",
+        "created": "2026-12-30T00:00:01Z",
+        "errors": 0,
+        "warnings": 1,
+        "aixf_level": "3"
+      }
+    },
+    {
+      "namespace": "ext",
+      "name": null,
+      "description": null,
+      "repository": "kb/ext",
+      "tag": null,
+      "tags": [],
+      "latest": false,
+      "ref": "registry.example/kb/ext@sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+      "layer_digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+      "size": 1200,
+      "pushed_at": "2026-12-29T00:00:00Z",
+      "level": null,
+      "counts": { "concepts": 1 },
+      "findings": { "errors": 2, "warnings": 0 },
+      "referrers": [],
+      "report": null
+    }
+  ],
+  "count": 2
+}

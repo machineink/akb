@@ -1,0 +1,17 @@
+{
+  "query": "wasm",
+  "namespace": null,
+  "results": [
+    {
+      "namespace": "akb", "id": "akb-wasm", "ref": "akb/akb-wasm", "concept_id": "components/akb-wasm",
+      "path": "components/akb-wasm.md", "type": "Software Component", "title": "akb-wasm",
+      "description": "WebAssembly bindings.", "status": "active", "trust_tier": "unverified", "score": 7.25
+    },
+    {
+      "namespace": "ext", "id": "wasm-notes", "ref": "ext/wasm-notes", "concept_id": "notes/wasm-notes",
+      "path": "notes/wasm-notes.md", "type": "Note", "title": "WASM notes",
+      "description": null, "status": "active", "trust_tier": "human-reviewed", "score": 3.5
+    }
+  ],
+  "count": 2
+}

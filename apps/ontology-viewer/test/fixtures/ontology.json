@@ -1,0 +1,43 @@
+{
+  "namespace": "akb",
+  "ontologies": [
+    { "prefix": "schema", "iri": "https://schema.org/", "title": "Schema.org", "version": "29.0", "classes": 800, "properties": 1400 },
+    { "prefix": "skos", "iri": "http://www.w3.org/2004/02/skos/core#", "title": "SKOS", "version": null, "classes": 4, "properties": 30 }
+  ],
+  "mappings": [
+    { "type": "Software Component", "class": "https://schema.org/SoftwareSourceCode", "curie": "schema:SoftwareSourceCode", "label": "Software Source Code", "concepts": 2 },
+    { "type": "Specification", "class": "https://schema.org/CreativeWork", "curie": "schema:CreativeWork", "concepts": 1 }
+  ],
+  "coverage": {
+    "coverage_pct": 66.7,
+    "unmapped_count": 1,
+    "types": [
+      { "type": "Software Component", "count": 2, "concept_ids": ["components/akb-wasm", "components/akb-okf"], "mapped_class": "schema:SoftwareSourceCode", "class_iri": "https://schema.org/SoftwareSourceCode", "status": "mapped" },
+      { "type": "Specification", "count": 1, "concept_ids": ["specs/okf-v0-3"], "mapped_class": "schema:CreativeWork", "class_iri": "https://schema.org/CreativeWork", "status": "mapped" },
+      { "type": "Term", "count": 2, "concept_ids": ["terms/d", "terms/e"], "status": "unmapped" }
+    ],
+    "overrides": [
+      { "concept_id": "components/akb-okf", "path": "components/akb-okf.md", "class": "schema:SoftwareApplication", "class_iri": "https://schema.org/SoftwareApplication", "status": "mapped" }
+    ]
+  },
+  "trees": {
+    "owl": [
+      {
+        "iri": "https://schema.org/CreativeWork", "curie": "schema:CreativeWork", "label": "Creative Work",
+        "children": [
+          { "iri": "https://schema.org/SoftwareSourceCode", "curie": "schema:SoftwareSourceCode", "label": "Software Source Code", "children": [] }
+        ]
+      }
+    ],
+    "skos": [
+      {
+        "iri": "https://example.org/terms/knowledge", "curie": "akb:knowledge", "label": null,
+        "children": [
+          { "iri": "https://example.org/terms/concept", "curie": "akb:concept", "children": [
+            { "iri": "https://example.org/terms/term", "curie": "akb:term", "label": "Term", "children": [] }
+          ] }
+        ]
+      }
+    ]
+  }
+}
