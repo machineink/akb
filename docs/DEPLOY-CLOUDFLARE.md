@@ -487,3 +487,31 @@ The pages below were current as of the listed `dateModified`:
 - R2 S3 API compatibility: <https://developers.cloudflare.com/r2/api/s3/api/> (2026-11-10)
 - rclone with R2: <https://developers.cloudflare.com/r2/examples/rclone/> (2026-04-21)
 - R2 bucket locks: <https://developers.cloudflare.com/r2/buckets/bucket-locks/> (2026-12-08)
+
+## Deploying without Docker (`cf` + `crane`)
+
+`wrangler deploy` and `cf deploy` build the `dockerfile` images with a local Docker engine. On a machine without one, build the images yourself, push them to the Cloudflare managed registry, and pin them by digest (`image` in `wrangler.jsonc`, `reference` in `cloudflare.config.ts`); then no build runs at deploy time.
+
+```bash
+# Registry credentials for crane (push + pull, 2 h)
+bunx cf containers registries credentials generate registry.cloudflare.com \
+  --expiration-minutes 120 --permissions push --permissions pull      # → username, password
+crane auth login registry.cloudflare.com -u <username> --password-stdin
+
+# akb-server: a static musl binary (a static glibc build crashes in NSS DNS lookups),
+# appended to distroless/static. cargo-zigbuild supplies the musl C toolchain for aws-lc/ring.
+cargo zigbuild --release -p akb-server --target x86_64-unknown-linux-musl
+tar -C <root-with-usr/local/bin/akb-server> -czf layer.tgz usr
+crane append --platform linux/amd64 -b gcr.io/distroless/static-debian13:nonroot -f layer.tgz \
+  -t registry.cloudflare.com/<account>/akb-server:<rev>
+crane mutate registry.cloudflare.com/<account>/akb-server:<rev> \
+  --entrypoint /usr/local/bin/akb-server --user 65532:65532 \
+  --env AKB_SERVER_LISTEN=0.0.0.0:8080 --env AKB_SERVER_LOG_FORMAT=json --exposed-ports 8080 \
+  -t registry.cloudflare.com/<account>/akb-server:<rev>   # prints …@sha256:<digest>: pin THIS one
+
+# The viewer: `bun run wasm && bun run build` in apps/ontology-viewer, then append dist/ to
+# oven/bun:<version>-slim under /app and mutate --workdir /app --entrypoint bun,dist/server.js
+# --user 1000:1000 --env NODE_ENV=production --env HOST=0.0.0.0 --env PORT=8080.
+```
+
+Pin the digest that `crane mutate` prints, not the one from `crane append`: the appended image has no entrypoint, and the container fails with "No entrypoint was provided". `cf deploy` also wants a `cloudflare.config.ts`; `cf migrate wrangler.jsonc` writes one, except for the container, which you add with `defineContainer({ schedulingPolicy: "durable-object", images: { akb_server: { reference } } })` and `container:` on the Durable Object export. Pass the secrets with `cf deploy --secrets-file <json>`.
