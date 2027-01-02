@@ -5,7 +5,8 @@
 //!
 //! Bundles are passed in as plain objects mapping bundle-relative paths to
 //! file text (`{"tables/orders.md": "---\ntype: Table\n---\n"}`); assets may
-//! map to `null`. Nothing touches a filesystem or the system clock: the
+//! map to `null`, or as an akb OCI bundle layer (`Bundle.fromLayer`). Nothing
+//! touches a filesystem or the system clock: the
 //! current time comes from `Date.now()` unless `nowMillis` is given.
 
 use akb_okf::{
@@ -17,6 +18,7 @@ use serde_json::{Map, Value, json};
 use wasm_bindgen::prelude::*;
 
 mod ext;
+mod layer;
 pub use ext::*;
 
 pub(crate) fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsError> {
@@ -107,6 +109,20 @@ pub struct WasmBundle {
     pub(crate) files: Vec<(String, Option<String>)>,
 }
 
+impl WasmBundle {
+    /// Build from `(path, text)` pairs; `None` text marks an asset.
+    pub(crate) fn from_pairs(files: Vec<(String, Option<String>)>, root: Option<String>) -> Self {
+        let inputs = files.iter().map(|(p, t)| match t {
+            Some(t) => InputFile::text(p.clone(), t.clone()),
+            None => InputFile::asset(p.clone()),
+        });
+        WasmBundle {
+            inner: Bundle::from_files(root.unwrap_or_else(|| "bundle".into()), inputs),
+            files,
+        }
+    }
+}
+
 #[wasm_bindgen(js_class = Bundle)]
 impl WasmBundle {
     /// Build from `{path: text | null}`.
@@ -117,14 +133,7 @@ impl WasmBundle {
             .into_iter()
             .map(|(k, v)| (k, v.as_str().map(str::to_string)))
             .collect();
-        let inputs = files.iter().map(|(p, t)| match t {
-            Some(t) => InputFile::text(p.clone(), t.clone()),
-            None => InputFile::asset(p.clone()),
-        });
-        Ok(WasmBundle {
-            inner: Bundle::from_files(root.unwrap_or_else(|| "bundle".into()), inputs),
-            files,
-        })
+        Ok(WasmBundle::from_pairs(files, root))
     }
 
     /// Bundle metadata from the root index.md.

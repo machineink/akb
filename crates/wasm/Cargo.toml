@@ -25,3 +25,13 @@ serde_json.workspace = true
 wasm-bindgen.workspace = true
 serde-wasm-bindgen.workspace = true
 js-sys.workspace = true
+# `Bundle.fromLayer`: tar+gzip bundle layers, read in memory (flate2's default backend is
+# miniz_oxide, pure Rust).
+tar.workspace = true
+flate2.workspace = true
+
+[dev-dependencies]
+# Layers for the `fromLayer` tests, packed exactly as `akb push` packs them.
+akb-oci.workspace = true
+akb-okf = { workspace = true, features = ["fs"] }
+tempfile.workspace = true

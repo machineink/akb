@@ -218,11 +218,15 @@ version = "0.1.0"
 dependencies = [
  "akb-aixf",
  "akb-linkml",
+ "akb-oci",
  "akb-okf",
+ "flate2",
  "js-sys",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",
+ "tar",
+ "tempfile",
  "wasm-bindgen",
 ]
 
