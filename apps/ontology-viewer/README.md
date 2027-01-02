@@ -40,23 +40,24 @@ over OCI `/v2` through the proxy and cached.
 ```
 GET /akb/v1/bundles/:ns/graph
   { namespace, nodes: [{ id, ref, type, title, status, trust_tier }],
-    edges: [{ from, to: { namespace?, id }, rel, origin: declared|inverse|body,
+    edges: [{ from, to: { namespace?, id, unresolved? }, rel, origin: declared|inverse|body,
               tier?, state? }] }
 
 GET /akb/v1/bundles/:ns/ontology
-  { namespace,
-    ontologies: [{ prefix, iri, title, version, classes, properties }],
+  { namespace, error?,                                    // error: unreadable registry
+    ontologies: [{ prefix, iri, title, version, classes, properties, error? }],
     mappings:   [{ type, class, curie, label?, concepts }],
     coverage:   { coverage_pct, unmapped_count, types: [...], overrides: [...] },
     trees: {
-      owl:  [{ iri, curie, label?, children: [...] }],   // rdfs:subClassOf over mapped classes
-      skos: [{ iri, curie, label?, children: [...] }] }   // skos:broader/narrower
+      owl:  [{ iri, curie, label?, children: [...], repeated? }],  // rdfs:subClassOf over mapped classes
+      skos: [{ iri, curie, label?, children: [...], repeated? }] }  // skos:broader/narrower
   }
+  // repeated: a node with several parents lists its children at its first occurrence only
 
 GET /akb/v1/bundles/:ns/versions
   { namespace, repository,
-    versions: [{ tag, digest, pushed_at?, held: bool, level?, report?: { digest, errors,
-                 warnings, aixf_level } }] }
+    versions: [{ tag, digest, created?, pushed_at?, held: bool, level?, report?: { digest,
+                 producer, created, errors, warnings, aixf_level } }] }
 
 GET /akb/v1/bundles/:ns/reports/:digest   (digest of a bundle manifest)
   the validation report JSON stored as its referrer (application/vnd.akb.validation-report.v1+json)

@@ -196,6 +196,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
+ "oxrdf",
  "percent-encoding",
  "reqwest",
  "serde",

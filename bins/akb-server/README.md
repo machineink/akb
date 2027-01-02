@@ -172,6 +172,49 @@ On `/akb/v1/bundles/<namespace>`, the server's own OKF + AI-XF findings, which w
 previously returned as `report`, are now returned as `validation`:
 `{findings, errors, warnings, infos, spec_version}`.
 
+## Bundle views
+
+Read-only views of one held bundle for browsers such as the
+[ontology viewer](../../apps/ontology-viewer/README.md). They are JSON only, answer `404` with
+the `validation` envelope for a namespace that is not held, and need pull access under
+`--private` like the rest of `/akb/v1`. The graph and the ontology view are computed when the
+bundle is loaded into the index, so requests only serialise them.
+
+- `GET /akb/v1/bundles/<namespace>` adds `describe: {by_type, by_tag, by_status, by_trust}`
+  (concept counts).
+- `GET /akb/v1/bundles/<namespace>/graph`: `{namespace, nodes, edges}`. A node is
+  `{id, ref, type, title, status, trust_tier}`; an edge of
+  `akb_aixf::links::typed_graph` is `{from, to, rel, origin, tier?, state?}` with `origin`
+  `declared`, `inverse` or `body`, and `to` `{id}` in the bundle, `{namespace, id}` in another
+  bundle or `{id, unresolved: true}` (the value as written).
+- `GET /akb/v1/bundles/<namespace>/ontology`: from the layer's `.okf/ontology.yaml`,
+  `ontologies` (`{prefix, iri, title, version, classes, properties, error?}`), `mappings` (one
+  per mapped type of the bundle: `{type, class, curie, label?, concepts}`, `class` expanded to
+  an IRI), `coverage` (`{coverage_pct, unmapped_count, types, overrides}`), and `trees.owl` and
+  `trees.skos` of nodes `{iri, curie, label?, children, repeated?}`. The OWL tree is the
+  `rdfs:subClassOf` hierarchy of the classes in use (type mappings and `x-okf-class`
+  overrides) and their ancestors that a registered ontology defines as classes. The SKOS tree
+  holds the `skos:Concept`s of the registered ontologies and the bundle's own RDF files
+  (`.ttl`, `.nt`, `.rdf`, `.owl`) by `skos:broader`/`skos:narrower`; concept schemes are roots,
+  and a concept without a broader concept sits under the schemes it is a top concept of or,
+  failing that, in. A node with several parents appears under each, with its children at the
+  first occurrence only (later ones carry `repeated: true`). An unreadable registry gives
+  `error` and empty lists.
+- `GET /akb/v1/bundles/<namespace>/versions`: `{namespace, repository, versions}`, one entry
+  per tag of the held bundle's repository that names an AI-XF bundle of the namespace, newest
+  `org.opencontainers.image.created` first: `{tag, digest, created?, pushed_at?, held, level?,
+  report?}`. `pushed_at` is known for the held version only; `level` is the held version's
+  conformance level, else its report's; `report` is the summary described above.
+- `GET /akb/v1/bundles/<namespace>/reports/<digest>`: the validation report referrer of that
+  bundle manifest (the server's own when there are several) as stored, with
+  `Content-Type: application/vnd.akb.validation-report.v1+json`. `400` for a malformed digest,
+  `404` when the digest is not a bundle manifest of the namespace or has no report.
+- `GET /akb/v1/concepts/<namespace>/<id>` adds `backlinks`, the concepts of every held bundle
+  that link to it by a declared or body edge or name it in `superseded_by`
+  (`[{from, ref, rel, title}]`, sorted by `ref` and `rel`), and `successors`, the refs of its
+  successor chain when it is deprecated (cut at a cycle; a qualified successor in another
+  bundle ends it).
+
 ## JSON-LD and schemas
 
 `GET /akb/v1/concepts/<namespace>/<id>` and `GET /akb/v1/bundles/<namespace>` answer with

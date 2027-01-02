@@ -672,6 +672,338 @@ async fn concepts_and_bundles_negotiate_jsonld() {
     s.shutdown().await.unwrap();
 }
 
+/// Bundle routes for the viewer: 404 envelopes for a namespace that is not held.
+const BUNDLE_VIEWS: [&str; 4] = ["graph", "ontology", "versions", "reports/sha256:00"];
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bundle_graph_ontology_and_describe_serve_knowledge() {
+    let s = start(&["--memory"]).await;
+    push(&s, &workspace("knowledge"), "kb/akb:v1")
+        .await
+        .unwrap();
+    let local = AixfBundle::load(workspace("knowledge")).unwrap();
+    let base = format!("{}/akb/v1/bundles", s.url());
+
+    // The typed link graph: one node per concept, the edges of akb_aixf::links::typed_graph.
+    let (status, v) = get_json(&format!("{base}/akb/graph")).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["namespace"], "akb");
+    let nodes = v["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), local.okf.concepts.len());
+    let rdf = nodes.iter().find(|n| n["id"] == "akb-rdf").unwrap();
+    assert_eq!(
+        rdf,
+        &json!({"id": "akb-rdf", "ref": "akb/akb-rdf", "type": "Software Component",
+                "title": "akb-rdf", "status": "stable", "trust_tier": "unverified"})
+    );
+    let edges = v["edges"].as_array().unwrap();
+    assert_eq!(
+        edges.len(),
+        akb_aixf::links::typed_graph(&local).edges.len()
+    );
+    for e in edges {
+        let origin = e["origin"].as_str().unwrap();
+        assert!(["declared", "inverse", "body"].contains(&origin), "{e}");
+        assert!(e["from"].is_string() && e["rel"].is_string(), "{e}");
+        assert!(e["to"]["id"].is_string(), "{e}");
+        if origin != "body" {
+            assert!(e["tier"].is_string(), "{e}");
+        }
+    }
+    assert!(edges.iter().any(|e| e["from"] == "akb-rdf"
+        && e["to"] == json!({"id": "akb-okf"})
+        && e["rel"] == "depends-on"
+        && e["origin"] == "declared"));
+    assert!(edges.iter().any(|e| e["from"] == "akb-okf"
+        && e["to"] == json!({"id": "akb-rdf"})
+        && e["rel"] == "depended-on-by"
+        && e["origin"] == "inverse"));
+
+    // The ontology view of .okf/ontology.yaml.
+    let (status, v) = get_json(&format!("{base}/akb/ontology")).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["namespace"], "akb");
+    let schema = v["ontologies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["prefix"] == "schema")
+        .unwrap();
+    assert_eq!(schema["iri"], "https://schema.org/");
+    assert!(schema["classes"].as_u64().unwrap() > 0, "{schema}");
+    let components = local
+        .okf
+        .concepts
+        .iter()
+        .filter(|c| c.type_name() == "Software Component")
+        .count();
+    assert!(
+        v["mappings"].as_array().unwrap().contains(&json!({
+            "type": "Software Component",
+            "class": "https://schema.org/SoftwareSourceCode",
+            "curie": "schema:SoftwareSourceCode",
+            "label": "SoftwareSourceCode",
+            "concepts": components,
+        })),
+        "{}",
+        v["mappings"]
+    );
+    assert_eq!(v["coverage"]["coverage_pct"], 100.0);
+    assert_eq!(v["coverage"]["unmapped_count"], 0);
+    assert!(v["coverage"]["types"].is_array() && v["coverage"]["overrides"].is_array());
+    // OWL: schema:Thing > schema:CreativeWork > schema:SoftwareSourceCode.
+    let child = |n: &Value, curie: &str| {
+        n["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["curie"] == curie)
+            .cloned()
+            .unwrap_or_else(|| panic!("no {curie} under {n}"))
+    };
+    let owl = json!({"children": v["trees"]["owl"]});
+    let thing = child(&owl, "schema:Thing");
+    assert_eq!(thing["iri"], "https://schema.org/Thing");
+    let code = child(
+        &child(&thing, "schema:CreativeWork"),
+        "schema:SoftwareSourceCode",
+    );
+    assert_eq!(code["label"], "SoftwareSourceCode");
+    // SKOS: the bundle's own taxonomy file, its scheme with the types as top concepts.
+    let skos = json!({"children": v["trees"]["skos"]});
+    let scheme = child(&skos, "urn:okf:akb/scheme");
+    assert_eq!(scheme["label"], "akb knowledge base");
+    assert_eq!(
+        child(&scheme, "urn:okf:akb/type/Application")["label"],
+        "Application"
+    );
+
+    // describe counts on the bundle detail.
+    let (_, v) = get_json(&format!("{base}/akb")).await;
+    let d = akb_okf::authoring::describe(&local.okf);
+    assert_eq!(v["describe"]["by_type"], json!(d.types));
+    assert_eq!(v["describe"]["by_tag"], json!(d.tags));
+    assert_eq!(
+        v["describe"]["by_status"],
+        json!({"stable": local.okf.concepts.len()})
+    );
+    assert_eq!(v["describe"]["by_trust"], json!(d.trust));
+
+    // Namespaces that are not held: 404 envelopes.
+    for view in BUNDLE_VIEWS {
+        let (status, v) = get_json(&format!("{base}/nope/{view}")).await;
+        assert_eq!(status, 404, "{view}");
+        assert_eq!(v["error"]["kind"], "validation", "{view}");
+        assert_eq!(v["error"]["code"], 404, "{view}");
+    }
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bundle_versions_and_reports_list_every_tag() {
+    let s = start(&["--memory", "--attach-reports"]).await;
+    let older = bundle_copy(&workspace("knowledge"), |t| {
+        t.replace(
+            "generated: \"2026-12-30T00:00:00Z\"",
+            "generated: \"2026-12-01T00:00:00Z\"",
+        )
+    });
+    let v0 = push(&s, older.path(), "kb/akb:v0").await.unwrap();
+    let v1 = push(&s, &workspace("knowledge"), "kb/akb:v1")
+        .await
+        .unwrap();
+    assert_ne!(v0.manifest_digest, v1.manifest_digest);
+    // A tag of a manifest that is not a bundle (a signature) is left out.
+    let client = RegistryClient::new(ClientOptions::default()).unwrap();
+    let sig = client
+        .attach(&reference(&s, "kb/akb:v1"), &signature_request(b"sig"))
+        .await
+        .unwrap()
+        .descriptor;
+    let http = reqwest::Client::new();
+    let sig_bytes = http
+        .get(format!("{}/v2/kb/akb/manifests/{}", s.url(), sig.digest))
+        .header("accept", MEDIA_TYPE_IMAGE_MANIFEST)
+        .send()
+        .await
+        .unwrap()
+        .bytes()
+        .await
+        .unwrap();
+    let put = http
+        .put(format!("{}/v2/kb/akb/manifests/signed", s.url()))
+        .header("content-type", MEDIA_TYPE_IMAGE_MANIFEST)
+        .body(sig_bytes)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(put.status(), 201);
+
+    let base = format!("{}/akb/v1/bundles/akb", s.url());
+    let (status, v) = get_json(&format!("{base}/versions")).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["namespace"], "akb");
+    assert_eq!(v["repository"], "kb/akb");
+    let versions = v["versions"].as_array().unwrap();
+    let tags: Vec<&str> = versions
+        .iter()
+        .map(|x| x["tag"].as_str().unwrap())
+        .collect();
+    assert_eq!(tags, ["v1", "v0"], "newest created first: {v}");
+    let (held, old) = (&versions[0], &versions[1]);
+    assert_eq!(held["digest"], json!(v1.manifest_digest));
+    assert_eq!(held["held"], true);
+    assert_eq!(held["level"], 3);
+    assert_eq!(held["created"], "2026-12-30T00:00:00Z");
+    assert!(held["pushed_at"].is_string(), "{held}");
+    assert_eq!(held["report"]["errors"], 0);
+    assert_eq!(held["report"]["aixf_level"], "3");
+    assert_eq!(old["digest"], json!(v0.manifest_digest));
+    assert_eq!(old["held"], false);
+    assert!(old["pushed_at"].is_null(), "{old}");
+    assert_eq!(old["level"], 3, "from the report: {old}");
+    assert_eq!(old["created"], "2026-12-01T00:00:00Z");
+
+    // The stored report of either version, as its referrer holds it.
+    for (x, digest) in [(held, &v1.manifest_digest), (old, &v0.manifest_digest)] {
+        let r = reqwest::get(format!("{base}/reports/{digest}"))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["content-type"], ARTIFACT_TYPE_VALIDATION_REPORT);
+        let report: Value = r.json().await.unwrap();
+        assert_eq!(report["bundle"]["digest"], json!(digest));
+        assert_eq!(report["bundle"]["namespace"], "akb");
+        assert_eq!(report["tool"]["name"], "akb-server");
+        assert_eq!(report["aixf_level"], x["level"]);
+    }
+    // Not a digest: 400; not a bundle manifest of the namespace: 404.
+    let (status, v) = get_json(&format!("{base}/reports/nope")).await;
+    assert_eq!((status, &v["error"]["kind"]), (400, &json!("usage")));
+    for digest in [Digest::sha256(b"nope"), sig.digest.clone()] {
+        let (status, v) = get_json(&format!("{base}/reports/{digest}")).await;
+        assert_eq!(status, 404, "{digest}");
+        assert_eq!(v["error"]["kind"], "validation");
+    }
+    s.shutdown().await.unwrap();
+
+    // Without reports: no summary, no level for versions that are not held, 404 for the report.
+    let s = start(&["--memory"]).await;
+    let v0 = push(&s, older.path(), "kb/akb:v0").await.unwrap();
+    push(&s, &workspace("knowledge"), "kb/akb:v1")
+        .await
+        .unwrap();
+    let base = format!("{}/akb/v1/bundles/akb", s.url());
+    let (_, v) = get_json(&format!("{base}/versions")).await;
+    assert_eq!(v["versions"][0]["level"], 3);
+    assert!(v["versions"][0]["report"].is_null(), "{v}");
+    assert!(v["versions"][1]["level"].is_null(), "{v}");
+    let (status, v) = get_json(&format!("{base}/reports/{}", v0.manifest_digest)).await;
+    assert_eq!(status, 404);
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("has no validation report"),
+        "{v}"
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn concepts_carry_backlinks_and_successor_chains() {
+    let s = start(&["--memory"]).await;
+    for (dir, ns) in bundles() {
+        push(&s, &dir, &format!("kb/{ns}:v1")).await.unwrap();
+    }
+    let url = |r: &str| format!("{}/akb/v1/concepts/{r}", s.url());
+    // payments-api is merged into payment-service, itself superseded by payment-service-v2.
+    let (_, v) = get_json(&url("example-payments/payments-api")).await;
+    assert_eq!(
+        v["successors"],
+        json!([
+            "example-payments/payment-service",
+            "example-payments/payment-service-v2"
+        ])
+    );
+    let (_, v) = get_json(&url("example-payments/payment-service-v2")).await;
+    assert_eq!(v["successors"], json!([]));
+    let backlinks = v["backlinks"].as_array().unwrap();
+    // Across bundles: data-eng's qualified link.
+    assert!(
+        backlinks.contains(
+            &json!({"from": "orders-events", "ref": "data-eng/orders-events",
+                                   "rel": "depended-on-by", "title": "Orders Event Stream"})
+        ),
+        "{backlinks:?}"
+    );
+    // In the bundle: the superseded_by field and the superseded-by edge.
+    let (_, v) = get_json(&url("example-payments/payment-service")).await;
+    let rels: Vec<(&str, &str)> = v["backlinks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| (b["ref"].as_str().unwrap(), b["rel"].as_str().unwrap()))
+        .collect();
+    assert!(
+        rels.contains(&("example-payments/payments-api", "merged-into"))
+            && rels.contains(&("example-payments/payments-api", "superseded-by")),
+        "{rels:?}"
+    );
+    assert!(rels.windows(2).all(|w| w[0] < w[1]), "sorted: {rels:?}");
+    assert!(
+        !rels
+            .iter()
+            .any(|(r, _)| *r == "example-payments/payment-service")
+    );
+    s.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bundle_views_need_a_token_when_private() {
+    let s = start(&["--memory", "--token", "s3cret", "--private"]).await;
+    let pushed = push_bundle(
+        &workspace("knowledge"),
+        &reference(&s, "kb/akb:v1"),
+        &token_opts("s3cret"),
+    )
+    .await
+    .unwrap();
+    let http = reqwest::Client::new();
+    let mut paths: Vec<String> = BUNDLE_VIEWS
+        .iter()
+        .map(|v| format!("/akb/v1/bundles/akb/{v}"))
+        .collect();
+    paths.push(format!(
+        "/akb/v1/bundles/akb/reports/{}",
+        pushed.manifest_digest
+    ));
+    paths.push("/akb/v1/bundles/akb".into());
+    paths.push("/akb/v1/concepts/akb/akb-rdf".into());
+    for p in &paths {
+        let r = http.get(format!("{}{p}", s.url())).send().await.unwrap();
+        assert_eq!(r.status(), 401, "{p}");
+        assert!(www_authenticate(&r).contains("pull"), "{p}");
+        let r = http
+            .get(format!("{}{p}", s.url()))
+            .bearer_auth("wrong")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 401, "{p}");
+    }
+    for view in ["graph", "ontology", "versions"] {
+        let r = http
+            .get(format!("{}/akb/v1/bundles/akb/{view}", s.url()))
+            .bearer_auth("s3cret")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200, "{view}");
+    }
+    s.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn schemas_serve_linkml_and_generated_artifacts() {
     let s = start(&["--memory"]).await;
