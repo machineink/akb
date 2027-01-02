@@ -17,7 +17,8 @@ links:
 
 # Steps
 
-1. `akb ontology import <bundle> schema` (also: skos, dcterms, dcat, prov, okf, aixf, or a file).
+1. `akb ontology import <bundle> schema`: any name from `akb ontology builtins` (skos, prov,
+   oslc_cm, cve, stix, org, …), or a Turtle, N-Triples or RDF/XML file.
 2. `akb ontology suggest <bundle>` proposes classes for unmapped types.
 3. `akb ontology map <bundle> "<Type>" <prefix:Class>`
 4. `akb ontology check <bundle>` reports coverage; mapped classes appear as `rdf:type` in SPARQL.

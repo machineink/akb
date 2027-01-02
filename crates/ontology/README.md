@@ -2,8 +2,62 @@
 
 Ontology management for OKF bundles.
 
-- Registry in `.okf/ontology.yaml`; built-in SKOS, DCTERMS, DCAT, PROV, schema.org subset, OKF, AI-XF
-- Import Turtle, N-Triples and RDF/XML; search terms; map concept types to classes
+- Registry in `.okf/ontology.yaml`; 32 built-in ontologies (below)
+- Import Turtle, N-Triples and RDF/XML files or a built-in by name; search terms; map concept types to classes
 - Coverage checks, suggestions, SKOS/OWL export of a bundle's taxonomy, ontology diffs
 
-Part of [akb](https://github.com/machineink/akb), the agentic knowledge base. Licensed under Apache-2.0.
+## Built-in ontologies
+
+`akb ontology import <bundle> <name>` registers one without a network; `akb ontology builtins`
+prints this list as JSON. The vendored files in [`builtin/`](builtin/) are third-party ontologies,
+unmodified except for a provenance header (and, where noted, RDF/XML→Turtle conversion or a merge
+of modules into one file); [`docs/ontologies/vendor.sh`](../../docs/ontologies/vendor.sh)
+rebuilds them and [`docs/ontologies/ANALYSIS.md`](../../docs/ontologies/ANALYSIS.md) explains the
+selection. Attributions are in the repository's `NOTICE`.
+
+| Name | Ontology | Namespace | Licence | Source |
+|---|---|---|---|---|
+| `skos` | SKOS (core), curated by akb | `http://www.w3.org/2004/02/skos/core#` | — | [W3C SKOS](https://www.w3.org/TR/skos-reference/) |
+| `dcterms` | DCMI Metadata Terms (core), curated by akb | `http://purl.org/dc/terms/` | — | [DCMI](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/) |
+| `dcat` | DCAT 3 (core), curated by akb | `http://www.w3.org/ns/dcat#` | — | [W3C DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) |
+| `prov` | PROV-O (core), curated by akb | `http://www.w3.org/ns/prov#` | — | [W3C PROV-O](https://www.w3.org/TR/prov-o/) |
+| `schema` | Schema.org subset, curated by akb | `https://schema.org/` | — | [schema.org](https://schema.org/) |
+| `okf` | OKF v0.3, generated from LinkML | `https://w3id.org/okf/ns#` | — | embedded LinkML schema |
+| `aixf` | AI-XF v0.6.2, generated from LinkML | `https://w3id.org/ai-xf/ns#` | — | embedded LinkML schema |
+| `cwe` | SEPSES CWE 2.0.0 | `http://w3id.org/sepses/vocab/ref/cwe#` | CC-BY-4.0 | [sepses/vocab](https://github.com/sepses/vocab) |
+| `capec` | SEPSES CAPEC 2.0.0 | `http://w3id.org/sepses/vocab/ref/capec#` | CC-BY-4.0 | [sepses/vocab](https://github.com/sepses/vocab) |
+| `cve` | SEPSES CVE 2.0.0 | `http://w3id.org/sepses/vocab/ref/cve#` | CC-BY-4.0 | [sepses/vocab](https://github.com/sepses/vocab) |
+| `cvss` | SEPSES CVSS 2.0.0 (v2/v3) | `http://w3id.org/sepses/vocab/ref/cvss#` | CC-BY-4.0 | [sepses/vocab](https://github.com/sepses/vocab) |
+| `attack` | SEPSES ATT&CK 2.0.0 | `http://w3id.org/sepses/vocab/ref/attack#` | CC-BY-4.0 | [sepses/vocab](https://github.com/sepses/vocab) |
+| `uco` | Unified Cyber Ontology 1.5.0, modules merged (with SHACL shapes) | `https://ontology.unifiedcyberontology.org/uco/` | Apache-2.0 | [ucoProject/UCO](https://github.com/ucoProject/UCO) |
+| `case` | CASE 1.5.0, modules merged (uses UCO) | `https://ontology.caseontology.org/case/investigation/` | Apache-2.0 | [casework/CASE](https://github.com/casework/CASE) |
+| `stix` | STONES 0.3.1 (STIX 2.1 in OWL) | `https://cyberterrain.org/ns/stones#` | MIT | [Cyber-Terrain-Ontology/stones](https://github.com/Cyber-Terrain-Ontology/stones) |
+| `oslc` | OSLC Core 3.0 | `http://open-services.net/ns/core#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_cm` | OSLC Change Management 3.0 | `http://open-services.net/ns/cm#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_qm` | OSLC Quality Management 2.1 | `http://open-services.net/ns/qm#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_rm` | OSLC Requirements Management 2.1 | `http://open-services.net/ns/rm#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_config` | OSLC Configuration Management 1.0 | `http://open-services.net/ns/config#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_am` | OSLC Architecture Management 3.0 | `http://open-services.net/ns/am#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `oslc_auto` | OSLC Automation 2.1 (PSD01 draft) | `http://open-services.net/ns/auto#` | Apache-2.0 | [OASIS OSLC](https://docs.oasis-open-projects.org/oslc-op/) |
+| `itsmo` | ITSMO v2.0.0-RC.6, core and vocabularies merged | `https://w3id.org/itsmo#` | CC-BY-4.0 | [ITSMO](https://itsmo-efe4e5.gitlab.io/) |
+| `doap` | DOAP, converted from RDF/XML | `http://usefulinc.com/ns/doap#` | Apache-2.0 | [ewilderj/doap](https://github.com/ewilderj/doap) |
+| `adms` | ADMS 2.0 | `http://www.w3.org/ns/adms#` | CC-BY-4.0 | [w3.org/ns/adms](https://www.w3.org/ns/adms.ttl) |
+| `time` | OWL-Time (2026) | `http://www.w3.org/2006/time#` | CC-BY-4.0 | [w3c/sdw-time](https://github.com/w3c/sdw-time) |
+| `sosa` | SOSA (2017 Recommendation) | `http://www.w3.org/ns/sosa/` | W3C Software and Document + OGC | [w3.org/ns/sosa](https://www.w3.org/ns/sosa/) |
+| `org` | W3C Organization Ontology | `http://www.w3.org/ns/org#` | PDDL-1.0 | [w3.org/ns/org](https://www.w3.org/ns/org.ttl) |
+| `foaf` | FOAF 0.99, converted from RDF/XML | `http://xmlns.com/foaf/0.1/` | CC-BY-1.0 | [xmlns.com/foaf](http://xmlns.com/foaf/spec/) |
+| `vcard` | W3C vCard Ontology | `http://www.w3.org/2006/vcard/ns#` | W3C Document License | [w3.org/2006/vcard](https://www.w3.org/2006/vcard/ns.ttl) |
+| `odrl` | ODRL 2.2 | `http://www.w3.org/ns/odrl/2/` | W3C Document License | [w3.org/ns/odrl/2](https://www.w3.org/ns/odrl/2/ODRL22.ttl) |
+| `dqv` | Data Quality Vocabulary | `http://www.w3.org/ns/dqv#` | W3C Document License | [w3.org/ns/dqv](https://www.w3.org/ns/dqv.ttl) |
+
+UCO and CASE use one namespace per module, so UCO classes are written `uco:core/UcoObject`,
+`uco:tool/Tool` or as full IRIs.
+
+`OntologyManager::suggest` ranks classes by token similarity and, for a few concept types whose
+best class the built-ins name differently, ranks curated classes first
+([`synonyms`](src/synonyms.rs): Vulnerability → `cve:CVE`, Weakness → `cwe:CWE`,
+AttackPattern → `capec:CAPEC`, Service → `itsmo:ITService`, Release → `doap:Version`, …). No open
+ontology defines an ITIL Incident or Problem; those types stay unmatched.
+
+Part of [akb](https://github.com/machineink/akb), the agentic knowledge base. Licensed under
+Apache-2.0; the vendored ontologies keep their own licences (see above).

@@ -23,8 +23,32 @@ links:
 
 # Responsibilities
 
-State lives in `.okf/ontology.yaml` and `.okf/ontologies/`. Built-ins: SKOS, DCTERMS, DCAT,
-PROV, a schema.org subset, and OKF/AI-XF generated from LinkML.
+State lives in `.okf/ontology.yaml` and `.okf/ontologies/`.
+
+# Built-in ontologies
+
+`akb ontology builtins` lists 32, importable by name without a network:
+
+- curated by akb: SKOS, DCTERMS, DCAT, PROV and a schema.org subset; OKF and AI-XF are generated
+  from LinkML;
+- security: SEPSES CWE, CAPEC, CVE, CVSS and ATT&CK (`cwe`, `capec`, `cve`, `cvss`,
+  `attack`), UCO (`uco`), CASE (`case`) and STIX 2.1 as OWL (`stix`, from STONES);
+- IT service management: OSLC Core, Change, Quality, Requirements, Configuration, Architecture and
+  Automation (`oslc`, `oslc_cm`, `oslc_qm`, `oslc_rm`, `oslc_config`, `oslc_am`,
+  `oslc_auto`) and ITSMO (`itsmo`);
+- software and cross-cutting: DOAP, ADMS, OWL-Time, SOSA, ORG, FOAF, vCard, ODRL and DQV.
+
+The third-party ones are vendored unmodified apart from a provenance header (and RDF/XML to
+Turtle or module merges) by `docs/ontologies/vendor.sh`; `docs/ontologies/ANALYSIS.md` records
+the selection, the ontologies left to import from a downloaded file (D3FEND, SPDX 3, gist, …) and
+the gaps. No open ontology defines an ITIL Incident or Problem.
+
+# Suggestions
+
+`akb ontology suggest` ranks classes by token similarity. For types the built-ins name
+differently, a curated synonym table ranks a class first: Vulnerability → `cve:CVE`, Weakness →
+`cwe:CWE`, AttackPattern → `capec:CAPEC`, Service → `itsmo:ITService`, Release →
+`doap:Version`.
 
 ## Related
 
