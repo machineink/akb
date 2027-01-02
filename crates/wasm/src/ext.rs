@@ -56,7 +56,7 @@ impl WasmBundle {
     }
 }
 
-fn aixf_of(b: &WasmBundle) -> akb_aixf::identity::AixfBundle {
+pub(crate) fn aixf_of(b: &WasmBundle) -> akb_aixf::identity::AixfBundle {
     let files = b.files.iter().map(|(p, t)| match t {
         Some(t) => akb_okf::InputFile::text(p.clone(), t.clone()),
         None => akb_okf::InputFile::asset(p.clone()),

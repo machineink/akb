@@ -98,6 +98,8 @@ object_store = { version = "0.14", default-features = false, features = ["aws"] 
 wasm-bindgen = "0.2"
 serde-wasm-bindgen = "0.6"
 js-sys = "0.3"
+# oxrdf (through oxttl) draws random blank-node ids; akb-wasm enables `wasm_js` for the browser.
+getrandom = "0.4"
 
 [profile.release]
 lto = "thin"
