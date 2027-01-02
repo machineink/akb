@@ -228,19 +228,31 @@ pub enum OntologyExport {
     Owl,
 }
 
+/// Help of `ontology import <source>`, naming every built-in.
+fn import_source_help() -> String {
+    format!(
+        "File path or built-in name: {} (`akb ontology builtins` describes them)",
+        akb_ontology::builtin::builtin_names()
+    )
+}
+
 /// Ontology commands.
 #[derive(Debug, Subcommand)]
 pub enum OntologyCmd {
-    /// List built-in and registered ontologies.
+    /// List the registered ontologies and the type map.
     List {
         /// Bundle directory.
         bundle: String,
     },
+    /// List the built-in ontologies `import` accepts by name, with their namespaces, licences
+    /// and sources.
+    Builtins,
     /// Register an ontology (Turtle, N-Triples or RDF/XML file, or a built-in name) under a prefix.
     Import {
         /// Bundle directory.
         bundle: String,
-        /// File path or built-in name (skos, dcterms, dcat, prov, schema, okf, aixf).
+        /// File path or built-in name (see `akb ontology builtins`).
+        #[arg(help = import_source_help())]
         source: String,
         /// Prefix to register it under.
         #[arg(long)]
